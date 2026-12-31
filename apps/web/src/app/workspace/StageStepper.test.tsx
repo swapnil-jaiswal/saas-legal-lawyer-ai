@@ -2,7 +2,7 @@
 // only the current stage is a tab stop, and the strip carries no numbers and no completion ticks.
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderHindi } from '../../i18n/testing';
 import type { Stage } from '../stages';
 import { StageStepper } from './StageStepper';
@@ -111,5 +111,39 @@ describe('StageStepper: final polish', () => {
   it('keeps every stage a 48 px target', () => {
     render(<StageStepper stage="draft" done={{}} onStage={vi.fn()} />);
     for (const node of screen.getAllByRole('tab')) expect(node.style.minHeight).toBe('48px');
+  });
+});
+
+describe('StageStepper: pinned strip height', () => {
+  const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'getBoundingClientRect');
+  afterEach(() => {
+    if (original !== undefined) Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', original);
+    vi.unstubAllGlobals();
+    document.documentElement.style.removeProperty('--stage-strip-h');
+  });
+
+  const withStripHeight = (height: number): void => {
+    Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', {
+      configurable: true,
+      value(this: HTMLElement) {
+        const box = { x: 0, y: 0, top: 0, left: 0, right: 360, bottom: height, width: 360, height,
+          toJSON: () => ({}) } as DOMRect;
+        return box;
+      },
+    });
+  };
+
+  it('keeps the strip height on the root so the pinned header and the scroll room follow a grown strip', () => {
+    withStripHeight(84);
+    const { unmount } = render(<StageStepper stage="brief" done={{}} onStage={vi.fn()} />);
+    expect(document.documentElement.style.getPropertyValue('--stage-strip-h')).toBe('84px');
+    unmount();
+    expect(document.documentElement.style.getPropertyValue('--stage-strip-h')).toBe('');
+  });
+
+  it('never writes a strip shorter than 48 px when the box has not been laid out', () => {
+    withStripHeight(0);
+    render(<StageStepper stage="brief" done={{}} onStage={vi.fn()} />);
+    expect(document.documentElement.style.getPropertyValue('--stage-strip-h')).toBe('48px');
   });
 });

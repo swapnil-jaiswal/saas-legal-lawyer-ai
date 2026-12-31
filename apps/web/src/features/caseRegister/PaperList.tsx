@@ -73,15 +73,17 @@ const PaperItem: FC<ItemProps> = ({ t, row, onOpen, onPurpose, onFiled, onTakeOu
 
   return (
     <article style={{ display: 'grid', gap: 8, padding: '12px 0', borderTop: '1px solid #ddd' }}>
-      <h3 style={{ margin: 0, fontSize: 17, overflowWrap: 'anywhere' }}>{row.title}</h3>
+      <h3 style={{ margin: 0, fontSize: '1.0625rem', overflowWrap: 'anywhere' }}>{row.title}</h3>
       <p style={{ margin: 0 }}>
         {row.docType === null ? null : `${docTypeName(row.docType, t)} · `}
         {stateWord(t, row.state)}
       </p>
-      <p style={{ margin: 0 }}>
-        <span>{t('case_register.relief')}</span>{' '}
-        <span style={{ overflowWrap: 'anywhere' }}>{row.relief}</span>
-      </p>
+      {row.relief.trim() === '' ? null : (
+        <p style={{ margin: 0 }}>
+          <span>{t('case_register.relief')}</span>{' '}
+          <span style={{ overflowWrap: 'anywhere' }}>{row.relief}</span>
+        </p>
+      )}
       {live ? (
         <div style={{ display: 'grid', gap: 4 }}>
           <label htmlFor={`${fieldId}-purpose`}>{t('case_register.purpose')}</label>
@@ -128,7 +130,7 @@ const PaperItem: FC<ItemProps> = ({ t, row, onOpen, onPurpose, onFiled, onTakeOu
 
 export const PaperList: FC<PaperListProps> = ({ t, rows, onOpen, onPurpose, onFiled, onTakeOut, onUndo }) => (
   <section>
-    <h2 style={{ fontSize: 18, margin: '16px 0 4px' }}>{t('case_register.papers_heading')}</h2>
+    <h2 style={{ fontSize: '1.125rem', margin: '16px 0 4px' }}>{t('case_register.papers_heading')}</h2>
     {rows.map((row) => (
       <PaperItem key={row.draftId} t={t} row={row} onOpen={onOpen} onPurpose={onPurpose} onFiled={onFiled}
         onTakeOut={onTakeOut} onUndo={onUndo} />

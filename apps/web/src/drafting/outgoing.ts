@@ -229,6 +229,29 @@ const restoreAppRows = (root: Record<string, unknown>, rows: readonly AppRowRef[
 
 const QUERY_NAME_MESSAGE = 'The search text holds a party name, so nothing was sent';
 
+// matter.paperSides holds four plain side words. A party registered under the name of one of them lets masking change
+// a word (or leave a plural the guard reads as that name), and the relay refuses the whole draft over the shape.
+const sameSideWords = (before: unknown, after: unknown): boolean => {
+  if (!isRecord(before) || !isRecord(after)) return false;
+  return (['petitioner', 'respondent'] as const).every((side) => {
+    const was = before[side];
+    const now = after[side];
+    return isRecord(was) && isRecord(now) && was.one === now.one && was.many === now.many;
+  });
+};
+
+// When masking changed any of the four words, the whole paperSides field is left out of the masked body; the map and
+// every hiding rule stay as they are, so nothing else is hidden less than before.
+const dropChangedPaperSides = (request: Record<string, unknown>, masked: Record<string, unknown>): void => {
+  if (!isRecord(request.matter) || !isRecord(masked.matter)) return;
+  const before: unknown = request.matter.paperSides;
+  const after: unknown = masked.matter.paperSides;
+  if (before === undefined || after === undefined || sameSideWords(before, after)) return;
+  const matter = { ...masked.matter };
+  delete matter.paperSides;
+  masked.matter = matter;
+};
+
 export const buildOutgoing: BuildOutgoing = <Op extends keyof OutgoingBodies>(
   op: Op,
   request: OutgoingBodies[Op],
@@ -268,6 +291,7 @@ export const buildOutgoing: BuildOutgoing = <Op extends keyof OutgoingBodies>(
   const appRows: AppRowRef[] = [];
   const stripped = stripAppRows(withoutToday, map, [], appRows) as Record<string, unknown>;
   const maskedRest = maskDeep(stripped, map) as Record<string, unknown>;
+  dropChangedPaperSides(raw, maskedRest);
   const masked: Record<string, unknown> = hasToday ? { ...maskedRest, today: raw.today } : maskedRest;
 
   // The last guard reads the bytes that would be sent with the app's own day

@@ -109,7 +109,7 @@ describe('runReading: the join re-posts only masked part replies', () => {
     )
     const out = await runReading({ ...base, doc: brokenDoc, map: brokenMap, task: 'summary' },
       { transport: t, approve: yes })
-    expect(out).toMatchObject({ ok: true, result: { incomplete: true } })
+    expect(out).toMatchObject({ ok: true, result: { incomplete: true, joinHeld: true } })
     expect(sent.map((b) => b.task)).toEqual(['reading_summary', 'reading_summary'])
   })
 })

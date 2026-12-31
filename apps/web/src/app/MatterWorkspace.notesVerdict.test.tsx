@@ -39,11 +39,14 @@ const sec = (sectionId: SectionId, id: string, text = 'An invented paragraph of 
   revisions: [{ rev: 1, createdAt: NOW, instruction: null, model: null, promptVersion: null,
     paragraphs: [para(id, text)] }] });
 
-// The sample case is complete once its verification paragraph has a basis; one row added at the end of its list of
-// dates reads earlier than the row above it, which is one open note.
+// The sample case is complete once its verification paragraph has a basis and its sections are approved; one row
+// added at the end of its list of dates reads earlier than the row above it, which is one open note (and the one
+// open thing on the paper, so the verdict is the ready one that counts the note).
 const readyWithOneNote = (): MatterBodyV1 => {
-  const base = setParagraphBasis(buildSampleBody('en', AT), 'verification', null, 'personal_knowledge');
-  return { ...base, chronology: [...base.chronology, { id: 'c-extra', date: '2031-02-01',
+  const withBasis = setParagraphBasis(buildSampleBody('en', AT), 'verification', null, 'personal_knowledge');
+  const approved = Object.fromEntries(Object.entries(withBasis.sections)
+    .map(([key, draft]) => [key, { ...draft, status: 'approved' as const }]));
+  return { ...withBasis, sections: approved as MatterBodyV1['sections'], chronology: [...withBasis.chronology, { id: 'c-extra', date: '2031-02-01',
     dateText: '1 February 2031', event: 'A made-up event.', factIds: [], annexureId: null, quote: null,
     status: 'confirmed' as const }] };
 };

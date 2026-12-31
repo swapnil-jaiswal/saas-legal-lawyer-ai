@@ -19,7 +19,7 @@ const P2 = party('p2', 'petitioner', 1, 'Invented Rohan')
 const R1 = party('r1', 'respondent', 1, 'Invented Board of Clerks')
 const NEW = party('n1', 'other_person', 5, 'Invented Trust')
 const matter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({ ...emptyMatter(), parties: [P1, P2, R1],
-  caseDetails: { court: 'Invented High Court', caseNumber: 'Writ 12 of 2026', advocateName: 'Invented Advocate Mira', advocateEnrolment: 'UP 0000/2020', place: 'Lucknow' }, ...over })
+  caseDetails: { court: 'Invented High Court', bench: 'Invented Bench', caseNumber: 'Writ 12 of 2026', advocateName: 'Invented Advocate Mira', advocateEnrolment: 'UP 0000/2020', place: 'Lucknow' }, ...over })
 const template = structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
 let n = 0
 const build = (m: MatterBodyV1, fields: Partial<VakalatnamaFields> = {}) => buildVakalatnama({ matter: m, document: 'petition', template,

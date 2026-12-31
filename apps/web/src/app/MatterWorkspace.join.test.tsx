@@ -78,6 +78,9 @@ const goExport = async () => {
   const tabs = screen.getAllByRole('tab');
   fireEvent.click(tabs[tabs.length - 1]!);
   await tick(20);
+  // The file tools of the check screen sit in its one closed fold: open it to reach them.
+  fireEvent.click(screen.getByRole('button', { name: /More checks and settings|और जाँचें और सेटिंग/ }));
+  await tick(5);
 };
 
 const openPanel = async (lang: UiLang = 'en') => {
@@ -176,8 +179,13 @@ describe('S3B-6: the panel on the Export tab of a draft', () => {
     expect(within(panel).getByText(/Nothing is uploaded/)).toBeTruthy();
     await tick(1500);
     expect((rows.get('d1')?.body as Record<string, unknown>)['pdf-filing']).toEqual(damaged);
-    // The Word export of the same draft still goes to the advocate's own machine.
-    fireEvent.click(screen.getByRole('button', { name: 'Download Word file' }));
+    // The Word export of the same draft still goes to the advocate's own machine. Open points stand on this draft, so
+    // the shorter check screen offers "Download anyway" and asks once.
+    expect(screen.queryByRole('button', { name: 'Download Word file' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Download anyway' }));
+    const ask = screen.getByRole('region', { name: 'Download anyway?' });
+    expect(within(ask).getByText('This paper still stands open:')).toBeTruthy();
+    fireEvent.click(within(ask).getByRole('button', { name: 'Yes, download anyway' }));
     await tick(200);
     expect(clicks).toHaveLength(1);
     expect(clicks[0]!.download).toMatch(/\.docx$/);

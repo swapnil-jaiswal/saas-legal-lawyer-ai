@@ -50,7 +50,7 @@
    keeps the old stack and the paper keeps --font-paper. */
 @media screen {
   :root {
-    --small-text: 14px;
+    --small-text: 0.875rem;
     --font-serif: var(--font-heading);
   }
 }
@@ -75,7 +75,7 @@ body {
 body {
   min-height: 100vh;
   min-height: 100dvh;
-  font-size: 17px;
+  font-size: 1.0625rem;
 }
 
 #root {
@@ -197,14 +197,14 @@ textarea {
 
 /* One visual pass (decision 6.4): field labels 15px at 600, helper text 14px in --ink-soft. */
 label {
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 600;
 }
 
 .form-pane .muted,
 form .muted,
 .help {
-  font-size: 14px;
+  font-size: 0.875rem;
   color: var(--ink-soft);
 }
 
@@ -419,7 +419,7 @@ video {
 /* The one line above the sign-in button: the pitch, in full ink, a little larger than the small note under it. */
 .sign-in__intro {
   margin: 0 0 12px;
-  font-size: 15px;
+  font-size: 0.9375rem;
   line-height: 23px;
   color: var(--ink);
   max-width: 100%;
@@ -448,14 +448,14 @@ video {
   .sign-in__pages {
     padding-top: 12px;
     border-top: 1px solid var(--line);
-    font-size: 14px;
+    font-size: 0.875rem;
     line-height: 21px;
   }
 
   /* Item 12: the masking line, the quiet sentence under the sign-in button, is 15 px/23 px in full ink. It is the
      note that is a direct child of the card; the smaller drive-only note inside the choices keeps its 14 px grey. */
   .sign-in > .sign-in__note {
-    font-size: 15px;
+    font-size: 0.9375rem;
     line-height: 23px;
     color: var(--ink);
   }
@@ -552,7 +552,7 @@ video {
     /* A labelled radio row: the whole row takes 48 px so the word beside the radio is part of the target too. */
     --tap-row: 48px;
     /* Small print a senior advocate reads at arm's length: 14 px, never 12 or 13. */
-    --small-text: 14px;
+    --small-text: 0.875rem;
     /* Remove in the party sheet takes a line of its own under Move up and Move down. */
     --party-remove-basis: 100%;
   }
@@ -563,7 +563,7 @@ video {
   input:not([type='checkbox']):not([type='radio']),
   select,
   textarea:not(.sheet-text) {
-    font-size: 16px !important;
+    font-size: 1rem !important;
   }
 
   /* Sign-in (m01): About and Privacy are 48 px targets, standing 12 px under the sign-in button. */

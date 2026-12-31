@@ -36,7 +36,7 @@ describe('screen-only styles keep print unchanged (item 1)', () => {
     const baseRoot = ruleOf(css, ':root');
     expect(baseRoot).not.toMatch(/--small-text/);
     const screen = mediaBodyOf(css, '@media screen');
-    expect(screen).toMatch(/:root\s*\{[^}]*--small-text:\s*14px;/);
+    expect(screen).toMatch(/:root\s*\{[^}]*--small-text:\s*0\.875rem;/);
   });
 
   it('keeps the 640 px draft header rules inside @media screen', () => {
@@ -50,10 +50,10 @@ describe('screen-only styles keep print unchanged (item 1)', () => {
   it('keeps the basis margin and the 14 px note on screen only, and fixes the 16 px comment', () => {
     const css = read('features/sections/paperSheet.css');
     expect(ruleOf(css, '.paper-sheet__basis')).not.toMatch(/margin-top/);
-    expect(ruleOf(css, '.paragraph-editor__note')).toMatch(/font-size:\s*12px;/);
+    expect(ruleOf(css, '.paragraph-editor__note')).toMatch(/font-size:\s*0\.75rem;/);
     const screen = mediaBodyOf(css, '@media screen', css.indexOf('@media (max-width: 639.98px)'));
     expect(screen).toMatch(/\.paper-sheet__basis\s*\{[^}]*margin-top:\s*12px;/);
-    expect(screen).toMatch(/\.paragraph-editor__note\s*\{[^}]*font-size:\s*14px;[^}]*line-height:\s*21px;/);
+    expect(screen).toMatch(/\.paragraph-editor__note\s*\{[^}]*font-size:\s*0\.875rem;[^}]*line-height:\s*21px;/);
     expect(css).not.toMatch(/makes 16 px above its label/);
   });
 

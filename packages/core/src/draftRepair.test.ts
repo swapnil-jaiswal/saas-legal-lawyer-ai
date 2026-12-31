@@ -137,6 +137,8 @@ describe('repairDraft: app-filled fields are not typed words', () => {
       { docTypeId: 'petition', templateId: 'invented-tpl', draftLanguage: 'hi', draftNumerals: 'devanagari' },
       { caseLink: { caseId: 'c1', title: 'Invented case' }, caseRegister: { judge: 'Invented Judge' } },
       { groundsNumbering: 'roman', pageSettings: PAGE_SETTINGS },
+      { oneBasis: 'records' },
+      { oneBasis: 'records', groundsNumbering: 'roman' },
     ]) expect(bodyHasTypedWords(body)).toBe(false)
     expect(bodyHasTypedWords({ pageSettings: PAGE_SETTINGS, bareFacts: 'Invented words.' })).toBe(true)
   })
@@ -146,6 +148,13 @@ describe('repairDraft: app-filled fields are not typed words', () => {
     expect(repairDraft(draft).body).toEqual({ pageSettings: PAGE_SETTINGS })
     const withWords = good({}, { groundsNumbering: 'roman', pageSettings: PAGE_SETTINGS, bareFacts: 'Invented words.' })
     expect(repairDraft(withWords)).toBe(withWords)
+  })
+
+  it('keeps a draft-wide basis beside app settings and drops the grounds flag there', () => {
+    const flagOnly = good({}, { oneBasis: 'records', groundsNumbering: 'roman' })
+    expect(repairDraft(flagOnly).body).toEqual({ oneBasis: 'records' })
+    const basisOnly = good({}, { oneBasis: 'records' })
+    expect(repairDraft(basisOnly)).toBe(basisOnly)
   })
 })
 

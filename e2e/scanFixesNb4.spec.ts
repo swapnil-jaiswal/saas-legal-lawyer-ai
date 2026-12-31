@@ -35,7 +35,6 @@ const enterMatter = async (page: Page): Promise<void> => {
   await openStep(page, 'Questions about the case');
   await expect(page.getByRole('heading', { name: 'The interview' })).toBeVisible();
   await page.getByRole('button', { name: 'Not applicable' }).click();
-  await page.getByRole('button', { name: 'Next topic' }).click();
   await openStep(page, 'The order and the facts');
   await page.getByRole('button', { name: 'Check what will be sent' }).click();
   const sheet = page.getByRole('dialog');
@@ -134,9 +133,18 @@ test('a list-of-dates row with only a calendar date is printed, and a row whose 
 
   // The printed list holds the calendar date of row one, which the advocate wrote no words for.
   await openTab(page, 'Export');
-  const download = page.getByRole('button', { name: 'Download Word file', exact: true });
-  await expect(download).toBeEnabled();
-  const [file] = await Promise.all([page.waitForEvent('download'), download.click()]);
+  // Nothing drafted yet on this paper, so it stands open: the check screen offers "Download anyway", which asks
+  // once, naming the same open points, and writes the file on "Yes, download anyway".
+  const anyway = page.getByRole('button', { name: 'Download anyway', exact: true });
+  await expect(page.getByRole('button', { name: 'Download Word file', exact: true })).toHaveCount(0);
+  await expect(anyway).toBeEnabled();
+  const pressed = (async () => {
+    await anyway.click();
+    const ask = page.getByRole('region', { name: 'Download anyway?' });
+    await expect(ask).toBeVisible();
+    await ask.getByRole('button', { name: 'Yes, download anyway' }).click();
+  })();
+  const [file] = await Promise.all([page.waitForEvent('download'), pressed]);
   const bytes = new Uint8Array(await readFile(await file.path()));
   const text = wordText((await readDocxPart(bytes, 'word/document.xml')) ?? '');
   expect(text).toContain('Invented filing on the calendar date');

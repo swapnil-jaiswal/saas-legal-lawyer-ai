@@ -10,7 +10,7 @@ import { useUiLang } from '../../i18n/language';
 
 const lineStyle: CSSProperties = {
   margin: '2px 0 0',
-  fontSize: 14,
+  fontSize: '0.875rem',
   lineHeight: '18px',
   color: 'var(--ink-soft)',
   overflowWrap: 'anywhere',

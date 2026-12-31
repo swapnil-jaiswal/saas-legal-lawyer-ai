@@ -76,4 +76,14 @@ describe('an appeal keeps its own side words', () => {
       'Place: Invented Town', 'Date: 2030-01-10',
     ])
   })
+
+  it('prints a new writ petition with the labelled court heading and the party block once', () => {
+    const lines = docLines(build(matter('petition', { paperLayout: 2 }), 'petition'))
+    expect(lines).toEqual([
+      'INDEX', 'Sl. No.', 'Particulars', 'Page No.', '1', 'MEMO OF PARTIES', '', 'MEMO OF PARTIES',
+      '1. Zorvan Quillfeather', '…Petitioner(s)', 'VERSUS', '1. Mirel Tandakar', '…Respondent(s)',
+      'Court: __________', 'Invented Case 1', 'Invented Advocate', 'ENR-0-0', '__________',
+      'Place: Invented Town', 'Date: 2030-01-10',
+    ])
+  })
 })

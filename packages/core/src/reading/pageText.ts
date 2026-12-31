@@ -1,7 +1,7 @@
 // S1-2 PAGES: reading order of a PDF page's text items, the scanned and old font Hindi checks, Word and text
 // paragraphs as numbered units, and the refs that were not read. English helper only: no i18n, no DOM, no pdfjs.
-import type { DocumentFromParagraphsFn, LooksLikeLegacyHindiFn, OrderPageTextFn, PageStatusFn, PlaceRef, PdfTextItem,
-  ReadDocument, UnreadRefsFn, DescribeRefsFn } from './contract'
+import type { DocumentFromParagraphsFn, LeftOutRefsFn, LooksLikeLegacyHindiFn, OrderPageTextFn, PageReadFn,
+  PageStatus, PageStatusFn, PlaceRef, PdfTextItem, ReadDocument, UnreadRefsFn, DescribeRefsFn } from './contract'
 import { SCANNED_MIN_CHARS } from './contract'
 
 // ---- reading order ----
@@ -271,13 +271,22 @@ const CONTROLS = /(?<=[\u0900-\u097F])[\u0001-\u0008\u000e-\u001f]|[\u0001-\u000
 function looksLikeBrokenHindi(text: string): boolean {
   const controls = countOf(text, CONTROLS)
   // Judge the Hindi part by itself: a page half English and half broken Hindi is still not read, however many
-  // Latin letters the English half carries. Sound Hindi beside English has no control beside a Devanagari letter.
+  // Latin letters the English half carries. A short broken Hindi header or stamp on a page of English prose does
+  // not make the English unreadable, so the Hindi letters must also be at least a quarter of the page's Latin
+  // letters (the same one-in-four share the legacy check uses above).
   return controls >= 5 && controls * 100 >= countOf(text, DEVANAGARI)
+    && countOf(text, DEVANAGARI) * 4 >= countOf(text, LATIN)
 }
 
-export const pageStatus: PageStatusFn = (text) => {
-  const str = typeof text === 'string' ? text : ''
-  if (looksLikeLegacyHindi(str) || looksLikeBrokenHindi(str)) return 'unreadable'
+// A line of damaged Hindi: a control character beside a Devanagari letter. The whole line is left out; the rest of the
+// page is kept.
+// eslint-disable-next-line no-control-regex
+const BROKEN_LINE = /[\u0900-\u097F][\u0001-\u0008\u000e-\u001f]|[\u0001-\u0008\u000e-\u001f][\u0900-\u097F]/u
+
+// Status of a page with no damaged Hindi: old font Hindi is 'unreadable'; fewer letters or digits than the minimum is
+// 'scanned'; a page of marks with no letters is debris of a scan; else 'read'.
+const plainStatus = (str: string): PageStatus => {
+  if (looksLikeLegacyHindi(str)) return 'unreadable'
   // A Hindi vowel sign or halant is a mark of its own and counts too: a short Hindi page is as readable as an English one.
   // Never more marks than letters: a text layer that lost its consonants is only signs, and that page was not read.
   const base = countOf(str, /\p{L}/gu)
@@ -289,6 +298,30 @@ export const pageStatus: PageStatusFn = (text) => {
   if (letters < SCANNED_MIN_CHARS && digits >= letters * 4) return 'scanned'
   return 'read'
 }
+
+// A page is read for what can be read of it. A PDF whose Hindi font carries a broken character map gives control
+// characters beside Devanagari letters on the Hindi lines. Those lines are left out and named ('hindi'), and a sound
+// English part of the same page is kept and read; a page with nothing readable left stays 'unreadable'.
+export const pageReadOf: PageReadFn = (text) => {
+  const str = typeof text === 'string' ? text : ''
+  if (looksLikeLegacyHindi(str)) return { status: 'unreadable', text: '' }
+  // Damaged Hindi lines are left out even when the rest of the page is sound English prose and the broken Hindi is
+  // only a letterhead (fewer broken marks than a quarter of the Latin letters, so looksLikeBrokenHindi is false).
+  const lines = str.split('\n')
+  const damaged = lines.some((line) => BROKEN_LINE.test(line))
+  if (damaged && (looksLikeBrokenHindi(str) || countOf(str, CONTROLS) >= 5)) {
+    const kept = lines.filter((line) => !BROKEN_LINE.test(line)).join('\n').trim()
+    if (countOf(kept, LATIN) >= SCANNED_MIN_CHARS) return { status: 'read', text: kept, leftOut: 'hindi' }
+    return { status: 'unreadable', text: '' }
+  }
+  return { status: plainStatus(str), text: str }
+}
+
+export const pageStatus: PageStatusFn = (text) => pageReadOf(text).status
+
+/** The pages whose damaged Hindi part was left out, in order: named in every result beside the pages not read. */
+export const leftOutRefs: LeftOutRefsFn = (doc) =>
+  (doc?.pages ?? []).filter((page) => page.leftOut !== undefined).map((page) => page.ref)
 
 // ---- Word and text paragraphs ----
 
@@ -311,7 +344,9 @@ export const documentFromParagraphs: DocumentFromParagraphsFn = (name, source, p
 // ---- refs that were not read, and how to name them ----
 
 export const unreadRefs: UnreadRefsFn = (doc) =>
-  (doc?.pages ?? []).filter((page) => page.status !== 'read').map((page) => page.ref)
+  (doc?.pages ?? []).filter((page) => page.status !== 'read')
+    .map((page) => page.ref)
+    .sort((left, right) => left.n - right.n)
 
 function refNumber(ref: PlaceRef): number | null {
   if (!ref || (ref.kind !== 'page' && ref.kind !== 'para')) return null

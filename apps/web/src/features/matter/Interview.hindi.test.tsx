@@ -108,14 +108,14 @@ describe('Interview in Hindi', () => {
   it('shows one topic at a time in Hindi, with the Hindi buttons', async () => {
     const { props } = setup({ mode: 'interview' });
     const { container } = renderHindi(<Interview {...props} />);
-    expect(screen.getByRole('textbox', { name: TOPICS_HI[0] })).toBeInTheDocument();
-    expect(screen.queryByRole('textbox', { name: TOPICS_HI[1] })).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'इस मामले की घटनाएँ कहाँ हुईं?' })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'क्या याची के पास कोई दूसरा उपचार खुला है, और यह याचिका क्यों उचित है?' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'पिछला' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'पूरा फ़ॉर्म दिखाएँ' })).toBeInTheDocument();
     expect(englishLeft(container)).toEqual([]);
 
     await userEvent.click(screen.getByRole('button', { name: 'अगला' }));
-    expect(screen.getByRole('textbox', { name: TOPICS_HI[1] })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'क्या याची के पास कोई दूसरा उपचार खुला है, और यह याचिका क्यों उचित है?' })).toBeInTheDocument();
   });
 
   it('shows stored answers and ticks in Hindi, and leaves the typed words alone', () => {
@@ -249,6 +249,22 @@ describe('Interview in Hindi on a wide screen: one topic per screen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'बाद में उत्तर दें' }));
     expect(screen.getByRole('heading', { name: TOPICS_HI[1] })).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: QUESTIONS_HI[1] })).toBeInTheDocument();
+  });
+
+  it('keeps a marked topic on screen in Hindi when the mark is cleared and set again', async () => {
+    const Harness = () => {
+      const [answers, setAnswers] = useState<InterviewAnswer[]>([{ key: 'territorial_jurisdiction',
+        answer: '', notApplicable: true, answeredAt: '2026-01-02T10:00:00.000Z' }]);
+      return <Interview answers={answers} mode="interview" onModeChange={() => {}}
+        onAnswer={(next) => setAnswers((all) => [...all.filter((a) => a.key !== next.key), next])}
+        stay={{ sought: false, interimRelief: '' }} onStayChange={() => {}} />;
+    };
+    renderHindi(<Harness />);
+    await userEvent.click(screen.getByRole('button', { name: 'लागू नहीं' }));
+    await userEvent.click(screen.getByRole('button', { name: 'लागू नहीं' }));
+    expect(screen.getByRole('button', { name: 'लागू नहीं' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('textbox', { name: QUESTIONS_HI[0] })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: QUESTIONS_HI[1] })).not.toBeInTheDocument();
   });
 
   it('marks a topic not applicable in Hindi with the same value as in English', async () => {

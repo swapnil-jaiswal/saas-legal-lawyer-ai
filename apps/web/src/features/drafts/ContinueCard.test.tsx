@@ -6,6 +6,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ContinueCard } from './ContinueCard';
+import { UiLangProvider } from '../../i18n/language';
+import type { NextSummary } from '@arzi/core/nextStep';
 
 const LAST = { id: 'd1', title: 'Invented bail plea' };
 
@@ -117,9 +119,99 @@ describe('home.css: the Continue card title', () => {
     expect(rule).toMatch(/color:\s*var\(--ink\)/);
     expect(rule).toMatch(/font-weight:\s*600/);
     // Calm type: no larger than a Due row's title, no shadow, no gradient.
-    expect(rule).toMatch(/font-size:\s*18px/);
+    expect(rule).toMatch(/font-size:\s*1\.125rem/);
     expect(rule).not.toMatch(/shadow|gradient/);
     const { container } = render(<ContinueCard last={LAST} onContinue={vi.fn()} onNew={vi.fn()} />);
     expect(container.querySelector('p.continue-card__title')?.textContent).toBe(LAST.title);
+  });
+});
+// gf57 point 6: one line under the title with the last saved time and the next thing, from nextStep's own words.
+describe('ContinueCard saved line', () => {
+  it('shows the saved time joined to the stored next step, and no party name', () => {
+    render(<ContinueCard
+      last={{ ...LAST, updatedAt: '2026-12-12T15:01:00.000Z',
+        nextSummary: { docKind: 'petition', count: 3, place: 'facts', stage: 'brief', focus: 'facts', key: 'next_step.facts_many', params: { n: 3 } } }}
+      today="2026-12-12" onContinue={vi.fn()} onNew={vi.fn()} />);
+    const line = screen.getByText(/Saved today, .*3 facts are not confirmed and will be left out of the draft\./);
+    expect(line).toBeVisible();
+    expect(line.textContent).not.toMatch(/Invented bail plea/);
+  });
+
+  it('draws no saved line when the draft carries no stored next step', () => {
+    render(<ContinueCard last={LAST} onContinue={vi.fn()} onNew={vi.fn()} />);
+    expect(document.querySelector('.continue-card__next')).toBeNull();
+  });
+
+  // rx43: the saved summary holds the section key; the card names the section in the language on screen when it draws.
+  const SECTION_SUMMARY: NextSummary = { docKind: 'petition', count: 3, place: 'section', stage: 'draft',
+    focus: 'facts', key: 'next_step.section', params: { name: 'facts' } };
+  const drawSaved = (nextSummary: NextSummary, lang: 'en' | 'hi') => render(
+    <UiLangProvider value={lang}>
+      <ContinueCard last={{ ...LAST, updatedAt: '2026-12-12T15:01:00.000Z', nextSummary }}
+        today="2026-12-12" onContinue={vi.fn()} onNew={vi.fn()} />
+    </UiLangProvider>,
+  );
+
+  it('names the saved section in Hindi on a Hindi screen, from the saved key', () => {
+    drawSaved(SECTION_SUMMARY, 'hi');
+    const line = document.querySelector('.continue-card__next')?.textContent ?? '';
+    expect(line).toMatch(/आगे: तथ्य तैयार करें/);
+    expect(line).not.toMatch(/Facts/);
+  });
+
+  it('names the same saved section in English on an English screen', () => {
+    drawSaved(SECTION_SUMMARY, 'en');
+    const line = document.querySelector('.continue-card__next')?.textContent ?? '';
+    expect(line).toMatch(/Next: draft the Facts/);
+  });
+
+  it('shows an older saved summary that holds a title as it is', () => {
+    drawSaved({ ...SECTION_SUMMARY, params: { name: 'Facts' } }, 'hi');
+    const line = document.querySelector('.continue-card__next')?.textContent ?? '';
+    expect(line).toMatch(/आगे: Facts तैयार करें/);
+  });
+
+  // rx87: the saved summary holds the section title in both languages; the card shows the one of the screen's language.
+  const BOTH_TITLES = { ...SECTION_SUMMARY, params: { name: 'Facts', nameHi: 'तथ्य' } };
+
+  it('shows the Hindi title on a Hindi screen when the summary holds both titles', () => {
+    drawSaved(BOTH_TITLES, 'hi');
+    const line = document.querySelector('.continue-card__next')?.textContent ?? '';
+    expect(line).toMatch(/आगे: तथ्य तैयार करें/);
+    expect(line).not.toMatch(/Facts/);
+  });
+
+  it('shows the English title on an English screen when the summary holds both titles', () => {
+    drawSaved(BOTH_TITLES, 'en');
+    const line = document.querySelector('.continue-card__next')?.textContent ?? '';
+    expect(line).toMatch(/Next: draft the Facts/);
+    expect(line).not.toMatch(/तथ्य/);
+  });
+
+  it('names the replication reply in Hindi by its own title, not the generic reply word', () => {
+    drawSaved({ ...SECTION_SUMMARY, focus: 'reply',
+      params: { name: 'Reply to the written statement', nameHi: 'लिखित कथन का उत्तर' } }, 'hi');
+    expect(document.querySelector('.continue-card__next')?.textContent ?? '')
+      .toMatch(/आगे: लिखित कथन का उत्तर तैयार करें/);
+  });
+
+  it('names the replication reply in English by its own title', () => {
+    drawSaved({ ...SECTION_SUMMARY, focus: 'reply',
+      params: { name: 'Reply to the written statement', nameHi: 'लिखित कथन का उत्तर' } }, 'en');
+    expect(document.querySelector('.continue-card__next')?.textContent ?? '')
+      .toMatch(/Next: draft the Reply to the written statement/);
+  });
+
+  it.each([
+    ['notice_subject', 'नोटिस का विषय'],
+    ['reply', 'उत्तर'],
+    ['grounds_of_appeal', 'अपील के आधार'],
+    ['stay_application', 'स्थगन के लिए आवेदन'],
+    ['application_affidavit', 'समर्थन में शपथपत्र'],
+  ])('names section key %s in Hindi for every paper, never its key', (key, hindi) => {
+    drawSaved({ ...SECTION_SUMMARY, params: { name: key } }, 'hi');
+    const line = document.querySelector('.continue-card__next')?.textContent ?? '';
+    expect(line).toContain(`आगे: ${hindi} तैयार करें`);
+    expect(line).not.toContain(key);
   });
 });

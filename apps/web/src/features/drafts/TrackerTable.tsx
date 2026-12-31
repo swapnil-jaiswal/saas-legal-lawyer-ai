@@ -32,7 +32,7 @@ const tableStyle: CSSProperties = {
   boxSizing: 'border-box',
   width: '100%',
   tableLayout: 'fixed',
-  fontSize: 14,
+  fontSize: '0.875rem',
 };
 
 const headStyle: CSSProperties = {

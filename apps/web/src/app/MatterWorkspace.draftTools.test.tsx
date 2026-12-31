@@ -177,7 +177,10 @@ describe('the scans tool among them', () => {
   it('opens one tool at a time: choosing another closes the scans, and the new heading takes the focus', async () => {
     await mount([...ALL, 'scans']);
     await openTool(NAME);
-    expect(await screen.findByRole('heading', { name: NAME })).toHaveFocus();
+    // The scans panel is fetched only when the tool opens. Await that fetch itself, so a busy machine (a slow
+    // transform) does not race the built-in wait of the queries below.
+    await import('../features/scans/ScansPanel');
+    await waitFor(() => expect(screen.getByRole('heading', { name: NAME })).toHaveFocus());
     openMenu();
     fireEvent.click(screen.getByRole('button', { name: 'Hearing sheet' }));
     expect(screen.getAllByTestId('draft-tool')).toHaveLength(1);

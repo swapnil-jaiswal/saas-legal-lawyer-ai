@@ -5,10 +5,11 @@ import { buildCaseDocument } from './buildDocument'
 import { buildPart } from './parts'
 import { buildIndexPlan } from './indexPlan'
 import { resolveExportRefs } from './exportRefs'
+import { paragraphLabels } from './paragraphLabels'
 import { COURT_TEMPLATE_DATA } from './templateData'
 import { emptyMatter } from './matterOps'
 import type { CourtTemplateV1 } from './courtFormat'
-import type { CaseDocument, DocBlock } from './document'
+import type { CaseDocument, DocBlock, DocParagraph } from './document'
 import type { MatterBodyV1, SectionDraft } from './matter'
 import type { PartValues } from './export'
 
@@ -53,6 +54,24 @@ const texts = (blocks: readonly DocBlock[]): string[] => blocks.flatMap((b) => {
   return [b.runs.map((r) => r.text).join('')]
 })
 const docLines = (doc: CaseDocument): string[] => doc.sections.flatMap((s) => texts(s.blocks))
+
+describe('the grounds of an appeal use the court template heading and numbering', () => {
+  it('prints GROUNDS and A. for the first ground of a first appeal', () => {
+    const m = matter({ paperLayout: 2 })
+    const t = tpl()
+    const labels = paragraphLabels(m, 'first_appeal', t.numbering)
+    let n = 0
+    const doc = buildCaseDocument({
+      matter: m, document: 'first_appeal', template: t, usedFallback: false, unconfirmed: [], paperSize: 'A4',
+      title: 'Invented appeal draft', labels, values, now: NOW, newId: () => `id-${++n}`,
+    }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan })
+    expect(docLines(doc)).toContain('GROUNDS')
+    expect(docLines(doc)).not.toContain('Grounds of appeal')
+    const printed = doc.sections.filter((s) => s.sectionId === 'grounds_of_appeal').flatMap((s) => s.blocks)
+      .filter((b): b is DocParagraph => b.kind === 'paragraph' && b.label !== null).map((b) => b.label)
+    expect(printed).toContain('A.')
+  })
+})
 
 describe('appeal particulars print with or without the memo of parties component', () => {
   it('still prints the court fee and valuation when the template leaves out the memo of parties', () => {

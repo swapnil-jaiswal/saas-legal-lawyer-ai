@@ -5,7 +5,7 @@
 //
 // The copy is read here, never written. "Take this paragraph into the draft" hands the paragraph to the workspace,
 // which adds it as a new revision: the copy stays as it is and every earlier revision is kept.
-import { Fragment, useCallback, useEffect, useId, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import type { MatterBodyV1, Paragraph, SectionId, SectionRevision, SectionSpec } from '@arzi/core/matter'
 import { revisionInForce, SECTION_CATALOGUE } from '@arzi/core/sections'
@@ -34,13 +34,13 @@ interface CopyView { id: string; title: string; matter: MatterBodyV1 }
 const boxStyle: CSSProperties = {
   boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, marginTop: 24, padding: 16,
 }
-const headingStyle: CSSProperties = { margin: '0 0 8px', fontSize: 18, wordBreak: 'break-word',
+const headingStyle: CSSProperties = { margin: '0 0 8px', fontSize: '1.125rem', wordBreak: 'break-word',
   display: 'flex', alignItems: 'center', gap: 6 }
-const hintStyle: CSSProperties = { margin: '0 0 12px', fontSize: 14, overflowWrap: 'anywhere' }
+const hintStyle: CSSProperties = { margin: '0 0 12px', fontSize: '0.875rem', overflowWrap: 'anywhere' }
 const fieldStyle: CSSProperties = { marginBottom: 12, minWidth: 0, maxWidth: '100%' }
-const labelStyle: CSSProperties = { display: 'block', fontSize: 14, marginBottom: 4 }
+const labelStyle: CSSProperties = { display: 'block', fontSize: '0.875rem', marginBottom: 4 }
 const controlStyle: CSSProperties = {
-  boxSizing: 'border-box', display: 'block', width: '100%', minWidth: 0, minHeight: 44, padding: '6px 8px', fontSize: 16,
+  boxSizing: 'border-box', display: 'block', width: '100%', minWidth: 0, minHeight: 44, padding: '6px 8px', fontSize: '1rem',
 }
 const legendRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 12, margin: '0 0 12px', padding: 0, border: 0 }
 const radioRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 12 }
@@ -60,8 +60,8 @@ const addedStyle: CSSProperties = {
 }
 const signStyle: CSSProperties = { textDecoration: 'none', fontWeight: 700, marginRight: 1 }
 const noteStyle: CSSProperties = { margin: '4px 0 0', fontSize: 'var(--small-text, 13px)' }
-const buttonStyle: CSSProperties = { minHeight: 44, maxWidth: '100%', padding: '8px 12px', fontSize: 15, marginTop: 8 }
-const countStyle: CSSProperties = { margin: '0 0 8px', fontSize: 14, color: 'var(--ink)' }
+const buttonStyle: CSSProperties = { minHeight: 44, maxWidth: '100%', padding: '8px 12px', fontSize: '0.9375rem', marginTop: 8 }
+const countStyle: CSSProperties = { margin: '0 0 8px', fontSize: '0.875rem', color: 'var(--ink)' }
 
 // A run keeps the spaces of its own side, so the last word of one side carries none: a word struck after it would read
 // as one word with it. Two words are always apart in the text, so a space is drawn where two runs would join them.
@@ -105,6 +105,10 @@ export interface ComparePanelProps {
    * rows with that key. Without this list the picker offers each of them and two children share one key.
    */
   documentIds?: readonly string[]
+  /** The section the screen was opened from: when it was revised, the screen opens on it. */
+  initialSectionId?: SectionId
+  /** Whether the screen is on show. Focus and scrolling wait until it is, and open on a revised section. */
+  active?: boolean
   /**
    * Handed one paragraph of a copy: the workspace adds it to the section as a new revision. It may first ask about
    * unsaved words in that section; it then answers false and calls `onTaken` once the paragraph is in (never, if the
@@ -114,7 +118,7 @@ export interface ComparePanelProps {
 }
 
 export const ComparePanel = ({
-  t, store, draftId, draftTitle, matter, catalogue, documentIds, onTakeParagraph,
+  t, store, draftId, draftTitle, matter, catalogue, documentIds, initialSectionId, active = true, onTakeParagraph,
 }: ComparePanelProps) => {
   const fieldId = useId()
   const [copies, setCopies] = useState<CopyView[] | null>(null)
@@ -163,6 +167,43 @@ export const ComparePanel = ({
   // revisions, or a conflict copy of the draft. With one version alone there is nothing to compare.
   const secondVersion = sections.some((spec) => (matter.sections[spec.id]?.revisions.length ?? 0) > 1)
     || (copies ?? []).length > 0
+
+  // The section the screen opens on when the advocate did not choose one: the named one if it was revised, else
+  // the section whose newest revision is the newest of all, and nothing when no section was revised.
+  const revisedTarget = useMemo((): { id: SectionId; key: string } | null => {
+    const named = initialSectionId === undefined ? undefined
+      : sections.find((spec) => spec.id === initialSectionId)
+    const revised = sections.flatMap((spec) => {
+      const revisions = matter.sections[spec.id]?.revisions ?? []
+      if (revisions.length < 2) return []
+      const newest = revisions[revisions.length - 1]!
+      return [{ id: spec.id, at: newest.createdAt, rev: newest.rev, index: revisions.length }]
+    })
+    if (named !== undefined && (matter.sections[named.id]?.revisions.length ?? 0) > 1) {
+      const newest = revised.find((one) => one.id === named.id)
+      if (newest !== undefined) {
+        return { id: named.id, key: `${newest.id}:${newest.rev}:${newest.at}:${newest.index}` }
+      }
+    }
+    let latest: { id: SectionId; at: string; rev: number; index: number } | null = null
+    for (const one of revised) {
+      if (latest === null || one.at > latest.at) latest = one
+    }
+    return latest === null ? null : { id: latest.id, key: `${latest.id}:${latest.rev}:${latest.at}:${latest.index}` }
+  }, [initialSectionId, sections, matter])
+  const sectionSelectRef = useRef<HTMLSelectElement>(null)
+  const openedKey = useRef<string | null>(null)
+  useEffect(() => {
+    if (!active || !secondVersion || revisedTarget === null) return
+    if (openedKey.current === revisedTarget.key) return
+    openedKey.current = revisedTarget.key
+    setSectionId(revisedTarget.id)
+    setRevIndex(null)
+    const picker = sectionSelectRef.current
+    if (picker === null) return
+    if (typeof picker.scrollIntoView === 'function') picker.scrollIntoView({ block: 'start' })
+    picker.focus({ preventScroll: true })
+  }, [active, secondVersion, revisedTarget])
   const revisions = useMemo((): SectionRevision[] =>
     section === undefined ? [] : matter.sections[section.id]?.revisions ?? [], [section, matter])
   // The revision on the screen is the one in force, unless the advocate chose another one to look at. The index is
@@ -243,6 +284,7 @@ export const ComparePanel = ({
             </label>
             <select
               id={`${fieldId}-section`}
+              ref={sectionSelectRef}
               style={controlStyle}
               value={section === undefined ? '' : String(section.id)}
               onChange={(event) => {

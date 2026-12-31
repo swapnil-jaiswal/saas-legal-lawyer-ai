@@ -67,8 +67,8 @@ export const workspaceWords: UiCatalogue = {
   'workspace.export.status.warn': { en: 'Warning', hi: 'चेतावनी' },
   'workspace.export.status.block': { en: 'Blocked', hi: 'रुका हुआ' },
   'workspace.export.blocked_note': {
-    en: 'The file cannot be written until the blocked items above are cleared. Nothing is saved while a check blocks.',
-    hi: 'जब तक ऊपर बताई रुकी हुई चीज़ें पूरी नहीं होतीं, तब तक फ़ाइल नहीं लिखी जा सकती। जब तक कोई जाँच रुकी है, कुछ भी सहेजा नहीं जाता।',
+    en: 'The file cannot be written until the blocked items above are cleared.',
+    hi: 'जब तक ऊपर बताई रुकी हुई चीज़ें पूरी नहीं होतीं, तब तक फ़ाइल नहीं लिखी जा सकती।',
   },
   'workspace.export.file_name': { en: 'File name:', hi: 'फ़ाइल का नाम:' },
   'workspace.export.backup_first': { en: 'Back up first', hi: 'पहले बैकअप लें' },
@@ -87,15 +87,29 @@ export const workspaceWords: UiCatalogue = {
   },
 
   // What the drafting call answers, said on the workspace's own status line.
+  // translator: check
   'workspace.msg.section_failed': { en: 'That section could not be drafted. Try again.', hi: 'वह खंड तैयार नहीं किया जा सका। फिर से कोशिश करें।' },
+  // translator: check
+  'workspace.msg.basis_missing_at': {
+    en: 'A sworn paragraph has no basis yet: {places}. Choose a basis for each paragraph, then try again.',
+    hi: 'शपथ वाले किसी अनुच्छेद का आधार अभी नहीं चुना गया है: {places}। हर अनुच्छेद का आधार चुनें, फिर दोबारा कोशिश करें।',
+  },
+  // translator: check
   'workspace.msg.basis_missing': {
     en: 'A sworn paragraph has no basis yet. Choose a basis for each paragraph of this section and, for the verification, of the facts and the affidavit. Then try again.',
     hi: 'शपथ वाले किसी अनुच्छेद का आधार अभी नहीं चुना गया है। इस खंड के हर अनुच्छेद का और सत्यापन के लिए तथ्यों तथा शपथपत्र के हर अनुच्छेद का आधार चुनें। फिर दोबारा कोशिश करें।',
   },
+  // translator: check
+  'workspace.msg.basis_missing_place': {
+    en: '{section}, paragraph {n}',
+    hi: '{section}, अनुच्छेद {n}',
+  },
+  // translator: check
   'workspace.msg.verification_basis_missing': {
     en: '{paragraph} has no basis yet. Choose a basis for every paragraph of the facts and the affidavit, then try again.',
     hi: '{paragraph} का आधार अभी नहीं चुना गया है। तथ्यों और शपथपत्र के हर अनुच्छेद का आधार चुनें, फिर दोबारा कोशिश करें।', // to confirm
   },
+  // translator: check
   'workspace.msg.facts_not_read': {
     en: 'The facts could not be read out of the order and facts you entered. Try again.',
     hi: 'जो आदेश और तथ्य आपने लिखे थे, उनसे तथ्य पढ़े नहीं जा सके। फिर से कोशिश करें।',

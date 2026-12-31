@@ -40,14 +40,14 @@ describe('final polish of the shell (CSS)', () => {
     const css = await readCss('../app/workspace/stageStepper.css');
     expect(css).toMatch(/\[aria-selected='true'\]::after \{[^}]*height: 3px;[^}]*background: var\(--brass\);/);
     expect(css).not.toMatch(/var\(--tint\)/);
-    expect(css).toMatch(/font-size: 16px/);
+    expect(css).toMatch(/font-size: 1rem/);
     expect(css).toMatch(/min-height: 48px/);
     const phone = css.slice(css.indexOf('@media (max-width: 639.98px)'));
     expect(phone).toMatch(/^@media \(max-width: 639\.98px\) \{\s*\.stage-stepper \{\s*display: grid;\s*grid-template-columns: repeat\(4, minmax\(0, 1fr\)\);/);
     expect(phone).not.toMatch(/overflow-x: auto/);
     expect(phone).not.toMatch(/white-space: nowrap/);
     // No word under 14 px, and the tab keeps its 48 px target from the rule above.
-    expect(phone).toMatch(/\.stage-stepper__tab \{[^}]*font-size: 14px;/);
+    expect(phone).toMatch(/\.stage-stepper__tab \{[^}]*font-size: 0.875rem;/);
     // A name wider than its column (200% text, Hindi) breaks inside the column instead of widening the page.
     expect(phone).toMatch(/\.stage-stepper__tab \{[^}]*overflow-wrap: anywhere;/);
     expect(css).toMatch(/content: attr\(data-short\)/);
@@ -65,7 +65,7 @@ describe('final polish of the shell (CSS)', () => {
     expect(css).toMatch(/\.draft-header__back:focus-visible \{\s*outline: 3px solid var\(--accent\)/);
     expect(css).toMatch(/\.draft-header__saved \.badge--ok[^{]*\{[^}]*background: transparent;[^}]*\}/);
     const phone = css.slice(css.indexOf('@media (max-width: 639.98px)'));
-    expect(phone).toMatch(/h1\.draft-header__title \{[^}]*min-width: 0;[^}]*font-family: var\(--font-serif\);[^}]*font-size: 18px;[^}]*white-space: normal;[^}]*overflow: visible;[^}]*overflow-wrap: break-word !important;[^}]*word-break: normal !important;/);
+    expect(phone).toMatch(/h1\.draft-header__title \{[^}]*min-width: 0;[^}]*font-family: var\(--font-serif\);[^}]*font-size: 1.125rem;[^}]*white-space: normal;[^}]*overflow: visible;[^}]*overflow-wrap: break-word !important;[^}]*word-break: normal !important;/);
     expect(phone).toMatch(/\.draft-header \{[^}]*display: grid;[^}]*grid-template-columns: 48px minmax\(0, 1fr\) auto;/);
     expect(phone).toMatch(/\.draft-header__back \{[^}]*grid-row: 1;[^}]*min-height: 48px;[^}]*min-width: 48px;/);
     // The tools give their parts to the grid: More ends the first row with the shared phone target (48 px under

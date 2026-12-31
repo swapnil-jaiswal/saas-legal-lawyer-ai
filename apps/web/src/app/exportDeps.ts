@@ -23,6 +23,7 @@ import { orderCitationText } from '@arzi/core/reportOrder';
 import type { CitationReport } from '@arzi/core/citations';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import { readReportOrder } from '../features/settings/reportOrderStore';
+import { readHindiLinesSetting } from './hindiLinesSetting';
 
 /** The largest file an import may read, checked before a byte is read. */
 export const MAX_IMPORT_BYTES = 20 * 1024 * 1024;
@@ -180,7 +181,8 @@ export const createExportDeps = (browser: DownloadBrowser): Parameters<RunExport
   // Every stage-4 core step, in the order buildDocument asks for them. The citations are put in the saved report
   // order before the document is built, so the body and its own properties print them in that order.
   buildDocument: (input) => buildCaseDocument(
-    { ...input, matter: orderMatterCitations(input.matter, readReportOrder()) },
+    { ...input, hindiLines: readHindiLinesSetting().enabled,
+      matter: orderMatterCitations(input.matter, readReportOrder()) },
     { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan },
   ),
   // The draft's own language settings are handed on to the writer (runExport.ts computes them from the matter built).

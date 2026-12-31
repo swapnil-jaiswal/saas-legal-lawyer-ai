@@ -16,9 +16,9 @@ const boxStyle: CSSProperties = {
 const lineStyle: CSSProperties = { margin: '0 0 8px', overflowWrap: 'anywhere' };
 
 /** 44 px tall and wide enough for a thumb, as every target on a phone screen is. */
-const buttonStyle: CSSProperties = { minHeight: 44, minWidth: 44, padding: '10px 16px', fontSize: 16 };
+const buttonStyle: CSSProperties = { minHeight: 44, minWidth: 44, padding: '10px 16px', fontSize: '1rem' };
 
-const quietStyle: CSSProperties = { ...lineStyle, margin: 0, fontSize: 14 };
+const quietStyle: CSSProperties = { ...lineStyle, margin: 0, fontSize: '0.875rem' };
 
 export interface RelayFaultNoticeProps {
   fault: RelayFault;

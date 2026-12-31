@@ -335,9 +335,18 @@ test('keyboard only: a notice from the new-draft form to the downloaded file', a
   await expect(page.getByLabel('Filed under (section, order or rule, and the Act)')).toHaveValue(FILED_UNDER_ANSWER);
   await openTabByKeyboard(page, 'Check and download');
   await expect(page.getByRole('heading', { name: 'Export', exact: true })).toBeVisible();
-  await walkTo(page, /^button "Download Word file"$/, { max: 80 });
-  await expect(page.getByRole('button', { name: 'Download Word file' })).toBeEnabled();
-  const [file] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Enter')]);
+  // The drafted section is not approved yet and case details are blank, so the paper still stands open: the screen
+  // offers the deliberate "Download anyway", which asks once before it makes the file, and the file downloads with
+  // Enter.
+  await walkTo(page, /^button "Download anyway"$/, { max: 80 });
+  await expect(page.getByRole('button', { name: 'Download Word file', exact: true })).toHaveCount(0);
+  const [file] = await (async () => {
+    await page.keyboard.press('Enter');
+    const ask = page.getByRole('region', { name: 'Download anyway?' });
+    await expect(ask).toBeVisible();
+    await walkTo(page, /^button "Yes, download anyway"$/, { max: 8 });
+    return Promise.all([page.waitForEvent('download'), page.keyboard.press('Enter')]);
+  })();
   expect(file.suggestedFilename()).toMatch(/\.docx$/);
   for (const part of NAME_PARTS) expect(file.suggestedFilename()).not.toContain(part);
 
@@ -510,8 +519,20 @@ test('a Hindi draft prints Devanagari paragraph numbers in the file and says its
   await openStep(page, 'Questions about the case');
   await page.getByLabel('Filed under (section, order or rule, and the Act)').fill(FILED_UNDER_ANSWER);
   await openTab(page, 'Export');
-  await expect(download).toBeEnabled();
-  const [file] = await Promise.all([page.waitForEvent('download'), download.click()]);
+  // The drafted section is not approved yet, so the paper still stands open: the screen offers the deliberate
+  // "Download anyway", which asks once before it makes the file.
+  const anyway = page.getByRole('button', { name: 'Download anyway', exact: true });
+  await expect(download).toHaveCount(0);
+  await expect(anyway).toBeEnabled();
+  const [file] = await Promise.all([
+    page.waitForEvent('download'),
+    (async () => {
+      await anyway.click();
+      const ask = page.getByRole('region', { name: 'Download anyway?' });
+      await expect(ask).toBeVisible();
+      await ask.getByRole('button', { name: 'Yes, download anyway' }).click();
+    })(),
+  ]);
   expect(file.suggestedFilename()).toMatch(/\.docx$/);
 
   const bytes = new Uint8Array(await readFile(await file.path()));

@@ -12,16 +12,20 @@ import { V1_DEFINITIONS } from './doctypes/v1'
 import { docAnswerLines, provisionWithoutBlank } from './docAnswers'
 import { advocateRowsFor } from './appRowTitles'
 import { FILED_UNDER_KEY } from './filedUnder'
+import { isNewPaperLayout } from './paperLayout'
 import { catalogueOf, swornSectionsOf } from './doctypeRegistry'
 import { HIDDEN_WORD_DESCRIPTION, isHiddenWord } from './hiddenWords'
 import { hasVisibleText } from './visibleText'
 import { buildMaskMapFromParties, compareForm } from './masking'
 import { paragraphPrints } from './paragraphPrints'
+import { chronologyHoldsSomething } from './printedTexts'
 import { printedLabelOf } from './paragraphLabels'
 import { indiaDay } from './indiaTime'
 import { contextLang, resolveContextText, type PrintedLabelSource } from './contextRefs'
 import { draftNumerals } from './draftLanguage'
 import { COURT_TEMPLATES, DEFAULT_TEMPLATE } from './template'
+import { basisOf } from './oneBasis'
+import { hindiFixedLine } from './hindiFixedLines'
 
 // matter.ts keeps at most 20 revisions per section.
 export const MAX_REVISIONS = 20
@@ -54,11 +58,21 @@ const nextRev = (existing: SectionDraft | undefined): number =>
   (existing?.revisions ?? []).reduce((highest, revision) => Math.max(highest, revision.rev), 0) + 1
 
 // A paragraph as the model sees it: real names, with masking applied later by the outgoing body builder.
-const toPromptParagraph = (p: Paragraph): PromptSection['paragraphs'][number] =>
-  ({ id: p.id, text: p.text, factIds: [...p.factIds], basis: p.basis })
+const toPromptParagraph = (m: MatterBodyV1, p: Paragraph): PromptSection['paragraphs'][number] =>
+  ({ id: p.id, text: p.text, factIds: [...p.factIds], basis: basisOf(m, p) })
 
-const toPromptSection = (sectionId: SectionId, rev: SectionRevision): PromptSection =>
-  ({ sectionId, paragraphs: rev.paragraphs.map(toPromptParagraph) })
+const toPromptSection = (m: MatterBodyV1, sectionId: SectionId, rev: SectionRevision): PromptSection =>
+  ({ sectionId, paragraphs: rev.paragraphs.map((p) => toPromptParagraph(m, p)) })
+
+// The facts a request carries: only those the advocate confirmed. A fact still proposed is left out, and the one
+// count of what a request leaves out is read from this same selection (factsLeftOut), never counted a second way.
+// A row with no visible text holds nothing: it prints nothing, is not sent and is not counted as left out.
+const confirmedFactsOf = (m: MatterBodyV1): MatterBodyV1['facts'] =>
+  m.facts.filter((f) => f.status === 'confirmed' && hasVisibleText(f.text))
+
+/** How many facts in the matter a request leaves out, read from the same selection that builds the request. */
+export const factsLeftOut = (m: MatterBodyV1): number =>
+  m.facts.filter((f) => hasVisibleText(f.text)).length - confirmedFactsOf(m).length
 
 // The label the filed-under question carries in every definition, for an older answer stored by its words.
 const FILED_UNDER_PROMPT_LABEL = 'Filed under (section, order or rule, and the Act)'
@@ -133,9 +147,10 @@ export const toPromptMatter: ToPromptMatterFn = (m) => {
     : { name: shown, role: party.role, description: party.description }))
   return {
     parties,
-    facts: m.facts.filter((f) => f.status === 'confirmed').map((f) => ({ id: f.id, text: f.text })),
+    facts: confirmedFactsOf(m).map((f) => ({ id: f.id, text: f.text })),
     // The annexure is named by its source id; the displayed label comes from the template at export time.
-    chronology: m.chronology.filter((c) => c.status === 'confirmed')
+    // A row the advocate left blank holds nothing: it prints nothing, is not sent and is not counted.
+    chronology: m.chronology.filter((c) => c.status === 'confirmed' && chronologyHoldsSomething(c))
       // A date chosen only in the calendar travels as it is stored, like the order's date below: the list of dates
       // prints it, so the draft is told it too.
       .map((c) => ({ id: c.id, dateText: hasVisibleText(c.dateText) ? c.dateText : c.date ?? '', event: c.event,
@@ -199,7 +214,7 @@ const contextFor = (m: MatterBodyV1, spec: SectionSpec): PromptSection[] => {
   for (const id of spec.contextFrom) {
     const rev = currentRevision(m, id)
     if (rev) {
-      const section = toPromptSection(id, rev)
+      const section = toPromptSection(m, id, rev)
       out.push({ ...section, paragraphs: section.paragraphs.map((p) => ({
         ...p, text: resolveContextText(p.text, labels, lang, numerals),
       })) })
@@ -234,11 +249,14 @@ export const SWORN_SECTIONS: ReadonlySet<SectionId> = new Set(swornSectionsOf(V1
 // an error, never something this module fills in. A sworn section's own drafted paragraphs are held to the rule
 // too, so a model paragraph with no confirmed fact behind it stops the section being built until the advocate
 // states the basis. The facts and grounds a sworn section only reads are not sworn text and are left alone.
-const assertSwornBases = (sectionId: SectionId, context: PromptSection[], own: SectionRevision | null): void => {
+const assertSwornBases = (m: MatterBodyV1, sectionId: SectionId, context: PromptSection[],
+  own: SectionRevision | null): void => {
   const adopted = sectionId === 'verification'
+    // Context paragraphs already carry the basis they are sworn on (toPromptParagraph applies basisOf once), so an
+    // explicit not set is basis null here and never reads the draft-wide choice again.
     ? context.flatMap((c) => c.paragraphs.filter((p) => p.basis === null && paragraphPrints(p)).map((p) => `${c.sectionId}/${p.id}`))
     : []
-  const unsworn = (own?.paragraphs ?? []).filter((p) => p.factIds.length === 0 && p.basis === null && paragraphPrints(p))
+  const unsworn = (own?.paragraphs ?? []).filter((p) => p.factIds.length === 0 && basisOf(m, p) === null && paragraphPrints(p))
     .map((p) => `${sectionId}/${p.id}`)
   const all = [...adopted, ...unsworn]
   if (all.length > 0) throw new Error(`a sworn section needs a basis for every paragraph: ${all.join(', ')}`)
@@ -255,12 +273,12 @@ export const buildSectionRequest: BuildSectionRequestFn = (i) => {
   const context = contextFor(i.m, spec)
   const current = currentRevision(i.m, i.sectionId)
   const own = SWORN_SECTIONS.has(i.sectionId) ? current : null
-  if (i.sectionId === 'verification' || own !== null) assertSwornBases(i.sectionId, context, own)
+  if (i.sectionId === 'verification' || own !== null) assertSwornBases(i.m, i.sectionId, context, own)
   const authorities = authoritiesFor(i.m, i.passageText)
   const definition = v1DefinitionOf(i.sectionId)
   // An advocate row titled like one of the app's own rows goes out with the advocate prefix in a new draft only.
   const rows = advocateRowsFor(i.m, definition === null ? matter.answers
-    : [...matter.answers, ...docAnswerLines(definition, i.m.docAnswers)], [])
+    : [...matter.answers, ...docAnswerLines(definition, i.m.docAnswers, isNewPaperLayout(i.m))], [])
   const base: DraftSectionRequest = { task: 'draft_section', matterId: i.matterId, requestId: i.requestId,
     sectionId: i.sectionId, matter: { ...matter, answers: rows }, context, authorities, today: i.today ?? indiaDay(Date.now()) }
   // A Hindi draft asks for the text in Hindi; an English one carries no language field at all, so its body is as it was.
@@ -268,7 +286,7 @@ export const buildSectionRequest: BuildSectionRequestFn = (i) => {
   // A revision needs both an instruction and a current draft to revise; otherwise this is a fresh draft.
   if (i.instruction === null || current === null) return base
   const revise: ReviseSectionRequest = { ...base, task: 'revise_section',
-    current: toPromptSection(i.sectionId, current), instruction: i.instruction }
+    current: toPromptSection(i.m, i.sectionId, current), instruction: i.instruction }
   return revise
 }
 
@@ -278,7 +296,7 @@ export const buildSectionRequest: BuildSectionRequestFn = (i) => {
 // with the same basis share one range, shown with the numbers the file prints for them, also across a section
 // boundary: the evidence affidavit numbers its sworn sections as one continuous run. Returns null when no paragraph
 // has a basis (nothing is sworn by this clause) or a printed paragraph with a basis has no label.
-const BASIS_PREDICATE: Record<Basis, string> = {
+export const BASIS_PREDICATE: Record<Basis, string> = {
   personal_knowledge: 'are true to my personal knowledge',
   records: 'are true as per records',
   legal_advice: 'are based on legal advice, which I believe to be true',
@@ -286,6 +304,8 @@ const BASIS_PREDICATE: Record<Basis, string> = {
 export interface VerificationClausePart {
   paragraphs: readonly Paragraph[]
   labelOf: (paragraph: Paragraph, position: number) => string | null
+  /** The draft-wide basis of the matter this part comes from; absent means none. */
+  oneBasis?: Basis | null
   // Parts with different group ids never share a run of consecutive paragraphs: the petition verification numbers
   // the facts and the affidavit each from 1, so a run may not cross from one section into the other. Absent on
   // every part, as for a closing verification, the whole scope is one continuous run. A qualifier follows the number
@@ -293,7 +313,12 @@ export interface VerificationClausePart {
   group?: number
   qualifier?: string
 }
-export const affidavitVerificationClauseOf = (sections: readonly VerificationClausePart[]): string | null => {
+export interface VerificationClauseOptions {
+  language?: 'en' | 'hi'
+  hindiLines?: boolean
+}
+export const affidavitVerificationClauseOf = (sections: readonly VerificationClausePart[],
+  options: VerificationClauseOptions = {}): string | null => {
   // Each printed paragraph keeps its own position in the stored section, so a blank paragraph skipped here never
   // shifts the number a label is asked for. A missing label stops the clause instead of guessing one.
   interface Entry { labelOf: (paragraph: Paragraph, position: number) => string | null; p: Paragraph; position: number
@@ -302,7 +327,8 @@ export const affidavitVerificationClauseOf = (sections: readonly VerificationCla
   for (const section of sections) {
     section.paragraphs.forEach((p, position) => {
       if (!paragraphPrints(p)) return
-      entries.push({ labelOf: section.labelOf, p, position, basis: p.basis, printedAt: entries.length,
+      const basis = basisOf({ oneBasis: section.oneBasis ?? undefined }, p)
+      entries.push({ labelOf: section.labelOf, p, position, basis, printedAt: entries.length,
         group: section.group ?? 0, qualifier: section.qualifier ?? '' })
     })
   }
@@ -319,15 +345,22 @@ export const affidavitVerificationClauseOf = (sections: readonly VerificationCla
   if (runs.length === 0) return null
   const order: Basis[] = []
   for (const run of runs) if (!order.includes(run.basis)) order.push(run.basis)
+  const hindi = options.language === 'hi' && options.hindiLines === true
+  const fixed = (english: string, extra: { from?: string; to?: string } = {}): string =>
+    hindiFixedLine(english, { language: 'hi', hindiLines: true, ...extra })
   const rangeText = (run: Run): string | null => {
     const from = run.first.labelOf(run.first.p, run.first.position)
     if (from === null) return null
-    if (run.first === run.last) return `paragraph ${from}${run.first.qualifier}`
+    if (run.first === run.last) {
+      return hindi ? fixed('verification.paragraphs_one', { from }) + run.first.qualifier : `paragraph ${from}${run.first.qualifier}`
+    }
     const to = run.last.labelOf(run.last.p, run.last.position)
-    return to === null ? null : `paragraphs ${from} to ${to}${run.first.qualifier}`
+    if (to === null) return null
+    return hindi ? fixed('verification.paragraphs_range', { from, to }) + run.first.qualifier : `paragraphs ${from} to ${to}${run.first.qualifier}`
   }
   const join = (parts: readonly string[]): string => {
     if (parts.length <= 1) return parts.join('')
+    if (hindi) return `${parts.slice(0, -1).join(` ${fixed('and')} `)} ${fixed('and')} ${parts[parts.length - 1]!}`
     return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]!}`
   }
   const clauses: string[] = []
@@ -338,14 +371,23 @@ export const affidavitVerificationClauseOf = (sections: readonly VerificationCla
       if (text === null) return null
       own.push(text)
     }
-    clauses.push(`that the contents of ${join(own)} ${BASIS_PREDICATE[basis]}`)
+    if (hindi) {
+      clauses.push(`${join(own)} ${fixed(BASIS_PREDICATE[basis])}`)
+    } else {
+      clauses.push(`that the contents of ${join(own)} ${BASIS_PREDICATE[basis]}`)
+    }
+  }
+  if (hindi) {
+    const lead = fixed('I, the deponent above named, do hereby verify that the contents of paragraph')
+    return `${lead} ${join(clauses)}।`
   }
   return `I, the deponent above named, do hereby verify ${join(clauses)}.`
 }
 export const affidavitVerificationClause = (
   paragraphs: readonly Paragraph[],
   labelOf: (paragraph: Paragraph, position: number) => string | null,
-): string | null => affidavitVerificationClauseOf([{ paragraphs, labelOf }])
+  oneBasis?: Basis | null,
+): string | null => affidavitVerificationClauseOf([{ paragraphs, labelOf, ...(oneBasis === undefined ? {} : { oneBasis }) }])
 
 // The revisions a section keeps once one more is added: the newest twenty. The revision that was in force until now is
 // never the one dropped: an advocate who went back to the oldest and typed into it keeps those words, and the oldest of
@@ -363,9 +405,13 @@ export const appendRevision: AppendRevisionFn = (m, sectionId, paragraphs, meta)
   const rev = nextRev(existing)
   const revision: SectionRevision = {
     rev, createdAt: meta.at,
-    paragraphs: paragraphs.map((p) => ({ id: p.id, text: p.text, factIds: [...p.factIds], basis: p.basis,
+    paragraphs: paragraphs.map((p) => ({
+      id: p.id, text: p.text, factIds: [...p.factIds], basis: p.basis,
+      // An explicit "not set" (basisNotSet) is part of the paragraph and is kept with its words.
+      ...(p.basisNotSet === true ? { basisNotSet: true as const } : {}),
       ...(p.editedBy === undefined ? {} : { editedBy: p.editedBy }),
-      ...(p.editedAt === undefined ? {} : { editedAt: p.editedAt }) })),
+      ...(p.editedAt === undefined ? {} : { editedAt: p.editedAt }),
+    })),
     instruction: meta.instruction, model: meta.model, promptVersion: meta.promptVersion,
   }
   const revisions = capRevisions([...(existing?.revisions ?? []), revision], revisionInForce(existing))

@@ -58,6 +58,9 @@ export type ModelSectionId = Exclude<V1SectionId, 'cause_title' | 'list_of_dates
 export type Basis = 'personal_knowledge' | 'records' | 'legal_advice';
 // text holds real names in the browser; may contain {{para:<id>}} and {{cite:<authorityId>#<passageId>}}
 export interface Paragraph { id: string; text: string; factIds: string[]; basis: Basis | null;
+  // Set when the advocate chose "not set" for this paragraph: an explicit choice, kept apart from a paragraph never
+  // touched (basis null with no mark), so the paragraph never inherits the draft-wide basis and blocks a sworn paper.
+  basisNotSet?: true;
   // Set only on words the advocate wrote or changed by hand in this app (paragraphEdit.ts). Absent on a paragraph
   // the model drafted and on every paragraph of a draft saved before this field, so an older draft opens unchanged
   // and saves back exactly as it was.
@@ -121,6 +124,9 @@ export type MatterBodyV1 = {            // a type alias, not an interface, so it
   // A new writ petition numbers its grounds (i), (ii), (iii): 'roman' is set when the draft is made. Absent on a
   // draft begun before that rule, whose grounds keep their letters so a reference it already holds still matches.
   groundsNumbering?: 'letters' | 'roman';
+  // The basis the advocate chose for the whole draft, used by every sworn paragraph that states none of its own
+  // (oneBasis.ts). Absent means no draft-wide choice: every paragraph reads its own basis, exactly as before.
+  oneBasis?: Basis;
   // The five general applications name their sides Applicant and Opposite party in a draft begun with this version.
   // Absent on a draft saved before that rule, whose side words stay Petitioner and Respondent until the draft
   // carries an explicit side-words answer; adding, editing or removing a party never sets it.
@@ -168,12 +174,20 @@ export type MatterBodyV1 = {            // a type alias, not an interface, so it
   // any other value on an old draft, which keeps the build it was written in (paperLayout.ts).
   paperLayout?: number;
 };
+// The plain words a paper's cause title prints for its two sides, for one named party and for several, in the
+// paper's own language and without the title's brackets. Only the app fills it, from the same source as the title.
+export interface PaperSides {
+  petitioner: { one: string; many: string };
+  respondent: { one: string; many: string };
+}
 // Unmasked here; the browser masks it with maskDeep only via the shared outgoing body builder:
 export interface PromptMatter { parties: { name: string; role: PartyRole | 'sender' | 'addressee'; description: string }[];
   facts: { id: string; text: string }[]; chronology: { id: string; dateText: string; event: string; annexure: string | null }[];
   annexures: { id: string; label: string; description: string }[]; interview: { key: InterviewKey; answer: string }[];
   impugnedOrder: { dateText: string; authority: string; text: string } | null; reliefSought: string;
-  stay: { sought: boolean; interimRelief: string }; answers: { question: string; answer: string }[] }                 // confirmed facts and entries only
+  stay: { sought: boolean; interimRelief: string }; answers: { question: string; answer: string }[];             // confirmed facts and entries only
+  // Present only on a new draft of a paper whose title prints its own side pair; absent on every other request.
+  paperSides?: PaperSides }
 export interface PromptSection { sectionId: SectionId; paragraphs: { id: string; text: string; factIds: string[]; basis: Basis | null }[] }
 export interface ExtractOutput { facts: { text: string; quote: string }[]; chronology: { dateText: string; event: string; quote: string }[];
   questions: { text: string }[] }

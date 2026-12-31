@@ -2,11 +2,14 @@
 // paragraph labels, the annexure report, the gate, the file name preview and the one call to runExport.
 // Every step of the export is the real function bound in exportDeps.ts. Nothing here calls the relay, and no court
 // value is written here: the paper list, the index note and the wording all come from the template data or messages.ts.
+import { isNewPaperLayout } from '@arzi/core/paperLayout';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ExportOutcome, ExportWarningLine, RunExport } from '../contract45';
 import type { IsoDate, IsoDateTime, PaperSize } from '@arzi/core/types';
 import type { ExportWarning, ExportWarningCode } from '@arzi/core/document';
 import type { DocumentId, MatterBodyV1 } from '@arzi/core/matter';
+import type { DetailBlocker } from '@arzi/core/exportGate';
+import { detailBlockerFor } from '@arzi/core/exportGate';
 import type { DownloadGate } from '@arzi/core/citations';
 import type { RegisterBlocks } from '@arzi/core/caseFlags';
 import type * as E from '@arzi/core/export';
@@ -25,9 +28,10 @@ import { applyStayTitleOverride, readStayTitleOverride } from '@arzi/core/stayTi
 import { parseDefectChecklist } from '@arzi/core/defects';
 import { activeBuiltInDefects } from '@arzi/core/defectSettings';
 import { useDefectSettings } from '../lib/defectSettingsStore';
-import { deponentOnRegister } from '@arzi/core/filingChoices';
+import { deponentOnRegister, deponentOnRegisterFor } from '@arzi/core/filingChoices';
 import { formatNumber } from '@arzi/core/numbering';
 import { messageFor } from '@arzi/core/messages';
+import { appealSuggestsDecree } from '@arzi/core/doctypes/appeals';
 import { useMessage, useT } from '../i18n/language';
 import { DEFAULT_COURT_TEMPLATE_ID, COURT_TEMPLATE_DATA, DEFECT_CHECKLIST_DATA } from '@arzi/core/templateData';
 import { PAPER_OPTIONS } from '@arzi/core/template';
@@ -36,6 +40,7 @@ import { isSampleMatter, withSampleHeader } from '@arzi/core/sampleCase';
 import { caseNumberFor } from '@arzi/core/caseNumber';
 import { indiaDay } from '../features/export/indiaDay';
 import { runExport } from '../export/runExport';
+import { affidavitOpeningBlankPlaces } from '@arzi/core/exportGate';
 import { browserDownload, createExportDeps } from './exportDeps';
 import { supportGapKey } from '../features/authorities/supportGapWords';
 
@@ -82,6 +87,8 @@ export interface ExportState {
   onMargins(next: MarginOverride | null): void;
   gate: E.ExportGate;
   gateText(id: E.ExportGateItemId): string;
+  /** The gate's own rule for a case-detail blank that blocks, so each repair button leads only to a true blocker. */
+  blocksDetail: DetailBlocker;
   unconfirmed: readonly string[];
   templateName: string;
   templateRevision: number;
@@ -224,6 +231,7 @@ export const useExport = (o: ExportOptions): ExportState => {
     () => (printedBase !== null && sampleDraft ? withSampleHeader(printedBase, matter.draftLanguage === 'hi' ? 'hi' : 'en') : printedBase),
     [printedBase, sampleDraft, matter.draftLanguage],
   );
+  const blocksDetail = useMemo(() => detailBlockerFor(matter, documentId, printed), [matter, documentId, printed]);
   // The margins of the template the file prints with, in mm, for the build; null when there is no accepted override.
   // Read from the effective template, so the sides that kept their exact millimetres are not re-converted from inches.
   const effectiveMargins = useMemo(() => {
@@ -271,12 +279,24 @@ export const useExport = (o: ExportOptions): ExportState => {
     [matter, printed],
   );
 
-  const gate = useMemo(
+  const rawGate = useMemo(
     () => steps.gate({ matter, template: printed, unconfirmed, citationGate, annexures: report, importPending, defects,
       documentId, selfCheckedCitations, registerBlocks }),
     [steps, matter, printed, unconfirmed, citationGate, report, importPending, defects, documentId,
       selfCheckedCitations, registerBlocks],
   );
+  // The document-type export screen does not count the notes before the download in its verdict, so a blank in the
+  // affidavit's opening line stops the file here and names its place. The petition and stay screens keep the count.
+  // An old draft only warns of these blanks, as it always did.
+  const gate = useMemo(() => {
+    const blanks = isNewPaperLayout(matter) ? affidavitOpeningBlankPlaces(matter, documentId, printed) : [];
+    if (blanks.length === 0) return rawGate;
+    const items = rawGate.items.map((item) => item.id === 'details_missing'
+      ? { ...item, status: 'block' as const, detail: [...item.detail, ...blanks] }
+      : item);
+    const blockedBy = items.filter((item) => item.status === 'block').map((item) => item.id);
+    return { ...rawGate, items, blockedBy, canExport: false };
+  }, [rawGate, matter, documentId, printed]);
 
   const paperOptions = useMemo(() => (printed === null
     ? PAPER_OPTIONS.map((option) => ({ value: option.value, label: option.label }))
@@ -286,9 +306,13 @@ export const useExport = (o: ExportOptions): ExportState => {
   // check that passed, so a passing list says "Pass" and not a warning it does not have.
   const gateText = useCallback((id: E.ExportGateItemId): string => {
     const item = gate.items.find((entry) => entry.id === id);
-    if (item === undefined || item.status === 'pass' || item.status === 'not_checked') return '';
+    if (item === undefined || item.status === 'pass' || item.status === 'empty' || item.status === 'not_checked') return '';
     // A waiting import is no longer being read: the next step is the Keep or Discard button beside the text.
     if (id === 'import_pending' && importWaiting) return t('export_panel.import_waiting');
+    // The sentence names the annexure this paper suggests: its impugned decree for the two decree appeals, else the order.
+    if (id === 'impugned_order_missing') {
+      return message(appealSuggestsDecree(documentId) ? 'impugned_decree_missing' : 'impugned_order_suggested');
+    }
     if (id === 'citations' && item.status === 'warn') {
       // A citation standing on the advocate's word whose support check did not pass: the warning names every kind
       // the core list holds, each with its own count, in the language of the screen.
@@ -316,7 +340,7 @@ export const useExport = (o: ExportOptions): ExportState => {
       return t('export_panel.detail.amount_check_demand');
     }
     return message(id);
-  }, [gate, message, t, importWaiting, matter.questions, citationGate]);
+  }, [gate, message, t, importWaiting, matter.questions, citationGate, documentId]);
 
   // A page field is printed only where this file really carries an index with a page column, and only a field index
   // leaves that column for the advocate to fill in Word. Any other file prints no note at all: there is no column to
@@ -334,7 +358,9 @@ export const useExport = (o: ExportOptions): ExportState => {
 
   const inputAt = useCallback((at: IsoDateTime): Parameters<RunExport>[0] | null => {
     if (printed === null) return null;
-    const deponent = deponentOnRegister(matter)?.name ?? null;
+    const deponent = (isNewPaperLayout(matter)
+      ? deponentOnRegisterFor(matter, definitionFor(documentId))
+      : deponentOnRegister(matter))?.name ?? null;
     // Every court value comes from the case details the advocate typed on the Entry tab. A field they left empty
     // stays null here and prints as a line to fill in by hand; nothing is filled in on their behalf.
     const details = matter.caseDetails ?? {};
@@ -406,6 +432,7 @@ export const useExport = (o: ExportOptions): ExportState => {
     onMargins: onMarginsCallback,
     gate,
     gateText,
+    blocksDetail,
     unconfirmed,
     templateName: printed?.name ?? '',
     templateRevision: printed?.revision ?? 0,

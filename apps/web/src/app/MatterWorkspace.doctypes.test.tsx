@@ -163,8 +163,13 @@ const wordText = (xml: string): string =>
   [...xml.matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>/g)].map((m) => m[1] ?? '').join('');
 const clickDownload = async () => {
   await act(async () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Download Word file' }));
+    const button = screen.queryByRole('button', { name: 'Download Word file' })
+      ?? screen.getByRole('button', { name: 'Download anyway' });
+    fireEvent.click(button);
   });
+  // Open points on the shorter screen ask once: confirm the deliberate download.
+  const yes = screen.queryByRole('button', { name: 'Yes, download anyway' });
+  if (yes !== null) await act(async () => { fireEvent.click(yes); });
   await settle();
 };
 const flushEdits = async () => {
@@ -266,7 +271,7 @@ describe('a new draft of another type, from empty to a downloaded file', () => {
     await goTab('Check and download');
     const checkPanel = document.getElementById('panel-check') as HTMLElement;
     expect(within(checkPanel).getByText(NOTICE_TITLE)).toBeTruthy();
-    expect(screen.getAllByText(/Not yet confirmed/).length).toBeGreaterThan(1);
+    expect(screen.getAllByText(/Template not yet confirmed/).length).toBeGreaterThan(1);
     const checks = screen.getByRole('list', { name: 'Export checks' });
     expect(checks.textContent).toContain('Warning');
     // Every check that passed is counted rather than given a row of its own.
@@ -274,7 +279,8 @@ describe('a new draft of another type, from empty to a downloaded file', () => {
     expect(screen.getByRole('button', { name: /^Show \d+ passed checks$/ })).toBeTruthy();
     // The layout note is the one the version 1 panel draws, in the same words.
     expect(screen.getByText(/has not been confirmed by an advocate yet/)).toBeTruthy();
-    const download = screen.getByRole('button', { name: 'Download Word file' }) as HTMLButtonElement;
+    const download = (screen.queryByRole('button', { name: 'Download Word file' })
+      ?? screen.getByRole('button', { name: 'Download anyway' })) as HTMLButtonElement;
     expect(download.disabled).toBe(false);
     await clickDownload();
 
@@ -494,15 +500,15 @@ describe('the interface language of an open draft', () => {
     const f = modelFetch('unused');
     const r = render(view({ store, fetchImpl: f.impl, uiLang: 'en' }));
     await opened();
-    expect(screen.getByText('Not yet confirmed')).toBeInTheDocument();
+    expect(screen.getByText('Template not yet confirmed')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Dates this document type asks for' })).toBeInTheDocument();
 
     // The same open draft, the app now in Hindi: every new screen of it reads Hindi on the next turn.
     r.rerender(view({ store, fetchImpl: f.impl, uiLang: 'hi' }));
     await tick(20);
-    expect(screen.getByText('अभी पुष्ट नहीं')).toBeInTheDocument();
+    expect(screen.getByText('टेम्पलेट अभी पुष्ट नहीं')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'इस दस्तावेज़ के प्रकार की तिथियाँ' })).toBeInTheDocument();
-    expect(screen.queryByText('Not yet confirmed')).toBeNull();
+    expect(screen.queryByText('Template not yet confirmed')).toBeNull();
   });
 });
 

@@ -129,6 +129,11 @@ for (const width of [375, 1280]) {
     await page.getByLabel('Bare facts').blur();
 
     await page.getByRole('tab', { name: 'Check and download' }).click();
+    // The shorter check screen keeps the annexure panel in its one fold; one press opens it.
+    const more = page.getByRole('button', { name: /^(More checks and settings|और जाँचें और सेटिंग)$/ });
+    await expect(more).toHaveAttribute('aria-expanded', 'false');
+    await more.click();
+    await expect(more).toHaveAttribute('aria-expanded', 'true');
     const toggle = page.getByRole('button', { name: 'Show annexure warnings' });
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await toggle.click();
@@ -138,8 +143,10 @@ for (const width of [375, 1280]) {
     // A draft with no annexure at all records nothing, so it gets no not-recorded line either: the panel is simply empty.
     await expect(page.getByRole('heading', { name: 'Annexure warnings' })).toBeVisible();
 
-    // A warning is never a stop: the download stays offered.
-    await expect(page.getByRole('button', { name: 'Download Word file' })).toBeEnabled();
+    // A warning is never a stop: the download stays offered. No section is drafted on this paper yet, so open points
+    // stand and the one control is the deliberate "Download anyway".
+    await expect(page.getByRole('button', { name: 'Download Word file', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Download anyway', exact: true })).toBeEnabled();
 
     const scrollWidth = await page.evaluate<number>('document.documentElement.scrollWidth');
     expect(scrollWidth, `${width}px`).toBeLessThanOrEqual(width);

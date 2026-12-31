@@ -20,7 +20,7 @@
    Due row, in the design tokens; it wraps rather than widening the row. */
 .continue-card__title {
   font-family: var(--font-serif);
-  font-size: 18px;
+  font-size: 1.125rem;
   font-weight: 600;
   line-height: 1.35;
   color: var(--ink);
@@ -63,7 +63,7 @@
 .draft-choice-row > span {
   min-width: 0;
   overflow-wrap: anywhere;
-  font-size: 16px;
+  font-size: 1rem;
   line-height: 22px;
 }
 

@@ -10,6 +10,7 @@ import { buildIndexPlan, listedAnnexures } from '../indexPlan'
 import { resolveExportRefs } from '../exportRefs'
 import { COURT_TEMPLATE_DATA } from '../templateData'
 import { parseMatterBody } from '../matterOps'
+import { doctypeWords } from '../i18n-areas/doctypes'
 import { exportGate } from '../exportGate'
 import type { CourtTemplateV1 } from '../courtFormat'
 import type { CaseDocument } from '../document'
@@ -67,6 +68,20 @@ describe('appeal definitions', () => {
       ['fafo', 'appeal', 'appellate_court'],
       ['special_appeal', 'appeal', 'high_court'],
     ])
+  })
+
+  it('tells the advocate the file does not print the order or decree under appeal, in English and Hindi', () => {
+    const asked = [
+      ['first_appeal', 'decree_under_appeal'], ['second_appeal', 'decree_under_appeal'],
+      ['fafo', 'order_under_appeal'], ['special_appeal', 'order_under_appeal'],
+    ]
+    for (const [id, key] of asked) {
+      const question = byId(id ?? '').questions.find((q) => q.key === key)
+      expect(question?.guidance, `${id} ${key}`).toMatch(/does not print/i)
+      const word = doctypeWords[`doctype.guidance.${id}.${key}`]
+      expect(word?.en, `${id} ${key}`).toMatch(/does not print/i)
+      expect(word?.hi, `${id} ${key}`).toBeTruthy()
+    }
   })
 
   it('are well formed placeholders with appellant and respondent', () => {

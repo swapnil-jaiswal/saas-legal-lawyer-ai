@@ -1,6 +1,6 @@
 // The Overview read in Hindi: every word from the catalogue is Hindi, the next date is written out in Hindi, and the
 // advocate's own title, names and court come through as they were given.
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { screen } from '@testing-library/react';
 import { englishLeft, renderHindi } from '../../i18n/testing';
 import { DraftOverview } from './DraftOverview';
@@ -16,7 +16,6 @@ const filled: DraftOverviewProps = {
   sectionsTotal: 7,
   empty: false,
   continueTo: { kind: 'step', step: 'parties' },
-  onContinue: vi.fn(),
 };
 const DATA = ['Invented land matter', 'Writ petition', 'Allahabad High Court',
   'Zorvan Quillfeather versus Mirel Tandakar', 'Arzi', 'Word'];
@@ -27,17 +26,17 @@ describe('DraftOverview in Hindi', () => {
     expect(screen.queryByText('Invented land matter')).not.toBeInTheDocument();
     expect(screen.getByText('7 में से 3 खंड तैयार')).toBeInTheDocument();
     expect(screen.getByText('अगली पेशी: 10 फरवरी 2027')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'आगे बढ़ें: पक्षकार' })).toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
     expect(englishLeft(view.container, DATA)).toEqual([]);
   });
 
   it('reads "Add order and facts" and the facts waiting line in Hindi', () => {
     const first = renderHindi(<DraftOverview {...filled} empty continueTo={{ kind: 'step', step: 'order' }} />);
-    expect(screen.getByRole('button', { name: 'आदेश और तथ्य जोड़ें' })).toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
     first.unmount();
     const view = renderHindi(<DraftOverview {...filled} continueTo={{ kind: 'step', step: 'facts' }} />);
     expect(screen.getByText('तथ्य तैयार · जाँच बाकी')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'तथ्य जाँचें' })).toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
     expect(englishLeft(view.container, DATA)).toEqual([]);
   });
 

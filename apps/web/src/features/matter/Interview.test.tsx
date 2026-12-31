@@ -67,16 +67,26 @@ describe('Interview', () => {
 
   it('interview mode shows one topic at a time, starting with territorial jurisdiction', () => {
     setup({ mode: 'interview' });
-    expect(screen.getByRole('textbox', { name: TOPICS[0] })).toBeInTheDocument();
-    expect(screen.queryByRole('textbox', { name: TOPICS[1] })).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Where did the events in this case take place?' })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Is any other remedy open to the petitioner, and why is this petition proper?' })).not.toBeInTheDocument();
   });
 
   it('Next walks the topics in plan order', async () => {
     setup({ mode: 'interview' });
+    const asks = [
+      'Where did the events in this case take place?',
+      'Is any other remedy open to the petitioner, and why is this petition proper?',
+      'Why is the petition being filed now and not earlier?',
+      'Has the order been challenged in any earlier proceeding?',
+      'Is any person who should be a party left out of this case?',
+      "Is there any urgency that needs the court's early attention?",
+      'How does the deponent know the facts stated in the affidavit?',
+    ];
+    expect(screen.getByRole('textbox', { name: asks[0]! })).toBeInTheDocument();
     for (let i = 1; i < TOPICS.length; i++) {
       await userEvent.click(screen.getByRole('button', { name: 'Next' }));
-      expect(screen.getByRole('textbox', { name: TOPICS[i] })).toBeInTheDocument();
-      expect(screen.queryByRole('textbox', { name: TOPICS[i - 1] })).not.toBeInTheDocument();
+      expect(screen.getByRole('textbox', { name: asks[i]! })).toBeInTheDocument();
+      expect(screen.queryByRole('textbox', { name: asks[i - 1]! })).not.toBeInTheDocument();
     }
   });
 
@@ -176,9 +186,9 @@ describe('Interview on a wide screen: one topic per screen', () => {
   it('shows one topic as its heading and real question, with the topic row above it', () => {
     setup({ mode: 'interview' });
     const heading = screen.getByRole('heading', { name: 'Territorial jurisdiction' });
-    expect(heading.style.fontSize).toBe('15px');
+    expect(heading.style.fontSize).toBe('0.9375rem');
     const question = screen.getByText(QUESTIONS[0]!);
-    expect(question.style.fontSize).toBe('18px');
+    expect(question.style.fontSize).toBe('1.125rem');
     expect(question.style.fontWeight).toBe('600');
     expect(screen.getByRole('textbox', { name: QUESTIONS[0] })).toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: QUESTIONS[1] })).not.toBeInTheDocument();
@@ -202,14 +212,15 @@ describe('Interview on a wide screen: one topic per screen', () => {
     expect(within(row).getByRole('button', { name: TOPICS[0] })).not.toHaveAttribute('aria-current');
   });
 
-  it('Not applicable stores notApplicable true for the shown topic', async () => {
+  it('Not applicable stores notApplicable true for the shown topic and moves to the next topic', async () => {
     const p = setup({ mode: 'interview' });
     await userEvent.click(screen.getByRole('button', { name: 'Not applicable' }));
     expect(p.onAnswer).toHaveBeenCalledTimes(1);
     expect(p.onAnswer).toHaveBeenCalledWith(expect.objectContaining({
       key: 'territorial_jurisdiction', answer: '', notApplicable: true,
     }));
-    expect(screen.getByRole('heading', { name: TOPICS[0] })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: TOPICS[1] })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: TOPICS[1] })).toHaveFocus();
   });
 
   it('Previous topic and Next topic walk the topics and stop at the ends', async () => {
@@ -242,5 +253,15 @@ describe('Interview on a wide screen: one topic per screen', () => {
   it('keeps all topics stacked in full form even on a wide screen', () => {
     setup({ mode: 'full_form' });
     for (const title of TOPICS) expect(screen.getByRole('textbox', { name: title })).toBeInTheDocument();
+  });
+
+  it('asks a condonation application its own delay question, not the petition question', async () => {
+    const AnyInterview = Interview as ComponentType<InterviewProps & { paper?: string }>;
+    render(<AnyInterview answers={[]} mode="interview" onModeChange={vi.fn()} onAnswer={vi.fn()}
+      stay={{ sought: false, interimRelief: '' }} onStayChange={vi.fn()} paper="condonation_application" />);
+    await userEvent.click(screen.getByRole('button', { name: 'Next topic' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Next topic' }));
+    expect(screen.getByRole('textbox', { name: 'What has held up the filing?' })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: QUESTIONS[2] })).not.toBeInTheDocument();
   });
 });

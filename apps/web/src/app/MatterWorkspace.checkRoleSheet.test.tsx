@@ -83,6 +83,10 @@ const partyRows = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement
 const pressCheckButton = async (name: string): Promise<HTMLElement> => {
   fireEvent.click(screen.getByRole('tab', { name: 'Check and download' }));
   await tick(20);
+  // The shorter check screen folds the checks behind "More checks and settings": open the fold to reach a check's button.
+  const fold = screen.queryByRole('button', { name: 'More checks and settings' });
+  if (fold !== null && fold.getAttribute('aria-expanded') === 'false') fireEvent.click(fold);
+  await tick(5);
   const button = screen.getByRole('button', { name });
   button.focus();
   expect(document.activeElement).toBe(button);

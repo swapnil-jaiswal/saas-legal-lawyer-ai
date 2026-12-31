@@ -25,6 +25,11 @@ export const readingWords: UiCatalogue = {
   // keys carries a paragraph of a Word or text file.
   'reading.unread': { en: '{places} was not read', hi: '{places} नहीं पढ़ा गया' },
   'reading.unread_many': { en: '{places} were not read', hi: '{places} नहीं पढ़े गए' },
+  // A page of the second paper whose damaged Hindi part was left out, the readable text kept.
+  'reading.ref_left_out': {
+    en: 'On {places} of the second paper, a damaged Hindi part was left out; the readable text of the page was kept.',
+    hi: 'दूसरे काग़ज़ के {places} पर खराब हिंदी वाला भाग छोड़ दिया गया; पृष्ठ का पढ़ने योग्य पाठ रखा गया है।', // to confirm
+  },
   'reading.place.page_one': { en: 'Page {n}', hi: 'पृष्ठ {n}' },
   'reading.place.page_many': { en: 'Pages {list}', hi: 'पृष्ठ {list}' },
   'reading.place.para_one': { en: 'Para {n}', hi: 'अनुच्छेद {n}' },

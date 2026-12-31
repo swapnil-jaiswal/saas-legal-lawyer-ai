@@ -57,7 +57,7 @@ const build = (m: MatterBodyV1, document = 'petition', t = template(), paperSize
   let n = 0;
   const doc = buildCaseDocument({
     matter: m, document: document as never, template: t, usedFallback: false, unconfirmed: [], paperSize, title: 'काल्पनिक',
-    labels, values: VALUES, now: NOW, newId: () => `id-${++n}`, ...(margins === undefined ? {} : { margins }),
+    labels, values: VALUES, now: NOW, newId: () => `id-${++n}`, hindiLines: true, ...(margins === undefined ? {} : { margins }),
   }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan });
   const parts = buildDocxParts(doc, t, languageSettingsFor(m));
   return { doc, parts, xml: parts.get('word/document.xml') ?? '', styles: parts.get('word/styles.xml') ?? '' };
@@ -186,8 +186,8 @@ describe('Hindi Word export probes', () => {
     expect(texts[0]).toBe('सत्यापन');
     expect(texts).toContain('मैं सत्यापन करता हूँ कि यह सही है।');
     expect(texts[texts.length - 1]).toBe('शपथकर्ता');
-    expect(texts).toContain('Place: काल्पनिक नगर');
-    expect(texts).toContain('Date: 2030-01-10');
+    expect(texts).toContain('स्थान: काल्पनिक नगर');
+    expect(texts).toContain('दिनांक: 2030-01-10');
   });
 
   it('P10 prints the verification at the end of every document type in Hindi', () => {

@@ -3,11 +3,12 @@ import type { CSSProperties } from 'react';
 import { staleWords } from './staleReason';
 import type { Basis, SectionDraft, SectionRevision, SectionSpec } from '@arzi/core/matter';
 import { revisionInForce } from '@arzi/core/sections';
+import { basisOf } from '@arzi/core/oneBasis';
 import { paragraphsEditedByAdvocate } from '@arzi/core/paragraphEdit';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import type { AuthorityEntry } from '@arzi/core/citations';
 import { UI_CATALOGUE } from '@arzi/core/i18n';
-import { sectionAsksBasis, sectionRequiresFacts, swornTextsReading } from '@arzi/core/buildDocument';
+import { sectionAsksBasis, sectionRequiresFacts } from '@arzi/core/buildDocument';
 import { SectionParagraphEditor, paragraphOfBoxKey } from './ParagraphEditor';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
@@ -48,7 +49,7 @@ const headerStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignIte
 
 const titleStyle: CSSProperties = {
   margin: 0,
-  fontSize: 17,
+  fontSize: '1.0625rem',
   wordBreak: 'break-word',
 };
 
@@ -56,7 +57,7 @@ const titleStyle: CSSProperties = {
 const paperTitleStyle: CSSProperties = { ...titleStyle, textAlign: 'center', flex: '1 1 100%' };
 
 // Card notes read 14 px on a laptop too (final design check, item 11).
-const staleStyle: CSSProperties = { margin: 0, fontSize: 14, minWidth: 0 };
+const staleStyle: CSSProperties = { margin: 0, fontSize: '0.875rem', minWidth: 0 };
 
 const paragraphListStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' };
 
@@ -85,7 +86,7 @@ const iconButtonStyle: CSSProperties = { display: 'inline-flex', alignItems: 'ce
 
 const fieldStyle: CSSProperties = { marginBottom: 8, minWidth: 0, maxWidth: '100%' };
 
-const labelStyle: CSSProperties = { display: 'block', fontSize: 14, marginBottom: 4 };
+const labelStyle: CSSProperties = { display: 'block', fontSize: '0.875rem', marginBottom: 4 };
 
 const controlStyle: CSSProperties = {
   boxSizing: 'border-box',
@@ -93,12 +94,12 @@ const controlStyle: CSSProperties = {
   width: '100%',
   minWidth: 0,
   padding: '6px 8px',
-  fontSize: 16,
+  fontSize: '1rem',
 };
 
 const buttonRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' };
 
-const emptyStyle: CSSProperties = { margin: 0, fontSize: 14 };
+const emptyStyle: CSSProperties = { margin: 0, fontSize: '0.875rem' };
 
 /**
  * One line the card shows above its draft: words the checks left out (with a way to draft again), a counter
@@ -116,6 +117,8 @@ export interface SectionCardProps {
   // Turns stored paragraph text into text for the screen: cross-references and citation markers.
   render(text: string): string;
   busy: boolean;
+  /** A refused draft of this section: one red line at its card, focused when it appears. */
+  error?: string | null;
   /** Given once the section has been waited for too long: the button beside the waiting words. */
   onStopWaiting?: () => void;
   // What the advocate has typed towards a revision of this section. It is the workspace's, so it outlives a
@@ -128,6 +131,8 @@ export interface SectionCardProps {
   onApprove(): void;
   // null: every paragraph of the section that has no basis yet. A null basis clears it back to not set.
   onSetBasis(paragraphId: string | null, basis: Basis | null): void;
+  // The one basis chosen for the whole draft. Absent: a paragraph shows only its own stored basis.
+  oneBasis?: Basis | null;
   // False: the matter holds no confirmed fact, so a section that needs one cannot be drafted yet. Absent: the
   // screen is used without that knowledge and every card reads as before.
   hasConfirmedFact?: boolean;
@@ -150,6 +155,8 @@ export interface SectionCardProps {
   undoOf?(paragraphId: string): ParagraphSnapshot | null;
   /** The draft's authorities, for the citation check on a paragraph's Save (review 16). Absent: not checked. */
   authorities?: readonly AuthorityEntry[];
+  /** The header's next line is the one filled button: this card's own Draft and Approve buttons stay plain. */
+  lineIsMain?: boolean;
 }
 
 // One section of the document. Controlled from the workspace: every action is a prop and nothing
@@ -162,6 +169,7 @@ export const SectionCard = ({
   labels,
   render,
   busy,
+  error = null,
   onStopWaiting,
   instruction,
   onGenerate,
@@ -170,6 +178,7 @@ export const SectionCard = ({
   onSelectRevision,
   onApprove,
   onSetBasis,
+  oneBasis,
   hasConfirmedFact,
   onOpenEntry,
   onEditParagraph,
@@ -178,10 +187,16 @@ export const SectionCard = ({
   onParagraphOpen,
   undoOf,
   authorities,
+  lineIsMain = false,
 }: SectionCardProps) => {
   const fieldId = useId();
   const instructionRef = useRef<HTMLTextAreaElement | null>(null);
   const generateRef = useRef<HTMLButtonElement | null>(null);
+  const errorRef = useRef<HTMLParagraphElement | null>(null);
+  // A refused draft of this section takes the focus to its line at the card.
+  useEffect(() => {
+    if (error !== null && error !== undefined) errorRef.current?.focus();
+  }, [error]);
   const reviseRef = useRef<HTMLButtonElement | null>(null);
   const keepWordsRef = useRef<HTMLButtonElement | null>(null);
   const askedFrom = useRef<'generate' | 'revise' | null>(null);
@@ -227,12 +242,6 @@ export const SectionCard = ({
   const current: SectionRevision | null = revisionInForce(draft);
   // The words in force are the advocate's own: a model draft would replace them, so it asks first.
   const mine: boolean = current !== null && paragraphsEditedByAdvocate(current.paragraphs);
-  // The hint names the sworn text(s) that read this section on oath, in the interface language. A sworn section reads
-  // itself; the facts are read by the affidavit and the verification, an application by its affidavit.
-  const readers = asksBasis ? swornTextsReading(spec.document, spec.id).map((title) => titleInLang(t, title)) : [];
-  const basisHint = readers.length === 0 ? null
-    : t(readers.length === 1 ? 'polish_paper.basis_hint_one' : 'polish_paper.basis_hint_many',
-      { sworn: readers.join(t('sections.list_and')) });
   const withoutBasis = asksBasis && current !== null
     ? current.paragraphs.filter((p) => p.basis === null && p.text.trim() !== '').length : 0;
 
@@ -285,39 +294,35 @@ export const SectionCard = ({
     return canGenerate && draft !== undefined && revisions.length > 0;
   });
 
-  // The hint on why a basis is asked, and the set-all control, on every card that asks for a basis: every paragraph
-  // the gate will check has a place here to state its basis. Read above the paragraphs, as on the facts card.
-  const basisAll = withoutBasis > 0 ? (
+  // The hint on a sworn section's basis lives in the header's one next line now; the card keeps the set-all control
+  // so every paragraph the gate checks still has one place to state its basis above the paragraphs.
+  const basisAll = withoutBasis > 1 ? (
     <div style={fieldStyle}>
-      {basisHint === null ? null : <p style={emptyStyle}>{basisHint}</p>}
-      {withoutBasis > 1 ? (
-        <>
-          <label style={labelStyle} htmlFor={`${fieldId}-basis-all`}>
-            {t('sections.basis_set_all')}
-          </label>
-          <select
-            id={`${fieldId}-basis-all`}
-            style={controlStyle}
-            value=""
-            disabled={busy}
-            onChange={(event) => {
-              if (event.target.value !== '') onSetBasis(null, event.target.value as Basis);
-            }}
-          >
-            <option value="">{t('sections.basis_choose')}</option>
-            {basisOptions.map((option) => (
-              <option key={option.value} value={option.value}>
-                {t(option.labelKey)}
-              </option>
-            ))}
-          </select>
-        </>
-      ) : null}
+      <label style={labelStyle} htmlFor={`${fieldId}-basis-all`}>
+        {t('sections.basis_set_all')}
+      </label>
+      <select
+        id={`${fieldId}-basis-all`}
+        style={controlStyle}
+        value=""
+        disabled={busy}
+        onChange={(event) => {
+          if (event.target.value !== '') onSetBasis(null, event.target.value as Basis);
+        }}
+      >
+        <option value="">{t('sections.basis_choose')}</option>
+        {basisOptions.map((option) => (
+          <option key={option.value} value={option.value}>
+            {t(option.labelKey)}
+          </option>
+        ))}
+      </select>
     </div>
   ) : null;
 
   return (
-    <section id={`section-${spec.id}`} aria-label={titleInLang(t, spec.title)} className="card" style={cardStyle}>
+    <section id={`section-${spec.id}`} data-section-key={spec.id} aria-label={titleInLang(t, spec.title)}
+      className="card" style={cardStyle}>
       {/* Paper only where there is drafted text to read on it: an empty section stays one short row. */}
       <div className={draft === undefined ? undefined : 'sheet'} style={{ marginBottom: canGenerate ? 12 : 0 }}>
         <div style={headerStyle}>
@@ -339,7 +344,7 @@ export const SectionCard = ({
         {notices !== undefined && notices.length > 0 ? (
           <div style={{ ...fieldStyle, marginBottom: 8 }}>
             {notices.map((notice, index) => (
-              <p key={index} role="note" className="callout callout--warn" style={{ margin: '0 0 6px', fontSize: 14 }}>
+              <p key={index} role="note" className="callout callout--warn" style={{ margin: '0 0 6px', fontSize: '0.875rem' }}>
                 {notice.text}
                 {notice.draftAgain === true ? (
                   <>
@@ -414,7 +419,7 @@ export const SectionCard = ({
                           <select
                             id={`${fieldId}-basis-${paragraph.id}`}
                             style={controlStyle}
-                            value={paragraph.basis ?? ''}
+                            value={basisOf({ oneBasis: oneBasis ?? undefined }, paragraph) ?? ''}
                             disabled={busy}
                             onChange={(event) => onSetBasis(paragraph.id,
                               event.target.value === '' ? null : event.target.value as Basis)}
@@ -434,10 +439,15 @@ export const SectionCard = ({
           </>
         )}
       </div>
+      {error === null || error === undefined ? null : (
+        <p ref={errorRef} tabIndex={-1} role="alert" className="callout callout--danger" style={{ ...emptyStyle, marginBottom: 8 }}>
+          {error}
+        </p>
+      )}
 
       {canGenerate ? (
         <div style={buttonRowStyle}>
-          <button type="button" ref={generateRef} className={primary === 'generate' ? 'btn-primary' : undefined}
+          <button type="button" ref={generateRef} className={primary === 'generate' && !lineIsMain ? 'btn-primary' : undefined}
             style={iconButtonStyle} aria-labelledby={`${fieldId}-draft ${fieldId}-title`}
             onClick={() => (mine ? setAskReplace('generate') : onGenerate())} disabled={busy || needsFact}>
             <Icon name="file-text" size={18} />
@@ -532,7 +542,7 @@ export const SectionCard = ({
                 setApproveAsk(false);
                 onApprove();
               }}
-              className={primary === 'approve' && !editorOpen ? 'btn-primary' : undefined}
+              className={primary === 'approve' && !editorOpen && !lineIsMain ? 'btn-primary' : undefined}
               style={approved ? iconButtonStyle : undefined}>
               {approved ? (
                 <>
@@ -544,7 +554,7 @@ export const SectionCard = ({
           </div>
           {approveAsk && editorOpen && !approved ? (
             <div style={{ ...buttonRowStyle, marginTop: 8 }}>
-              <p role="alert" style={{ margin: 0, fontSize: 15 }}>
+              <p role="alert" style={{ margin: 0, fontSize: '0.9375rem' }}>
                 {t('design_m.approve_wait_editor', { section: sectionTitle })}
               </p>
               <button type="button" onClick={() => {

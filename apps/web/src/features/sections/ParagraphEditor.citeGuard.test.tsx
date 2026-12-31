@@ -302,7 +302,7 @@ describe('the 16 px field floor on a phone (review 15)', () => {
 
   it('leaves the paragraph box (textarea.sheet-text) at the paper\'s 17 px', async () => {
     const global = await readCss('../../app/global.css');
-    const floor = /([^{}]*)\{\s*font-size:\s*16px\s*!important;\s*\}/.exec(global);
+    const floor = /([^{}]*)\{\s*font-size:\s*1rem\s*!important;\s*\}/.exec(global);
     expect(floor).not.toBeNull();
     const selectors = (floor?.[1] ?? '').replace(/\/\*[\s\S]*?\*\//g, '').split(',').map((part) => part.trim());
     expect(selectors).toContain('textarea:not(.sheet-text)');

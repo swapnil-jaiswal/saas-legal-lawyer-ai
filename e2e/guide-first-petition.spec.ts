@@ -32,7 +32,9 @@ const draftSection = async (page: Page, world: World, title: string): Promise<vo
   const before = modelCalls(world, 'draft_section');
   await card.getByRole('button', { name: `Draft this section ${title}`, exact: true }).click();
   await expect(page.getByRole('region', { name: 'What will be sent' })).toBeVisible();
-  await page.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+  // From the second preview of a draft on, the sheet shows the confirm at the top as well as in the foot; the top
+  // one is the first in reading order.
+  await page.getByRole('button', { name: 'Confirm and send', exact: true }).first().click();
   await expect.poll(() => modelCalls(world, 'draft_section')).toBe(before + 1);
   await expect(card.getByRole('button', { name: 'Approve', exact: true })).toBeVisible({ timeout: 15_000 });
 };
@@ -87,7 +89,12 @@ test('the guide from sign-in to the backup, step by step', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Upload the order', exact: true })).toBeVisible();
   await page.getByLabel('Impugned order').fill(ORDER);
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
-  await expect(page.getByRole('button', { name: 'Continue to Questions about the case', exact: true })).toBeVisible();
+  // The one line under the title is the only next button: with no party yet it asks for both sides, and no foot
+  // "Next: ..." or "Continue to ..." button is drawn.
+  await expect(page.locator('.next-line__text'))
+    .toHaveText('Add both sides first, so that their names are hidden before anything is sent.');
+  await expect(page.locator('.next-line').getByRole('button', { name: 'Add parties', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^(Next:|Continue to )/ })).toHaveCount(0);
 
   // Parties: found names are the way in; the side sheet, the name label, the role, spellings and Close.
   await openStep(page, 'Parties');
@@ -190,7 +197,7 @@ test('the guide from sign-in to the backup, step by step', async ({ page }) => {
   await synopsis.getByLabel('Tell Arzi what to change').fill('Make the sentence shorter.');
   const revisionsBefore = modelCalls(world, 'revise_section');
   await synopsis.getByRole('button', { name: 'Redraft', exact: true }).click();
-  await page.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm and send', exact: true }).first().click();
   await expect.poll(() => modelCalls(world, 'revise_section')).toBe(revisionsBefore + 1);
   await expect(synopsis.getByRole('button', { name: 'Earlier versions', exact: true })).toBeVisible();
 
@@ -231,7 +238,7 @@ test('the guide from sign-in to the backup, step by step', async ({ page }) => {
   await grounds.getByLabel('Tell Arzi what to change').fill('Repeat the point plainly.');
   const groundRevisions = modelCalls(world, 'revise_section');
   await grounds.getByRole('button', { name: 'Redraft', exact: true }).click();
-  await page.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm and send', exact: true }).first().click();
   await expect.poll(() => modelCalls(world, 'revise_section')).toBe(groundRevisions + 1);
 
   await openTab(page, 'Authorities');

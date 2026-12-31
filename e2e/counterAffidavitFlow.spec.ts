@@ -128,13 +128,16 @@ const setBasis = async (card: Locator, label: 'Personal knowledge' | 'Records' |
   await expect(select).toHaveValue(BASIS_VALUES[label] ?? '');
 };
 
-/** The Export tab's checks list and its one Download button. */
-const exportScreen = async (page: Page): Promise<{ checks: Locator; download: Locator }> => {
+/** The Export tab's checks section and its one Download button, named for each state of the paper. */
+const exportScreen = async (page: Page): Promise<{ checks: Locator; plain: Locator; anyway: Locator }> => {
   await openTab(page, 'Export');
   await expect(page.getByRole('heading', { name: 'Export', exact: true })).toBeVisible();
   return {
-    checks: page.getByRole('list', { name: 'Export checks' }),
-    download: page.getByRole('button', { name: 'Download Word file', exact: true }),
+    // The checks list itself is drawn only while something needs fixing; the section that holds it is always drawn.
+    checks: page.locator('section[aria-labelledby="doctype-checks-heading"]'),
+    // A hard block shows the plain button; open points on a released paper show "Download anyway".
+    plain: page.getByRole('button', { name: 'Download Word file', exact: true }),
+    anyway: page.getByRole('button', { name: 'Download anyway', exact: true }),
   };
 };
 
@@ -178,7 +181,8 @@ test('a counter affidavit draft drafts its sections, blocks until its verificati
   let screen = await exportScreen(page);
   await expect(screen.checks).toContainText('Blocked');
   await expect(screen.checks).toContainText('its verification is empty');
-  await expect(screen.download).toBeDisabled();
+  await expect(screen.plain).toBeDisabled();
+  await expect(screen.anyway).toHaveCount(0);
 
   // Draft the verification, type the advocate's own verification paragraph naming the deponent and the paragraph of
   // each section it verifies, and state its basis.
@@ -196,8 +200,15 @@ test('a counter affidavit draft drafts its sections, blocks until its verificati
   // The block is cleared: the checks have no blocked row and the download is allowed.
   screen = await exportScreen(page);
   await expect(screen.checks).not.toContainText('Blocked');
-  await expect(screen.download).toBeEnabled();
-  const [file] = await Promise.all([page.waitForEvent('download'), screen.download.click()]);
+  // The drafted sections are not approved yet, so the paper still stands open: the deliberate "Download anyway".
+  await expect(screen.plain).toHaveCount(0);
+  await expect(screen.anyway).toBeEnabled();
+  const [file] = await Promise.all([page.waitForEvent('download'), (async () => {
+    await screen.anyway.click();
+    const ask = page.getByRole('region', { name: 'Download anyway?' });
+    await expect(ask).toBeVisible();
+    await ask.getByRole('button', { name: 'Yes, download anyway' }).click();
+  })()]);
   expect(file.suggestedFilename()).toMatch(/\.docx$/);
   for (const part of NAME_PARTS) expect(file.suggestedFilename()).not.toContain(part);
 

@@ -12,11 +12,11 @@ const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
 
 const pageStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%' };
 
-const titleStyle: CSSProperties = { margin: '0 0 4px', fontSize: 20 };
-const weekStyle: CSSProperties = { margin: '0 0 12px', fontSize: 15 };
+const titleStyle: CSSProperties = { margin: '0 0 4px', fontSize: '1.25rem' };
+const weekStyle: CSSProperties = { margin: '0 0 12px', fontSize: '0.9375rem' };
 
 const sectionStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', marginBottom: 16 };
-const sectionHeadStyle: CSSProperties = { margin: '0 0 6px', fontSize: 15 };
+const sectionHeadStyle: CSSProperties = { margin: '0 0 6px', fontSize: '0.9375rem' };
 
 const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' };
 

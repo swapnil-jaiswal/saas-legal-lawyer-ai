@@ -88,9 +88,24 @@ const exportRow = (page: Page, name: string): ReturnType<Page['locator']> => pag
   .getByRole('list', { name: en('export_panel.checks_label') })
   .getByRole('listitem').filter({ hasText: name });
 
-const readWord = async (page: Page, button = 'Download Word file'): Promise<string> => {
-  const [file] = await Promise.all([page.waitForEvent('download'),
-    page.getByRole('button', { name: button }).click()]);
+// The one enabled download control on Check and download. A paper that still stands open (here: the parts and dates
+// nobody filled) offers the deliberate "Download anyway" in place of the plain button; it asks once, naming the same
+// open points, and the file is made on "Yes, download anyway".
+const downloadControl = (page: Page, lang: 'en' | 'hi' = 'en'): ReturnType<Page['locator']> => page
+  .getByRole('button', { name: lang === 'en' ? en('export_panel.download_anyway') : hi('export_panel.download_anyway'), exact: true });
+
+const pressDownload = async (page: Page, lang: 'en' | 'hi' = 'en'): Promise<void> => {
+  const plain = lang === 'en' ? 'Download Word file' : hi('stagesix_check.download_button');
+  await expect(page.getByRole('button', { name: plain, exact: true })).toHaveCount(0);
+  const anyway = lang === 'en' ? en('export_panel.download_anyway') : hi('export_panel.download_anyway');
+  await page.getByRole('button', { name: anyway, exact: true }).click();
+  const ask = page.getByRole('region', { name: lang === 'en' ? en('export_panel.download_anyway_ask') : hi('export_panel.download_anyway_ask') });
+  await expect(ask).toBeVisible();
+  await ask.getByRole('button', { name: lang === 'en' ? en('export_panel.download_anyway_yes') : hi('export_panel.download_anyway_yes') }).click();
+};
+
+const readWord = async (page: Page, lang: 'en' | 'hi' = 'en'): Promise<string> => {
+  const [file] = await Promise.all([page.waitForEvent('download'), pressDownload(page, lang)]);
   expect(file.suggestedFilename()).toMatch(/\.docx$/);
   const bytes = new Uint8Array(await readFile(await file.path()));
   const xml = await readDocxPart(bytes, 'word/document.xml');
@@ -125,7 +140,7 @@ test('a notice with no notice date blocks, its repair opens the date box and the
   await dateBox.fill('2026-12-01');
 
   await openTab(page, 'Export');
-  await expect(download).toBeEnabled();
+  await expect(downloadControl(page)).toBeEnabled();
   const text = await readWord(page);
   expect(text).toContain('Dated: 1 December 2026');
   expect(text).not.toMatch(/\{\{/);
@@ -199,7 +214,7 @@ for (const paper of REJOINDERS) {
     await dateBox.fill('2026-12-01');
 
     await openTab(page, 'Export');
-    await expect(download).toBeEnabled();
+    await expect(downloadControl(page)).toBeEnabled();
     const text = await readWord(page);
     for (const words of paper.prints) expect(text).toContain(words);
     expect(world.escaped, 'no real network').toEqual([]);
@@ -234,9 +249,8 @@ for (const paper of REJOINDERS) {
     await dateBox.fill('2026-12-01');
 
     await page.getByRole('tab', { name: hi('workspace.tab.export'), exact: true }).click();
-    const download = page.getByRole('button', { name: hi('stagesix_check.download_button') });
-    await expect(download).toBeEnabled();
-    const text = await readWord(page, hi('stagesix_check.download_button'));
+    await expect(downloadControl(page, 'hi')).toBeEnabled();
+    const text = await readWord(page, 'hi');
     for (const words of paper.prints) expect(text).toContain(words);
   });
 }

@@ -121,7 +121,7 @@ describe('FactsAndDates in Hindi', () => {
     const hindi = await act('hi');
     const english = await act('en');
     expect(settled(hindi)).toEqual(settled(english));
-    expect(hindi[0]).toEqual({ facts: [{ ...f1, status: 'confirmed' }, f2] });
+    expect(hindi[0]).toEqual({ facts: [{ ...f1, status: 'confirmed' }, f2], chronology: [{ ...c1, status: 'confirmed' }, c2] });
     expect((hindi[1] as { facts: Fact[] }).facts.map((f) => f.id)).toEqual(['f1']);
     expect(hindi[2]).toMatchObject({ facts: [f1, f2, { text: '', source: 'advocate', status: 'proposed' }] });
     expect(hindi[3]).toMatchObject({ chronology: [c1, c2, { date: null, dateText: '', event: '', status: 'proposed' }] });
@@ -136,7 +136,7 @@ describe('FactsAndDates in Hindi', () => {
       return props.onChange;
     };
     const hindi = await act('hi');
-    expect(hindi).toHaveBeenCalledWith({ chronology: [{ ...c1, status: 'confirmed' }, c2] });
+    expect(hindi).toHaveBeenCalledWith({ facts: [{ ...f1, status: 'confirmed' }, f2], chronology: [{ ...c1, status: 'confirmed' }, c2] });
     expect(hindi).toHaveBeenCalledTimes(1);
   });
 

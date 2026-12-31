@@ -118,7 +118,8 @@ describe('notice paper', () => {
     const hindiLines = blocks(build(hindi, 'notice_tpa_106')).map(text)
     expect(hindiLines).toContain('विषय: दुकान खाली करें।')
     expect(hindiLines.join('\n')).not.toContain('विषय: विषय:')
-    const printed = printedTexts(typed, 'notice_tpa_106', tpl()).filter((entry) => entry.sectionId === 'notice_subject')
+    const printed = printedTexts(typed, 'notice_tpa_106', tpl())
+      .filter((entry) => entry.sectionId === 'notice_subject' && entry.place.startsWith('Subject of the notice'))
     expect(printed[0]?.text).toBe('Subject: Vacate the made-up shop.')
   })
 
@@ -152,14 +153,16 @@ describe('notice paper', () => {
       notice_subject: sec('notice_subject', ['Vacate as stated in paragraph {{para:notice_body-1}} of this notice.']),
       notice_body: sec('notice_body', ['Body one.']),
     })
-    const single = printedTexts(one, 'notice_tpa_106', tpl()).filter((entry) => entry.sectionId === 'notice_subject')
+    const single = printedTexts(one, 'notice_tpa_106', tpl())
+      .filter((entry) => entry.sectionId === 'notice_subject' && entry.place.startsWith('Subject of the notice'))
     expect(single.map((entry) => entry.itemId)).toEqual(['notice_subject-1'])
     expect(single[0]?.text).toBe('Subject: Vacate as stated in paragraph {{para:notice_body-1}} of this notice.')
     const two = make('notice_tpa_106', {
       notice_subject: sec('notice_subject', ['First subject para.', 'Second subject para.']),
       notice_body: sec('notice_body', ['Body one.']),
     })
-    const split = printedTexts(two, 'notice_tpa_106', tpl()).filter((entry) => entry.sectionId === 'notice_subject')
+    const split = printedTexts(two, 'notice_tpa_106', tpl())
+      .filter((entry) => entry.sectionId === 'notice_subject' && entry.place.startsWith('Subject of the notice'))
     expect(split.map((entry) => entry.itemId)).toEqual(['notice_subject-1', 'notice_subject-2'])
     expect(split[1]?.text).toBe('Subject: Second subject para.')
   })
@@ -182,8 +185,8 @@ describe('counter affidavit paper', () => {
     const labels = doc.sections.flatMap((s) => s.blocks)
       .flatMap((b) => b.kind === 'paragraph' && b.label !== null ? [b.label] : [])
     // A new draft prints the verification as one clause without a paragraph number (d7a129ef); the narrative
-    // sections keep the run 1..4 (paperLayout 2 in make()).
-    expect(labels).toEqual(['1', '2', '3', '4'])
+    // sections keep the run 1..4 (paperLayout 2 in make()), each with the definition's own suffix.
+    expect(labels).toEqual(['1.', '2.', '3.', '4.'])
     expect(order).toContain('affidavit_opening')
   })
 
@@ -259,6 +262,13 @@ describe('applications, appeals and writ petitions', () => {
     expect(createHash('sha256').update(JSON.stringify(doc)).digest('hex'))
       .toBe('2f5f8a39cef3664db95aa827d71b7f7f3daa3efb74ffd01c9abddd159e5c9c35')
     expect(printedTexts(m, 'petition', tpl()).length).toBeGreaterThan(0)
+    const fresh = build(make('petition', {
+      synopsis: sec('synopsis', ['Invented synopsis.']), facts: sec('facts', ['Invented fact.']),
+      grounds: sec('grounds', ['Invented ground.']), prayer: sec('prayer', ['Invented prayer.']),
+      affidavit: sec('affidavit', ['Invented affidavit.']), verification: sec('verification', ['Invented verification.']),
+    }), 'petition')
+    expect(createHash('sha256').update(JSON.stringify(fresh)).digest('hex'))
+      .toBe('95f431468a8a9126feda9f9af00d573abc0127e30b9dab861f083cca4eb2aa54')
   })
 
   it('keeps a begun draft words and answers in the paper and on the record', () => {

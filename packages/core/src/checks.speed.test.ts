@@ -225,6 +225,9 @@ describe('the same results on 200 seeded drafts', () => {
     // Changed again in the join of l1/n-notes-bench (C3) with l1/r-1560: the bench line, undated order notes, dated
     // blanks and the joined pieces' checks alter what some of the 200 seeded drafts print and report; the digest is
     // re-taken on the joined tree.
+    // Every seeded draft is an old draft (no paperLayout 2): its checks are the ones of 1.57.0 (8bb921a8), byte
+    // for byte, so this digest is the digest of 8bb921a8 (4e49ba38). The earlier-petition warning item and the
+    // deponent name note belong to a new draft only.
     expect((digest >>> 0).toString(16)).toBe('4e49ba38');
   }, 120000);
 });

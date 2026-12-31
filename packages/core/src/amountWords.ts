@@ -3,7 +3,11 @@
 // thousand and their Hindi forms), trailing "/-", at most one "only" word, at most one currency word after the
 // figure, and one bracketed part that holds no letters or digits, which is not read. A scale word scales the figure
 // by whole decimal places, never by floating point; a value finer than one paisa is left unread. A bracketed part
-// with words or digits makes the answer unread.
+// with words or digits makes the answer unread. An old draft (no paperLayout mark) keeps the older reader below.
+import { docAnswerOf, docQuestionAnswerOf } from './docAnswers'
+import { definitionFor } from './buildDocument'
+import { UI_CATALOGUE } from './i18n'
+import type { DocumentId, MatterBodyV1 } from './matter'
 
 const PREFIX = /^(?:rupees|rs\.?|inr\.?|₹|रुपये|रुपए|रु\.?)[^\S\r\n]*/iu
 const FIGURE = /^(\d{1,3}(?:,\d{2,3})+|\d+)(?:\.(\d+))?/
@@ -87,7 +91,9 @@ const readDigits = (raw: unknown): AmountDigits | null => {
   const digits = scaledDigits(integer, figure[2] ?? '', zeros)
   if (digits === null) return null
   const value = Number(digits)
-  if (!Number.isFinite(value) || !Number.isSafeInteger(Math.round(value * 100))) return null
+  // The digits are exact even past the safe integer range, and two amounts are compared by their digits, so a
+  // large whole figure is read rather than dropped; a value finer than one paisa was already left unread above.
+  if (!Number.isFinite(value)) return null
   return { digits, value }
 }
 export const readAmount = (raw: unknown): AmountRead => {
@@ -118,4 +124,33 @@ const readDigitsLegacy = (raw: unknown): AmountDigits | null => {
 export const readAmountLegacy = (raw: unknown): AmountRead => {
   const read = readDigitsLegacy(raw)
   return read === null ? { value: null, complete: false } : { value: read.value, complete: true }
+};
+
+const catalogueWords = (key: string, amount?: string): string => {
+  const text = UI_CATALOGUE[key]?.en ?? key
+  return amount === undefined ? text : text.replace('{amount}', amount)
+};
+export const SAME_AMOUNT_NOTE = catalogueWords('export_panel.detail.amount_check_same')
+export const chequeDemand = (m: MatterBodyV1, document: DocumentId): { status: 'pass' | 'warn'; detail: string[] } => {
+  if (document !== 'notice_ni_138') return { status: 'pass', detail: [] }
+  const typed = (raw: unknown): string => (typeof raw === 'string' ? raw.trim() : '')
+  const definition = definitionFor(document)
+  const answerOf = (key: string): string => {
+    const question = definition?.questions.find((one) => one.key === key)
+    return typed(question === undefined ? docAnswerOf(m.docAnswers, key) : docQuestionAnswerOf(question, m.docAnswers))
+  }
+  const chequeTyped = answerOf('cheque_amount')
+  const demandTyped = answerOf('demand_amount')
+  if (chequeTyped === '' && demandTyped === '') return { status: 'pass', detail: [] }
+  const cheque = readDigits(chequeTyped)
+  const demand = readDigits(demandTyped)
+  if (cheque !== null && demand !== null) {
+    if (cheque.digits === demand.digits) return { status: 'pass', detail: [] }
+    return { status: 'warn', detail: [
+      catalogueWords('export_panel.detail.cheque_amount', chequeTyped),
+      catalogueWords('export_panel.detail.demand_amount', demandTyped),
+    ] }
+  }
+  if (chequeTyped === demandTyped) return { status: 'pass', detail: [] }
+  return { status: 'warn', detail: [SAME_AMOUNT_NOTE] }
 };

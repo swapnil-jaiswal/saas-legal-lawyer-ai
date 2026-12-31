@@ -17,7 +17,8 @@
 // still reads the court from here.
 import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import type { CaseDetails as CaseDetailsValue, DocumentId } from '@arzi/core/matter';
+import type { CaseDetails as CaseDetailsValue, DocumentId, InterviewAnswer } from '@arzi/core/matter';
+import { earlierPetitionChoiceFromInterview } from '@arzi/core/filingChoices';
 import { CAUSE_TITLE_DETAIL_FIELDS, neededCaseDetailsFor, unprintedCaseDetailsFor } from '@arzi/core/neededCaseDetails';
 import { definitionFor } from '@arzi/core/buildDocument';
 import { isNewPaperLayout } from '@arzi/core/paperLayout';
@@ -40,6 +41,8 @@ export interface CaseDetailsProps {
   templateId?: string;
   /** The draft's paper layout mark: an old notice (not paperLayout 2) still shows its Date box. */
   paperLayout?: unknown;
+  /** The interview answers, so a written no answer on earlier proceedings fills the radio on a new draft. */
+  interview?: readonly InterviewAnswer[];
 }
 
 // The fields of Case details that My details can supply. Typing any of them once in a draft quietly offers to keep
@@ -88,23 +91,23 @@ const chosenEarlierPetition = (details: CaseDetailsValue): string =>
 
 const pageStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, padding: 16 };
 
-const headingStyle: CSSProperties = { fontSize: 18, margin: '0 0 6px', display: 'flex', alignItems: 'center', gap: 6 };
+const headingStyle: CSSProperties = { fontSize: '1.125rem', margin: '0 0 6px', display: 'flex', alignItems: 'center', gap: 6 };
 
 const introStyle: CSSProperties = { ...pageStyle, padding: 0, margin: '0 0 12px', fontSize: 'var(--small-text, 13px)', overflowWrap: 'anywhere' };
 
 const fieldStyle: CSSProperties = { ...pageStyle, padding: 0, marginBottom: 12 };
 
-const groupHeadingStyle: CSSProperties = { fontSize: 16, fontWeight: 600, margin: '12px 0 8px', overflowWrap: 'anywhere' };
+const groupHeadingStyle: CSSProperties = { fontSize: '1rem', fontWeight: 600, margin: '12px 0 8px', overflowWrap: 'anywhere' };
 
 const lineRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 8, minWidth: 0 };
 
-const lineStyle: CSSProperties = { margin: 0, fontSize: 17, overflowWrap: 'anywhere', minWidth: 0 };
+const lineStyle: CSSProperties = { margin: 0, fontSize: '1.0625rem', overflowWrap: 'anywhere', minWidth: 0 };
 
 const changeButtonStyle: CSSProperties = {
   boxSizing: 'border-box',
   minHeight: 44,
   padding: '8px 12px',
-  fontSize: 15,
+  fontSize: '0.9375rem',
   fontWeight: 600,
   // Long words wrap instead of pushing the page sideways on a narrow screen.
   whiteSpace: 'normal',
@@ -116,7 +119,7 @@ const choiceSetStyle: CSSProperties = { ...pageStyle, padding: '8px 10px', margi
 const choiceRowStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, minHeight: 44 };
 
 const choiceLabelStyle: CSSProperties = {
-  display: 'flex', alignItems: 'center', flex: '1 1 auto', minWidth: 0, minHeight: 44, fontSize: 16, overflowWrap: 'anywhere',
+  display: 'flex', alignItems: 'center', flex: '1 1 auto', minWidth: 0, minHeight: 44, fontSize: '1rem', overflowWrap: 'anywhere',
 };
 
 const radioStyle: CSSProperties = { minWidth: 20, minHeight: 20, margin: 0 };
@@ -130,7 +133,7 @@ const offerStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItem
 const offerTextStyle: CSSProperties = { margin: 0, fontSize: 'var(--small-text, 13px)', overflowWrap: 'anywhere' };
 
 const offerButtonStyle: CSSProperties = {
-  boxSizing: 'border-box', minHeight: 44, padding: '8px 12px', fontSize: 15, fontWeight: 600, whiteSpace: 'normal',
+  boxSizing: 'border-box', minHeight: 44, padding: '8px 12px', fontSize: '0.9375rem', fontWeight: 600, whiteSpace: 'normal',
 };
 
 const hintStyle: CSSProperties = { display: 'block', fontSize: 'var(--small-text, 13px)', marginBottom: 4, overflowWrap: 'anywhere' };
@@ -142,14 +145,14 @@ const controlStyle: CSSProperties = {
   minWidth: 0,
   minHeight: 44,
   padding: '8px 10px',
-  fontSize: 16,
+  fontSize: '1rem',
 };
 
 // Which field is open for a change: the one whose Change was pressed (fromLine), or the one focused since. `inGroup`
 // keeps a blank field that was typed into in its place under its heading while the advocate is still in it.
 interface Editing { field: keyof CaseDetailsValue; inGroup: boolean }
 
-export const CaseDetails = ({ details, onChange, docType = 'petition', accountKey = null, fromMyDetails, templateId, paperLayout }: CaseDetailsProps) => {
+export const CaseDetails = ({ details, onChange, docType = 'petition', accountKey = null, fromMyDetails, templateId, paperLayout, interview }: CaseDetailsProps) => {
   const t = useT();
   const id = useId();
   const headingId = `${id}-heading`;
@@ -158,7 +161,11 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', accountKe
   const unprintedHeadingId = `${id}-unprinted`;
   const choiceHintId = `${id}-earlier-hint`;
   const offerTextId = `${id}-my-details-offer`;
-  const chosen = chosenEarlierPetition(details);
+  // A press on "Not answered yet" is remembered so the written answer does not fill the radio again over the
+  // advocate's own choice until a choice is stored. The written answer fills a new draft only.
+  const [earlierCleared, setEarlierCleared] = useState(false);
+  const chosen = chosenEarlierPetition(details)
+    || (isNewPaperLayout({ paperLayout }) && !earlierCleared ? (earlierPetitionChoiceFromInterview(interview) ?? '') : '');
   const [editing, setEditing] = useState<Editing | null>(null);
   // "Keep these for your next draft" is offered once, after the advocate themself types a detail here, and nothing is
   // kept unless Keep is pressed. Not now dismisses the line for this draft only.
@@ -232,7 +239,7 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', accountKe
   const writ = docType === 'petition' || docType === 'stay';
   const held = useRef({ number: false, earlier: false });
   if (!isBlank('applicationNumber')) held.current.number = true;
-  if (chosen !== '') held.current.earlier = true;
+  if (chosenEarlierPetition(details) !== '') held.current.earlier = true;
   const notice = definitionFor(docType)?.family === 'notice';
   // A new notice prints its own date and shows no Date box; an old notice keeps the box, as on 50aecd18.
   const noticeHidesDate = notice && isNewPaperLayout({ paperLayout });
@@ -246,9 +253,11 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', accountKe
   // all and nothing is sworn about an earlier petition that the advocate did not say.
   const setEarlierPetition = (value: string): void => {
     if (value !== '') {
+      setEarlierCleared(false);
       onChange({ ...details, earlierPetition: value });
       return;
     }
+    setEarlierCleared(true);
     const cleared: CaseDetailsValue = { ...details };
     delete cleared.earlierPetition;
     onChange(cleared);
@@ -326,8 +335,12 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', accountKe
     if (editing?.field === field) return !editing.inGroup;
     return !isBlank(field);
   });
+  // A counter affidavit's heading and opening name the deponent, and the impleadment application's affidavit names
+  // its deponent from the added-party answer or register row, so that field is needed for those papers.
+  const neededGroup = docType === 'counter_affidavit' || docType === 'other_party_application'
+    ? new Set<keyof CaseDetailsValue>([...NEEDED, 'deponent']) : NEEDED;
   const groupFields = (isNeeded: boolean) => fields.filter(({ field }) => !unprinted.has(field)
-    && (NEEDED.has(field) && needed.has(field)) === isNeeded && inGroup(field));
+    && (neededGroup.has(field) && needed.has(field)) === isNeeded && inGroup(field));
   const neededFields = groupFields(true);
   const laterFields = groupFields(false);
   const unprintedFields = fields.filter(({ field }) => unprinted.has(field) && inGroup(field));

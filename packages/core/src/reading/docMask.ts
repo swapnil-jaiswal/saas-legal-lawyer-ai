@@ -1151,8 +1151,11 @@ export const maskDocument: MaskDocumentFn = (doc, map, docHidden) => {
   const pages: MaskedPage[] = []
   const unmaskedHits: string[] = []
   // A page that was not read has no text to send and is left out: a scanned or old font page is named on screen, never
-  // masked into an empty page.
+  // masked into an empty page. We never trust the array to be in page order: a document whose pages arrive out of
+  // order is masked, previewed and sent in page order, so the model reads the order as it was written.
   const readable = doc.pages.filter((page) => page.status === 'read')
+    .map((page) => page)
+    .sort((left, right) => left.ref.n - right.ref.n)
   const texts = readable.map((page) => textOf(page))
   const full = withSpellings(documentMap(map, docHidden), texts)
   // The longest name first, so a name that begins or ends a longer one never takes the longer one's seam.

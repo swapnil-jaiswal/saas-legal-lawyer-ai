@@ -41,14 +41,14 @@ const controlStyle: CSSProperties = {
   width: '100%',
   minWidth: 0,
   padding: '6px 8px',
-  fontSize: 16,
+  fontSize: '1rem',
 };
 
 const annexureLabelStyle: CSSProperties = { display: 'block', fontWeight: 600, overflowWrap: 'anywhere' };
 
 const checkRowStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, minHeight: 44 };
 
-const buttonStyle: CSSProperties = { minHeight: 44, padding: '6px 10px', fontSize: 14, display: 'inline-flex', alignItems: 'center', gap: 6 };
+const buttonStyle: CSSProperties = { minHeight: 44, padding: '6px 10px', fontSize: '0.875rem', display: 'inline-flex', alignItems: 'center', gap: 6 };
 
 const buttonRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8 };
 

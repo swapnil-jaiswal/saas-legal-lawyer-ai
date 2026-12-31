@@ -155,12 +155,18 @@ const expectDownloadBlocked = async (page: Page) => {
   return page.getByRole('list', { name: 'Export checks' });
 };
 
-/** Clicks Download and returns the word/document.xml of the saved .docx. */
+/** Clicks the deliberate Download (open points stand: the drafted sections are unapproved) and returns the document.xml. */
 const downloadDocumentXml = async (page: Page): Promise<string> => {
   await openTab(page, 'Export');
-  const download = page.getByRole('button', { name: 'Download Word file', exact: true });
+  const download = page.getByRole('button', { name: 'Download anyway', exact: true });
+  await expect(page.getByRole('button', { name: 'Download Word file', exact: true })).toHaveCount(0);
   await expect(download).toBeEnabled();
-  const [file] = await Promise.all([page.waitForEvent('download'), download.click()]);
+  const [file] = await Promise.all([page.waitForEvent('download'), (async () => {
+    await download.click();
+    const ask = page.getByRole('region', { name: 'Download anyway?' });
+    await expect(ask).toBeVisible();
+    await ask.getByRole('button', { name: 'Yes, download anyway' }).click();
+  })()]);
   expect(file.suggestedFilename()).toMatch(/\.docx$/);
   const bytes = new Uint8Array(await readFile(await file.path()));
   const xml = await readDocxPart(bytes, 'word/document.xml');

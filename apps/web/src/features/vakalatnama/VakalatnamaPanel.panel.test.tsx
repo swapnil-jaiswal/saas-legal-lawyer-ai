@@ -139,6 +139,20 @@ it('names the blanks that will print, and says nothing when there are none', () 
   expect(screen.queryByText(/These will print as a blank line/)).toBeNull();
 });
 
+it('names the court, bench and case number blank lines in English and Hindi', () => {
+  gaps.mockReturnValue(['court', 'bench', 'case_number']);
+  const { unmount } = render(panel());
+  expect(screen.getByText('These will print as a blank line: Court, Bench, Case number.')).toBeTruthy();
+  unmount();
+  const hi = (key: string, params?: Readonly<Record<string, string | number>>) => translate('hi', key, params);
+  render(
+    <UiLangProvider value="hi">
+      <VakalatnamaPanel t={hi} matter={matter} core={core} onFields={onFields} save={save} onClose={onClose} />
+    </UiLangProvider>,
+  );
+  expect(screen.getByText('ये हाथ से भरने के लिए खाली रेखा के रूप में छपेंगे: न्यायालय, न्यायपीठ, मुकदमा संख्या।')).toBeTruthy();
+});
+
 it('says Downloaded when the paper is saved, in a polite status line', async () => {
   render(panel());
   const status = screen.getByRole('status');

@@ -30,20 +30,20 @@ const PROBLEM_KEYS: Readonly<Record<ManualConfirmationProblem | 'citation', stri
 };
 
 const formStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, margin: '0 0 16px' };
-const headingStyle: CSSProperties = { margin: '0 0 12px', fontSize: 17, lineHeight: '24px', overflowWrap: 'anywhere' };
+const headingStyle: CSSProperties = { margin: '0 0 12px', fontSize: '1.0625rem', lineHeight: '1.5rem', overflowWrap: 'anywhere' };
 const fieldStyle: CSSProperties = { marginBottom: 14, minWidth: 0, maxWidth: '100%' };
-const labelStyle: CSSProperties = { display: 'block', fontSize: 'var(--small-text, 13px)', lineHeight: '20px', marginBottom: 4 };
+const labelStyle: CSSProperties = { display: 'block', fontSize: 'var(--small-text, 13px)', lineHeight: '1.25rem', marginBottom: 4 };
 const controlStyle: CSSProperties = {
   boxSizing: 'border-box', display: 'block', width: '100%', minWidth: 0, maxWidth: '100%', padding: '8px',
-  fontSize: 16,
+  fontSize: '1rem',
 };
-const hintStyle: CSSProperties = { margin: '4px 0 0', fontSize: 'var(--small-text, 13px)', lineHeight: '20px', overflowWrap: 'anywhere' };
+const hintStyle: CSSProperties = { margin: '4px 0 0', fontSize: 'var(--small-text, 13px)', lineHeight: '1.25rem', overflowWrap: 'anywhere' };
 const alertStyle: CSSProperties = {
-  boxSizing: 'border-box', margin: '0 0 14px', padding: '8px 10px', fontSize: 14, lineHeight: '20px', overflowWrap: 'anywhere',
+  boxSizing: 'border-box', margin: '0 0 14px', padding: '8px 10px', fontSize: '0.875rem', lineHeight: '1.25rem', overflowWrap: 'anywhere',
 };
 const choiceRowStyle: CSSProperties = { display: 'flex', alignItems: 'flex-start', gap: 8, minHeight: 'var(--tap-min, 44px)' };
 const choiceLabelStyle: CSSProperties = {
-  ...labelStyle, marginBottom: 0, fontSize: 15, lineHeight: '22px', display: 'inline-flex', alignItems: 'center',
+  ...labelStyle, marginBottom: 0, fontSize: '0.9375rem', lineHeight: '1.375rem', display: 'inline-flex', alignItems: 'center',
   minHeight: 'var(--tap-min, 44px)',
 };
 const subjectStyle: CSSProperties = {

@@ -157,17 +157,17 @@ describe('DueList', () => {
     const lead = dateLineOf('Invented bail plea');
     expect(lead?.textContent).toBe('Work due 12 December 2026 · today');
     expect(lead?.tagName).toBe('STRONG');
-    expect(lead?.style.fontSize).toBe('16px');
+    expect(lead?.style.fontSize).toBe('1rem');
     expect(lead?.querySelector('.due-row__relative')?.textContent).toBe('today');
     expect(container.querySelectorAll('.due-row__date')).toHaveLength(1);
     expect(container.textContent?.match(/12 December 2026/g)).toHaveLength(1);
     const title = screen.getByRole('button', { name: 'Invented bail plea' });
     expect(title.style.fontFamily).toBe('var(--font-serif)');
-    expect(title.style.fontSize).toBe('18px');
+    expect(title.style.fontSize).toBe('1.125rem');
     // The court stands in the grey 14 px line under the title.
     const court = screen.getByText(/Invented High Court/);
     expect(court.tagName).toBe('DIV');
-    expect(court.style.fontSize).toBe('14px');
+    expect(court.style.fontSize).toBe('0.875rem');
     expect(court).toHaveClass('muted');
   });
 
@@ -311,13 +311,13 @@ describe('DueList', () => {
     for (const button of [title, titleLink]) {
       expect(button).toHaveClass('title-link');
       expect(button.style.fontFamily).toBe('var(--font-serif)');
-      expect(button.style.fontSize).toBe('18px');
+      expect(button.style.fontSize).toBe('1.125rem');
       expect(button.style.fontWeight).toBe('600');
     }
     for (const name of ['Change dates', 'Add date']) {
       const link = screen.getByRole('button', { name });
       expect(link).not.toHaveClass('title-link');
-      expect(link.style.fontSize).toBe('15px');
+      expect(link.style.fontSize).toBe('0.9375rem');
       expect(link.style.fontWeight).toBe('400');
       expect(link.style.fontFamily).not.toContain('Arzi Serif');
       expect(link.style.fontFamily).not.toContain('font-serif');

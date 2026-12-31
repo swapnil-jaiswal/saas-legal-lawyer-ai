@@ -1,7 +1,8 @@
 // The vakalatnama tool: a one-page authority from the client to the advocate, made from the open draft's own cause
 // title, parties and advocate. No AI, no network. The wording is in wording.ts and is off until a lawyer confirms it.
 import type { CaseDocument } from '../document'
-import type { MatterBodyV1 } from '../matter'
+import type { CourtTemplateV1 } from '../courtFormat'
+import type { DocumentId, MatterBodyV1 } from '../matter'
 import type { BuildCaseDocumentFn, BuildPartFn } from '../signatures45'
 
 /**
@@ -45,8 +46,15 @@ export type WriteVakalatnamaFieldFn = <K extends keyof VakalatnamaFields>(matter
  * 'guardian' is no blank line either: a ticked minor with no signatory typed for them prints "through" and a blank; the
  * panel says so in a sentence for each minor.
  */
-export type VakalatnamaGap = 'clients' | 'advocates' | 'address' | 'mobile' | 'place' | 'date' | 'signatory_for' | 'guardian' | 'age_unknown'
-export type VakalatnamaGapsFn = (matter: MatterBodyV1, fields: VakalatnamaFields) => VakalatnamaGap[]
+export type VakalatnamaGap = 'court' | 'bench' | 'case_number' | 'clients' | 'advocates' | 'address' | 'mobile' | 'place' | 'date' | 'signatory_for' | 'guardian' | 'age_unknown'
+/** What the paper is built from, so the gaps name the same lines the paper prints. */
+export interface VakalatnamaGapsContext {
+  /** The document the paper is built for; absent reads the draft's own type. */
+  document?: DocumentId
+  /** The resolved court template the paper is built from; absent resolves the draft's template id. */
+  template?: CourtTemplateV1
+}
+export type VakalatnamaGapsFn = (matter: MatterBodyV1, fields: VakalatnamaFields, context?: VakalatnamaGapsContext) => VakalatnamaGap[]
 
 export type BuildVakalatnamaFn = (build: Parameters<BuildCaseDocumentFn>[0], fields: VakalatnamaFields,
   part: BuildPartFn) => CaseDocument

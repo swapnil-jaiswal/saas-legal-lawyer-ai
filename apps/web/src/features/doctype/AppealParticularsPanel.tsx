@@ -38,7 +38,7 @@ const controlStyle: CSSProperties = {
   width: '100%',
   minWidth: 0,
   padding: '8px 10px',
-  fontSize: 16,
+  fontSize: '1rem',
   lineHeight: 1.4,
   resize: 'vertical',
   overflowWrap: 'anywhere',
@@ -53,7 +53,7 @@ export const AppealParticularsPanel = ({ definitionId, values, onChange }: Appea
 
   return (
     <section className="card" style={panelStyle} aria-labelledby={`${prefix}-heading`}>
-      <h2 id={`${prefix}-heading`} className="section-title" style={{ fontSize: 16, margin: '0 0 12px' }}>
+      <h2 id={`${prefix}-heading`} className="section-title" style={{ fontSize: '1rem', margin: '0 0 12px' }}>
         {t('doctype.appeal_particulars.heading')}
       </h2>
       {view.rows.map((row) => {

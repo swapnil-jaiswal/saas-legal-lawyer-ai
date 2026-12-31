@@ -56,9 +56,9 @@ const panelStyle: CSSProperties = {
 
 const sectionStyle: CSSProperties = { ...pageStyle, marginTop: 16 };
 
-const headingStyle: CSSProperties = { fontSize: 18, margin: '0 0 6px' };
+const headingStyle: CSSProperties = { fontSize: '1.125rem', margin: '0 0 6px' };
 
-const rowHeadingStyle: CSSProperties = { fontSize: 15, margin: '0 0 6px', overflowWrap: 'anywhere' };
+const rowHeadingStyle: CSSProperties = { fontSize: '0.9375rem', margin: '0 0 6px', overflowWrap: 'anywhere' };
 
 const lineStyle: CSSProperties = { margin: '0 0 6px', fontSize: 'var(--small-text, 13px)', overflowWrap: 'anywhere' };
 
@@ -74,7 +74,7 @@ const controlStyle: CSSProperties = {
   minWidth: 0,
   minHeight: 44,
   padding: '8px 10px',
-  fontSize: 16,
+  fontSize: '1rem',
 };
 
 const rowStyle: CSSProperties = {
@@ -94,7 +94,7 @@ const buttonStyle: CSSProperties = {
   maxWidth: '100%',
   minHeight: 44,
   padding: '8px 12px',
-  fontSize: 15,
+  fontSize: '0.9375rem',
   cursor: 'pointer',
 };
 
@@ -105,7 +105,7 @@ const linkStyle: CSSProperties = {
   maxWidth: '100%',
   minHeight: 44,
   padding: '8px 0',
-  fontSize: 15,
+  fontSize: '0.9375rem',
   color: 'var(--accent)',
   background: 'transparent',
   border: 0,

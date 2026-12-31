@@ -111,9 +111,9 @@ export const readAnnexureIllegiblePages = (text: string): readonly number[] => {
 
 const panelStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0 }
 
-const headingStyle: CSSProperties = { ...panelStyle, margin: '0 0 8px', fontSize: 18 }
+const headingStyle: CSSProperties = { ...panelStyle, margin: '0 0 8px', fontSize: '1.125rem' }
 
-const subHeadingStyle: CSSProperties = { ...panelStyle, margin: '16px 0 8px', fontSize: 16 }
+const subHeadingStyle: CSSProperties = { ...panelStyle, margin: '16px 0 8px', fontSize: '1rem' }
 
 const lineStyle: CSSProperties = { ...panelStyle, margin: '8px 0', overflowWrap: 'anywhere' }
 
@@ -142,7 +142,7 @@ const buttonStyle: CSSProperties = {
   maxWidth: '100%',
   minHeight: 'var(--tap-target, 44px)',
   padding: '10px 16px',
-  fontSize: 16,
+  fontSize: '1rem',
 }
 
 // The disclosure link sits on the card's text edge (Fable item F / Astra 6) with no padding of its own inline and no
@@ -158,7 +158,7 @@ const controlStyle: CSSProperties = {
   minWidth: 0,
   minHeight: 44,
   padding: '8px 10px',
-  fontSize: 16,
+  fontSize: '1rem',
 }
 
 /** The target of one tick is 44 px square, the tick inside it a comfortable size. */

@@ -49,6 +49,11 @@ function build(m: MatterBodyV1): CaseDocument {
 
 const printedSections = (doc: CaseDocument): (string | null)[] =>
   doc.sections.filter((s) => s.sectionId !== null).map((s) => s.sectionId)
+const printedLines = (doc: CaseDocument): string[] => doc.sections.flatMap((s) => s.blocks.flatMap((b) => {
+  if (b.kind === 'pageBreak') return []
+  if (b.kind === 'table') return b.rows.flatMap((r) => r.cells.map((c) => ('text' in c.value ? c.value.text : '')))
+  return [b.runs.map((r) => r.text).join('')]
+}))
 const titleCount = (doc: CaseDocument): number => JSON.stringify(doc).split(TITLE).length - 1
 const gate = (m: MatterBodyV1) => exportGate({
   matter: m, template: template(), unconfirmed: [], citationGate: { allowed: true, blocking: [], unlisted: 0 },
@@ -86,4 +91,44 @@ describe('the rejoinder affidavit in a writ petition, built from its definition'
     expect(blocked.canExport).toBe(false)
     expect(JSON.stringify(blocked)).toContain('Para-wise reply to the counter affidavit')
   })
+
+  it('keeps the typed answers out of the printed paper, in English and in Hindi', () => {
+    const answers = {
+      reply_being_answered: 'Invented counter affidavit of 2026',
+      deponent_authority: 'The deponent is the petitioner and knows the facts from the record.',
+      new_facts: 'Invented new fact raised in the counter affidavit',
+    }
+    const en = printedLines(build(filled({ docAnswers: answers }))).join('\n')
+    expect(en).not.toContain('Invented counter affidavit of 2026')
+    expect(en).not.toContain('The deponent is the petitioner and knows the facts from the record.')
+    expect(en).not.toContain('Invented new fact raised in the counter affidavit')
+    expect(en).not.toContain('Whose counter affidavit does this answer?')
+    const hi = printedLines(build(filled({ docAnswers: answers, draftLanguage: 'hi', draftNumerals: 'devanagari' }))).join('\n')
+    expect(hi).not.toContain('Invented counter affidavit of 2026')
+    expect(hi).not.toContain('यह किसके प्रति शपथपत्र का उत्तर है')
+  })
+
+  it('prints no row for a question the advocate left empty', () => {
+    const one = printedLines(build(filled({ docAnswers: { reply_being_answered: 'Invented counter affidavit of 2026' } })))
+    expect(one).not.toContain('Is the deponent the petitioner or a person authorised by the petitioner?')
+    expect(one).not.toContain('Is this reply being filed late? If so, why?')
+    expect(one).not.toContain('Does the counter affidavit raise any new fact that must be answered?')
+    const none = printedLines(build(filled({ docAnswers: {} }))).join('\n')
+    expect(none).not.toContain('Whose counter affidavit does this answer?')
+    expect(none).not.toContain('Is the deponent the petitioner or a person authorised by the petitioner?')
+    expect(none).not.toContain('Is this reply being filed late? If so, why?')
+    expect(none).not.toContain('Does the counter affidavit raise any new fact that must be answered?')
+  })
+
+  it('keeps the typed dates out of the printed paper, in English and in Hindi', () => {
+    const m = filled({ dateValues: { filing_date: '2026-12-01', counter_received_date: '2026-11-20' } })
+    const en = printedLines(build(m)).join('\n')
+    expect(en).not.toContain('Date of filing')
+    expect(en).not.toContain('1 December 2026')
+    expect(en).not.toContain('20 November 2026')
+    const hi = printedLines(build({ ...m, draftLanguage: 'hi', draftNumerals: 'devanagari' })).join('\n')
+    expect(hi).not.toContain('दाख़िले की तिथि')
+    expect(hi).not.toContain('१ दिसंबर २०२६')
+  })
+
 })

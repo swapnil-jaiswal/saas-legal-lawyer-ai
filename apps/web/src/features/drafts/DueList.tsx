@@ -41,8 +41,8 @@ const matterStyle: CSSProperties = { boxSizing: 'border-box', minWidth: 0, maxWi
 
 // Phone round, item 9: one date line a row, "Work due 24 December 2026 · in 4 days", bold at 16 px; a hearing has a line
 // of its own under it.
-const leadStyle: CSSProperties = { display: 'block', fontSize: 16, fontWeight: 600, lineHeight: '22px', overflowWrap: 'anywhere' };
-const hearingStyle: CSSProperties = { fontSize: 14, marginTop: 4, overflowWrap: 'anywhere' };
+const leadStyle: CSSProperties = { display: 'block', fontSize: '1rem', fontWeight: 600, lineHeight: '22px', overflowWrap: 'anywhere' };
+const hearingStyle: CSSProperties = { fontSize: '0.875rem', marginTop: 4, overflowWrap: 'anywhere' };
 const sheetSaveRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 12 };
 const sheetNoticeStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', margin: '16px 0 0', overflowWrap: 'anywhere' };
 const sheetStatusStyle: CSSProperties = { margin: '12px 0 0', fontSize: 'var(--small-text, 13px)', minHeight: 20 };
@@ -59,14 +59,14 @@ const titleButtonStyle: CSSProperties = {
   margin: 0,
   fontFamily: 'var(--font-serif)',
   fontWeight: 600,
-  fontSize: 18,
+  fontSize: '1.125rem',
   textAlign: 'left',
   cursor: 'pointer',
   wordBreak: 'break-word',
 };
 
 // The one grey line under the title: the court and the kind of document, at 14 px.
-const metaStyle: CSSProperties = { fontSize: 14, lineHeight: '20px', overflowWrap: 'anywhere' };
+const metaStyle: CSSProperties = { fontSize: '0.875rem', lineHeight: '20px', overflowWrap: 'anywhere' };
 
 // Final design check, item 5(d): the date links are 15 px sans, not bold serif, so the case title is the only
 // serif link in a row.
@@ -79,7 +79,7 @@ const addDateStyle: CSSProperties = {
   border: 'none',
   fontFamily: "'Arzi Sans', system-ui, sans-serif",
   fontWeight: 400,
-  fontSize: 15,
+  fontSize: '0.9375rem',
   color: 'var(--accent)',
   textDecoration: 'underline',
   cursor: 'pointer',

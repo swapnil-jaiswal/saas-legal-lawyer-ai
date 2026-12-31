@@ -77,6 +77,14 @@ describe('the notes before a download', () => {
     expect(text).toContain('Party register, row 2')
   })
 
+  it('keeps every pipe of a typed answer whole in its sentence', () => {
+    const typed = note({ key: 'a', kind: 'typed_answer_unprinted', place: 'Facts', sectionId: 'facts', itemId: null,
+      detail: 'Invented question|One choice | Another' })
+    renderPanel({ notes: [typed] })
+    expect(screen.getByRole('list', { name: 'Notes' }).textContent).toContain(
+      'The answer you typed to "Invented question", One choice | Another, is not in the paper.')
+  })
+
   it('folds the notes the advocate left behind one quiet button, and gives each one back', async () => {
     const left = note({ key: 'left-one', place: 'Facts, paragraph 3', itemId: 'f-3' })
     const { onRestore } = renderPanel({ notes: [], left: [left] })

@@ -75,7 +75,7 @@ describe('SectionCard in Hindi', () => {
     expect(options).toEqual(['चुनें…', 'निजी जानकारी', 'अभिलेख', 'कानूनी सलाह']);
   });
 
-  it('says in Hindi which sworn text reads an application section, and offers to set every paragraph', () => {
+  it('offers the Hindi basis controls on an application card; the sworn-text hint now lives on the next line', () => {
     const applicationSpec: SectionSpec = { id: 'application', document: 'misc_application', title: 'Application',
       source: 'model', requiresFacts: false, contextFrom: [] };
     const application: SectionDraft = { sectionId: 'application', status: 'drafted', currentRev: 1, staleBecause: null,
@@ -85,9 +85,10 @@ describe('SectionCard in Hindi', () => {
       documents: [{ id: 'misc_application', label: 'Application' }], catalogue: [applicationSpec],
       sections: { application } })} />);
     const region = card('आवेदन');
-    expect(region.getByText('इन अनुच्छेदों पर शपथ ली जाती है: समर्थन में शपथपत्र। उसे तैयार करने से पहले हर अनुच्छेद का आधार चुनें।'))
-      .toBeInTheDocument();
+    // The sworn-text hint moved to the workspace's one next-step line; the card keeps no duplicate hint.
+    expect(region.queryByText('इन अनुच्छेदों पर शपथ ली जाती है: समर्थन में शपथपत्र। उसे तैयार करने से पहले हर अनुच्छेद का आधार चुनें।')).toBeNull();
     expect(region.getByRole('combobox', { name: 'जिन पैराग्राफ़ों का आधार तय नहीं है, उन सबका आधार रखें' })).toBeInTheDocument();
+    expect(region.getAllByRole('combobox', { name: 'सत्यापन का आधार' })).toHaveLength(2);
   });
 
   it('sets the basis of a sworn paragraph with the value the record holds, the same as in English', async () => {

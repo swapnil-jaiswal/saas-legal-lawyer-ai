@@ -6,7 +6,7 @@
 // A type this build does not know keeps every detail, as the gate has always reported it.
 import type { DocumentId, MatterBodyV1 } from './matter';
 import { DETAIL_LABELS } from './printedTexts';
-import { definitionFor, printsBenchLine, printsCauseTitle, printsDeponentName } from './buildDocument';
+import { definitionFor, printsBenchLine, printsCauseTitle, printsDeponentName, printsDeponentNameInOldDrafts } from './buildDocument';
 import { isNewPaperLayout } from './paperLayout';
 
 export type CaseDetailField = keyof NonNullable<MatterBodyV1['caseDetails']>;
@@ -16,7 +16,8 @@ export interface CaseDetailLabel { readonly field: CaseDetailField; readonly lab
 export const CAUSE_TITLE_DETAIL_FIELDS: readonly CaseDetailField[] = ['court', 'bench', 'caseNumber'];
 
 /** The details this type's file has no place for: the form still offers them, under words that say so. */
-export const unprintedCaseDetailsFor = (document: DocumentId | undefined): ReadonlySet<CaseDetailField> => {
+export const unprintedCaseDetailsFor = (document: DocumentId | undefined,
+  matter?: { paperLayout?: unknown }): ReadonlySet<CaseDetailField> => {
   const definition = definitionFor(document ?? 'petition');
   if (definition === null) return new Set();
   return new Set([
@@ -24,7 +25,8 @@ export const unprintedCaseDetailsFor = (document: DocumentId | undefined): Reado
     // A bench is a High Court seat: no other paper prints a bench line, so its bench is never asked or named.
     ...(definition.causeTitleQuestions !== undefined || (printsCauseTitle(definition) && printsBenchLine(definition))
       ? [] : ['bench' as const]),
-    ...(printsDeponentName(definition) ? [] : ['deponent' as const]),
+    ...((matter !== undefined && !isNewPaperLayout(matter) ? printsDeponentNameInOldDrafts(definition) : printsDeponentName(definition))
+      ? [] : ['deponent' as const]),
   ]);
 };
 
@@ -35,7 +37,7 @@ export const neededCaseDetailsFor = (document: DocumentId | undefined,
   matter?: { paperLayout?: unknown }): readonly CaseDetailLabel[] => {
   const definition = definitionFor(document ?? 'petition');
   if (definition === null) return DETAIL_LABELS;
-  const unprinted = unprintedCaseDetailsFor(document);
+  const unprinted = unprintedCaseDetailsFor(document, matter);
   const newLayout = matter === undefined || isNewPaperLayout(matter);
   return DETAIL_LABELS.filter(({ field }) => !unprinted.has(field)
     && !(definition.family === 'notice' && field === 'date' && newLayout)

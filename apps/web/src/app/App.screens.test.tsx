@@ -182,7 +182,17 @@ describe('the new-draft form and the document type', () => {
     await userEvent.click(screen.getByRole('radio', { name: 'Other document types' }));
     const picker = await screen.findByLabelText('Document type');
     await userEvent.selectOptions(picker, 'misc_application');
-    expect(screen.getByText('Not yet confirmed')).toBeInTheDocument();
+    expect(screen.getByText('Template not yet confirmed')).toBeInTheDocument();
+  });
+  it('shows the calendar card only when a draft has a date', async () => {
+    renderApp({ store: fakeStore([record({ id: 'd1', title: 'Invented bail plea', dueDate: null, nextDate: null }, {})]) });
+    await goTo('Drafts');
+    await screen.findByRole('button', { name: 'Invented bail plea' });
+    expect(screen.queryByRole('region', { name: 'Calendar file' })).toBeNull();
+    cleanup();
+    renderApp({ store: fakeStore([record({ id: 'd1', title: 'Invented dated plea', dueDate: '2026-12-20' }, {})]) });
+    await goTo('Drafts');
+    expect(await screen.findByRole('region', { name: 'Calendar file' })).toBeInTheDocument();
   });
   it('shows the calendar card only when a draft has a date', async () => {
     renderApp({ store: fakeStore([record({ id: 'd1', title: 'Invented bail plea', dueDate: null, nextDate: null }, {})]) });

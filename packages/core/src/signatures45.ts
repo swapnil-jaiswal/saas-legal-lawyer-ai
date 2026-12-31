@@ -36,7 +36,8 @@ export type BookmarkNameFn = (seed: string, taken: ReadonlySet<string>) => strin
 // buildDocument.ts (P4-CORE-DOC)
 export type BuildCaseDocumentFn = (i: { matter: M.MatterBodyV1; document: M.DocumentId; template: CourtTemplateV1;
   usedFallback: boolean; unconfirmed: readonly string[]; paperSize: T.PaperSize; title: string; labels: ReadonlyMap<string, string>;
-  values: E.PartValues; now: T.IsoDateTime; newId(): string; margins?: import('./margins').MarginMm },
+  values: E.PartValues; now: T.IsoDateTime; newId(): string; margins?: import('./margins').MarginMm;
+  hindiLines?: boolean },
   d: { refs: ResolveExportRefsFn; part: BuildPartFn; indexPlan: BuildIndexPlanFn }) => D.CaseDocument;
 // annexures.ts (P4-CORE-ANNEX)
 export type CheckAnnexuresFn = (m: M.MatterBodyV1, t: CourtTemplateV1, format: (n: number, style: string) => string) => E.AnnexureReport;
@@ -49,5 +50,6 @@ export type ExportGateFn = (i: E.ExportGateInput) => E.ExportGate;
 // messages.ts (P5-CORE-MESSAGES): plain English, what happened and what to do, < 160 chars, ends with a full stop,
 // no code, no underscore, never echoes input.
 export type MessageKey = ErrorCode | 'network' | 'unmasked_name' | 'invalid_output' | D.ExportWarningCode | E.ExportGateItemId
-  | E.ImportResult['messageKey'] | E.AnnexureStatus | 'imported_footnotes_left' | 'gate_blocked' | 'write_failed' | 'save_failed';
+  | E.ImportResult['messageKey'] | E.AnnexureStatus | 'imported_footnotes_left' | 'gate_blocked' | 'write_failed' | 'save_failed'
+  | 'impugned_decree_missing' | 'impugned_order_suggested';
 export type MessageFor = (key: MessageKey) => string;

@@ -123,15 +123,24 @@ for (const width of [375, 1280]) {
     await expect(exportPanel.getByText(NOTICE_TITLE)).toBeVisible();
     await expect(exportPanel.getByText(/Not yet confirmed/)).toBeVisible();
     await expectNoHorizontalScroll(page, width, 'Export');
-    const download = page.getByRole('button', { name: 'Download Word file' });
+    // While the gate blocks, the one download control is the plain button, disabled.
+    const plain = page.getByRole('button', { name: 'Download Word file', exact: true });
     // A notice is filed under a provision: the download stays disabled until Filed under is filled on Brief.
-    await expect(download).toBeDisabled();
+    await expect(plain).toBeDisabled();
     await openTab(page, 'Brief');
     await openStep(page, 'Questions about the case');
     await page.getByLabel('Filed under (section, order or rule, and the Act)').fill(FILED_UNDER_ANSWER);
     await openTab(page, 'Export');
+    // The drafted section is unapproved, so the paper still stands open: the deliberate "Download anyway".
+    const download = page.getByRole('button', { name: 'Download anyway', exact: true });
+    await expect(plain).toHaveCount(0);
     await expect(download).toBeEnabled();
-    const [file] = await Promise.all([page.waitForEvent('download'), download.click()]);
+    const [file] = await Promise.all([page.waitForEvent('download'), (async () => {
+      await download.click();
+      const ask = page.getByRole('region', { name: 'Download anyway?' });
+      await expect(ask).toBeVisible();
+      await ask.getByRole('button', { name: 'Yes, download anyway' }).click();
+    })()]);
     expect(file.suggestedFilename()).toMatch(/\.docx$/);
     for (const part of NAME_PARTS) expect(file.suggestedFilename()).not.toContain(part);
 

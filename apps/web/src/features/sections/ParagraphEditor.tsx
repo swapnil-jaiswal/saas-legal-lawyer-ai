@@ -76,8 +76,8 @@ const noteStyle: CSSProperties = { margin: '2px 0 0' };
 const emptyNoteStyle: CSSProperties = { margin: 0 };
 
 // Final design check, item 2: the editor's notes are one block under the box, at 14 px on a laptop and a phone alike.
-const notesBlockStyle: CSSProperties = { margin: '6px 0 0', fontSize: 14 };
-const blockNoteStyle: CSSProperties = { margin: '2px 0 0', fontSize: 14 };
+const notesBlockStyle: CSSProperties = { margin: '6px 0 0', fontSize: '0.875rem' };
+const blockNoteStyle: CSSProperties = { margin: '2px 0 0', fontSize: '0.875rem' };
 
 const citeListStyle: CSSProperties = { margin: '2px 0 0', paddingInlineStart: 24 };
 

@@ -293,6 +293,14 @@
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }
 
+  /* A draft's next-line bar is fixed at the foot; the bar stands above it at its measured height, so the two never
+     cover each other and the next-line button takes its own taps. No bottom padding here: the measured height
+     already leaves the safe area clear. */
+  html:has(.next-line) .app-layout .app-layout__nav {
+    bottom: var(--next-line-h, 112px);
+    padding-bottom: 0;
+  }
+
   /* A field that takes the focus stops above the bar, also with large text. */
   html:has(.app-layout) {
     scroll-padding-bottom: 5rem;

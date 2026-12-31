@@ -6,7 +6,7 @@
 // Export screen labels come from the real ExportPanel: heading "Export", select "Document" and "Paper size", list
 // "Export checks" with the words Pass / Warning / Blocked, buttons "Back up first" and "Download". The tab itself
 // is "Export" in the workspace tab list (P4-WEB-WIRING).
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { messageFor } from '../packages/core/src/messages';
 import {
   BARE_FACTS, NAME_A, NAME_B, NAME_PARTS, PASSAGE, docMeta, expectNoHorizontalScroll, expectNoNameSent,
@@ -55,18 +55,16 @@ const enterMatter = async (page: Page, world: World, width: number): Promise<voi
   await openStep(page, 'The order and the facts');
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
 
-  // The interview: one topic answered as not applicable, then the next topic shown.
+  // The interview: one topic answered as not applicable, which shows the next topic.
   await openStep(page, 'Questions about the case');
   await expect(page.getByRole('heading', { name: 'The interview' })).toBeVisible();
   if (width >= 1024) {
     // One topic per screen on a laptop: the two answer buttons and the topic row.
     await page.getByRole('button', { name: 'Not applicable' }).click();
-    await page.getByRole('button', { name: 'Next topic' }).click();
     await expect(page.getByRole('navigation', { name: 'Topics' })
       .getByRole('button', { name: 'Maintainability and alternative remedy' })).toHaveAttribute('aria-current', 'true');
   } else {
-    await page.getByLabel('Not applicable').first().check();
-    await page.getByRole('button', { name: 'Next', exact: true }).click();
+    await page.getByRole('checkbox', { name: 'Not applicable' }).click();
     await expect(page.getByText(/^Topic 2 of \d+$/)).toBeVisible();
   }
   await expectNoHorizontalScroll(page, width, 'Entry');
@@ -139,9 +137,20 @@ const exportScreen = async (page: Page) => {
   await openTab(page, 'Export');
   await expect(page.getByRole('heading', { name: 'Export', exact: true })).toBeVisible();
   return {
-    checks: page.getByRole('list', { name: 'Export checks' }),
-    download: page.getByRole('button', { name: 'Download Word file', exact: true }),
+    // On the shorter screen the blocked items stand in the verdict, one line each, before any list is opened.
+    checks: page.locator('.check-verdict'),
+    // A hard block shows the plain button; open points on a released paper show "Download anyway".
+    plain: page.getByRole('button', { name: 'Download Word file', exact: true }),
+    anyway: page.getByRole('button', { name: 'Download anyway', exact: true }),
   };
+};
+
+/** The deliberate download while open points stand: "Download anyway" asks once, then writes the file. */
+const clickDownload = async (page: Page, button: Locator): Promise<void> => {
+  await button.click();
+  const ask = page.getByRole('region', { name: 'Download anyway?' });
+  await expect(ask).toBeVisible();
+  await ask.getByRole('button', { name: 'Yes, download anyway' }).click();
 };
 
 const downloadBytes = async (page: Page, click: () => Promise<void>): Promise<{ name: string; bytes: Uint8Array }> => {
@@ -172,8 +181,9 @@ for (const width of [375, 1280]) {
     // A blocked citation gate: the export screen says so in words, Download is disabled and nothing is saved.
     let screen = await exportScreen(page);
     await expect(screen.checks).toContainText('Blocked');
-    await expect(screen.download).toBeDisabled();
-    await screen.download.click({ force: true }).catch(() => undefined);
+    await expect(screen.plain).toBeDisabled();
+    await expect(screen.anyway).toHaveCount(0);
+    await screen.plain.click({ force: true }).catch(() => undefined);
     await page.waitForTimeout(300);
     expect(downloads, 'no download while the gate blocks').toBe(0);
     await expectNoHorizontalScroll(page, width, 'Export');
@@ -186,10 +196,12 @@ for (const width of [375, 1280]) {
     await expect(page.getByRole('region', { name: 'Citation checks' })).not.toContainText('Citation checks passed');
 
     screen = await exportScreen(page);
-    await expect(screen.download).toBeEnabled();
+    // The drafted Facts section is not approved yet, so the paper still stands open: the deliberate "Download anyway".
+    await expect(screen.plain).toHaveCount(0);
+    await expect(screen.anyway).toBeEnabled();
     const relayBefore = world.sent.length;
     const meBefore = world.meCalls();
-    const file = await downloadBytes(page, () => screen.download.click());
+    const file = await downloadBytes(page, () => clickDownload(page, screen.anyway));
     expect(downloads).toBe(1);
     expect(file.name).toMatch(/\.docx$/);
     for (const n of NAME_PARTS) expect(file.name, 'the file name carries no client name').not.toContain(n);
@@ -250,9 +262,9 @@ test('a draft whose templateId is unknown exports with the fallback warning', as
   await expect(page.getByRole('region', { name: 'Citation checks' })).not.toContainText('Citation checks passed');
 
   const screen = await exportScreen(page);
-  // A fallback is a warning, never a block.
-  await expect(screen.download).toBeEnabled();
-  const file = await downloadBytes(page, () => screen.download.click());
+  // A fallback is a warning, never a block. The drafted Facts section is unapproved, so "Download anyway" asks once.
+  await expect(screen.anyway).toBeEnabled();
+  const file = await downloadBytes(page, () => clickDownload(page, screen.anyway));
   await expect(page.getByText(messageFor('template_fallback')).first()).toBeVisible();
   const xml = await readDocxPart(file.bytes, 'word/document.xml');
   expect(xml).not.toBeNull();

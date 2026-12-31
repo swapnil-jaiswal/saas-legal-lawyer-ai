@@ -81,6 +81,7 @@ export const takeParagraphIntoSection = (
   const takenIds = new Set(paragraphs.map((held) => held.id))
   const id = takenIds.has(paragraph.id) ? newId() : paragraph.id
   const taken: Paragraph = { id, text: paragraph.text, factIds: [...paragraph.factIds], basis: paragraph.basis }
+  if (paragraph.basisNotSet === true) taken.basisNotSet = true
   if (paragraph.editedBy !== undefined) taken.editedBy = paragraph.editedBy
   if (paragraph.editedAt !== undefined) taken.editedAt = paragraph.editedAt
   const appended = appendRevision(m, sectionId, [...paragraphs, taken],
@@ -111,6 +112,7 @@ const withEditedMarks = (m: MatterBodyV1, sectionId: SectionId, sources: readonl
     const source = byId.get(p.id)
     if (source === undefined) return p
     const kept: Paragraph = { ...p }
+    if (source.basisNotSet === true) kept.basisNotSet = true
     if (source.editedBy !== undefined) kept.editedBy = source.editedBy
     if (source.editedAt !== undefined) kept.editedAt = source.editedAt
     return kept

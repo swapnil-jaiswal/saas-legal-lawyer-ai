@@ -25,6 +25,11 @@ const item = (id: ExportGateItemId, status: ExportGateItem['status'], detail: re
 const gateOf = (items: readonly ExportGateItem[]): ExportGate =>
   ({ canExport: items.every((one) => one.status !== 'block'), items, blockedBy: [] })
 const nameOf = (id: ExportGateItemId): string => UI_CATALOGUE[`export_panel.check.${id}`]?.en ?? ''
+// A fixture predicate: the rule itself lives in the gate, the screen only asks it which details block.
+const blocksMembers: (detail: string) => boolean = (detail) =>
+  detail === 'court' || detail === 'sender address' || detail === 'deponent age' || detail === 'deponent parentage'
+const blocksAll = (): boolean => true
+const blocksNone = (): boolean => false
 
 const renderChecks = (gate: ExportGate) => render(<ExportChecks gate={gate} gateText={gateText} />)
 /** The row a name stands in, wherever it is: a check that needs something, or one that passed. */
@@ -410,7 +415,7 @@ describe('the verdict line first (decision 6.9)', () => {
 
   it('says one thing to fix before download, in the singular, on the danger box, and names the blocker', () => {
     renderChecks(gateOf([item('citations', 'block', ['List of dates, row 3']), item('annexures', 'pass')]))
-    const verdict = screen.getByText('1 thing to fix before download').closest('.check-verdict') as HTMLElement
+    const verdict = screen.getByText('Not ready. 1 thing to fix before download').closest('.check-verdict') as HTMLElement
     expect(verdict).toHaveClass('check-verdict', 'callout', 'callout--danger')
     expect(verdict.parentElement?.firstElementChild).toBe(verdict)
     // The red panel names each blocker on every screen, laptop as on phone (final design check, item 3).
@@ -424,7 +429,7 @@ describe('the verdict line first (decision 6.9)', () => {
       item('details_missing', 'block', ['court']),
       item('annexures', 'warn', ['ann-1']),
     ]))
-    const verdict = screen.getByText('2 things to fix before download').closest('.check-verdict') as HTMLElement
+    const verdict = screen.getByText('Not ready. 2 things to fix before download').closest('.check-verdict') as HTMLElement
     expect(verdict).toHaveClass('check-verdict', 'callout', 'callout--danger')
     const rows = [...within(verdict).getByRole('list', { name: 'To fix before Download' }).children] as HTMLElement[]
     expect(rows.map((row) => row.textContent)).toEqual([nameOf('citations'), nameOf('details_missing')])
@@ -461,33 +466,22 @@ describe('the verdict line first (decision 6.9)', () => {
 })
 
 describe('the layout note', () => {
-  it('says in one sentence that the layout is not confirmed, and folds its settings', async () => {
-    render(<ExportLayoutNote unconfirmed={['margins.topMm', 'body.fontFamily']} templateName="Made-up Bench Format"
-      templateRevision={7} />)
+  it('says in one sentence that the layout is not confirmed, and offers no button for its settings', () => {
+    render(<ExportLayoutNote templateName="Made-up Bench Format" templateRevision={7} />)
     expect(screen.getByText(/has not been confirmed by an advocate yet/)).toBeInTheDocument()
     expect(screen.getByText(/Made-up Bench Format/)).toBeInTheDocument()
     expect(screen.getByText(/revision 7/)).toBeInTheDocument()
-    // No internal setting name is on the screen before the button is pressed.
+    // The settings list stays in Settings: no internal setting name on this page, and no button that offers them.
     expect(screen.queryByText('margins.topMm')).not.toBeInTheDocument()
-    const show = screen.getByRole('button', { name: 'Show the 2 layout settings' })
-    expect(show).toHaveClass('btn-quiet')
-    expect(show).toHaveAttribute('aria-expanded', 'false')
-    // The note is a plain warn callout: no negative margins, no flattened stripe, and the link keeps the phone floor.
-    const note = show.closest('.callout') as HTMLElement
+    expect(screen.queryByText('body.fontFamily')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button')).toBeNull()
+    // The note is a plain warn callout: no negative margins, no flattened stripe.
+    const note = screen.getByText(/has not been confirmed by an advocate yet/).closest('.callout') as HTMLElement
     expect(note).toHaveClass('callout', 'callout--warn')
     expect(note.style.margin).toBe('')
     expect(note.style.marginInline).toBe('')
     expect(note.style.borderLeftWidth).toBe('')
     expect(note.style.padding).toBe('')
-    expect(show.style.marginInlineStart).toBe('')
-    expect(show.style.minHeight).toBe('var(--tap-target, 44px)')
-    await userEvent.click(show)
-    expect(screen.getByText('margins.topMm')).toBeInTheDocument()
-    expect(screen.getByText('body.fontFamily')).toBeInTheDocument()
-    const hide = screen.getByRole('button', { name: 'Hide the layout settings' })
-    expect(hide).toHaveAttribute('aria-expanded', 'true')
-    await userEvent.click(hide)
-    expect(screen.queryByText('margins.topMm')).not.toBeInTheDocument()
   })
 })
 
@@ -501,6 +495,12 @@ describe('the Download of an export', () => {
     expect(button).not.toHaveAttribute('aria-describedby')
     await userEvent.click(button)
     expect(onExport).toHaveBeenCalledTimes(1)
+  })
+
+  it('is plain, not the filled button, when the next line has the live main action', () => {
+    render(<DownloadAction canExport busy={false} onExport={vi.fn()} linePrimary />)
+    const button = screen.getByRole('button', { name: 'Download Word file' })
+    expect(button).not.toHaveClass('btn-primary')
   })
 
   it('says why it is off when a check blocks, in a line the button points at', () => {
@@ -639,7 +639,7 @@ describe('the case details check opens the step that holds the missing detail', 
     [['deponent address'], 'parties'],
     [['2 parties whose role is not printed'], 'parties'],
   ] as const)('a single blank detail %s opens %s', (detail, fold) => {
-    expect(repairOf(item('details_missing', 'block', detail))).toEqual({ target: 'entry', fold })
+    expect(repairOf(item('details_missing', 'block', detail), blocksNone)).toEqual({ target: 'entry', fold })
   })
 
   it.each([
@@ -648,7 +648,7 @@ describe('the case details check opens the step that holds the missing detail', 
     [['sender', 'court'], [{ target: 'entry', fold: 'parties' }, { target: 'entry', fold: 'case' }]],
     [['deponent age', 'court'], [{ target: 'entry', fold: 'parties' }, { target: 'entry', fold: 'case' }]],
   ] as const)('blocking details in two steps %s give one repair each', (detail, repairs) => {
-    expect(repairsOf(item('details_missing', 'block', detail))).toEqual(repairs)
+    expect(repairsOf(item('details_missing', 'block', detail), blocksAll)).toEqual(repairs)
   })
 
   it.each([
@@ -656,13 +656,27 @@ describe('the case details check opens the step that holds the missing detail', 
     [['advocate name', 'court'], [{ target: 'entry', fold: 'case' }]],
     [['place', 'case number', 'deponent parentage'], [{ target: 'entry', fold: 'parties' }]],
   ] as const)('an advisory detail before a blocking one does not choose the step %s', (detail, repairs) => {
-    expect(repairsOf(item('details_missing', 'block', detail))).toEqual(repairs)
+    expect(repairsOf(item('details_missing', 'block', detail), blocksMembers)).toEqual(repairs)
+  })
+
+  it('offers no button for a detail the gate does not block', async () => {
+    const onRepair = vi.fn()
+    const blocks = (detail: string): boolean => detail === 'addressee address'
+    const pair = ['bench', 'addressee address']
+    expect(repairsOf(item('details_missing', 'block', pair), blocks)).toEqual([{ target: 'entry', fold: 'parties' }])
+    render(<ExportChecks gate={gateOf([item('details_missing', 'block', pair)])}
+      blocksDetail={blocks} gateText={gateText} onRepair={onRepair} />)
+    const row = rowOf('details_missing')
+    const button = within(row).getByRole('button', { name: 'Fix this in Brief' })
+    expect(within(row).queryByRole('button', { name: /Court and counsel/ })).not.toBeInTheDocument()
+    await userEvent.click(button)
+    expect(onRepair.mock.calls).toEqual([['entry', 'parties', 'party-detail:respondent:address']])
   })
 
   it('offers one button for each step when blockers lie in two steps, and names the step in each', async () => {
     const onRepair = vi.fn()
     render(<ExportChecks gate={gateOf([item('details_missing', 'block', ['case number', 'sender address', 'court'])])}
-      gateText={gateText} onRepair={onRepair} />)
+      blocksDetail={blocksMembers} gateText={gateText} onRepair={onRepair} />)
     const row = rowOf('details_missing')
     const parties = within(row).getByRole('button', { name: 'Fix this in Brief · Parties' })
     const court = within(row).getByRole('button', { name: 'Fix this in Brief · Court and counsel' })
@@ -675,7 +689,7 @@ describe('the case details check opens the step that holds the missing detail', 
   it('names the step in each repair button of the red panel when blockers lie in two steps', async () => {
     const onRepair = vi.fn()
     render(<ExportChecks gate={gateOf([item('details_missing', 'block', ['court', 'deponent age'])])}
-      gateText={gateText} onRepair={onRepair} />)
+      blocksDetail={blocksMembers} gateText={gateText} onRepair={onRepair} />)
     const panel = document.querySelector('.check-verdict') as HTMLElement
     const court = within(panel).getByRole('button', { name: 'Repair in Brief · Court and counsel' })
     const parties = within(panel).getByRole('button', { name: 'Repair in Brief · Parties' })
@@ -692,7 +706,7 @@ describe('the case details check opens the step that holds the missing detail', 
     const parties = UI_CATALOGUE['stagesix_brief.step.parties']?.hi ?? ''
     const court = UI_CATALOGUE['stagesix_brief.step.court']?.hi ?? ''
     renderHindi(<ExportChecks gate={gateOf([item('details_missing', 'block', ['court', 'deponent age'])])}
-      gateText={gateText} onRepair={vi.fn()} />)
+      blocksDetail={blocksMembers} gateText={gateText} onRepair={vi.fn()} />)
     const heading = UI_CATALOGUE['export_panel.check.details_missing']?.hi ?? ''
     const row = screen.getAllByText(heading).find((node) => node.closest('.check-verdict') === null)?.closest('li') as HTMLElement
     expect(within(row).getByRole('button', { name: fixIn.replace('{tab}', `${brief} · ${parties}`) })).toBeInTheDocument()
@@ -705,7 +719,7 @@ describe('the case details check opens the step that holds the missing detail', 
   it('opens only the Parties step when a party detail blocks and a case detail is advisory', async () => {
     const onRepair = vi.fn()
     render(<ExportChecks gate={gateOf([item('details_missing', 'block', ['case number', 'deponent age'])])}
-      gateText={gateText} onRepair={onRepair} />)
+      blocksDetail={blocksMembers} gateText={gateText} onRepair={onRepair} />)
     const buttons = within(rowOf('details_missing')).getAllByRole('button', { name: 'Fix this in Brief' })
     expect(buttons).toHaveLength(1)
     await userEvent.click(buttons[0]!)

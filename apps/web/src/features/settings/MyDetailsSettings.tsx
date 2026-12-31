@@ -8,11 +8,11 @@ import type { MyDetails } from './myDetails';
 
 const styles = {
   panel: { boxSizing: 'border-box', maxWidth: '100%', padding: 16, margin: '0 0 16px' },
-  legend: { margin: '0 0 6px', fontSize: 15, fontWeight: 600 },
+  legend: { margin: '0 0 6px', fontSize: '0.9375rem', fontWeight: 600 },
   note: { margin: '0 0 10px', maxWidth: '100%', overflowWrap: 'anywhere' },
   field: { margin: '0 0 10px', minWidth: 0 },
   label: { display: 'block', fontSize: 'var(--small-text, 13px)', fontWeight: 600, marginBottom: 4, overflowWrap: 'anywhere' },
-  input: { boxSizing: 'border-box', display: 'block', width: '100%', minWidth: 0, minHeight: 44, padding: '8px 10px', fontSize: 16 },
+  input: { boxSizing: 'border-box', display: 'block', width: '100%', minWidth: 0, minHeight: 44, padding: '8px 10px', fontSize: '1rem' },
 } as const satisfies Record<string, CSSProperties>;
 
 export interface MyDetailsSettingsProps {

@@ -18,15 +18,27 @@ export const interviewWords: UiCatalogue = {
     en: 'Maintainability and alternative remedy',
     hi: 'ग्राह्यता और वैकल्पिक उपचार',
   },
+  // translator: check
   'interview.topic.delay': { en: 'Delay', hi: 'देरी' },
+  // translator: check
   'interview.topic.earlier_proceedings': { en: 'Earlier proceedings', hi: 'पूर्व कार्यवाहियाँ' },
+  // translator: check
   'interview.topic.necessary_parties': { en: 'Necessary parties', hi: 'आवश्यक पक्षकार' },
+  // translator: check
   'interview.topic.urgency': { en: 'Urgency', hi: 'तात्कालिकता' },
+  // translator: check
   'interview.topic.deponent_authority': { en: "Deponent's authority", hi: 'शपथकर्ता का अधिकार' },
 
+  // A paper for which every topic is left out says so in place of the topic row and the question.
+  // translator: check
+  'interview.no_topics': { en: 'Nothing is asked here for this paper.', hi: 'इस दस्तावेज़ के लिए यहाँ कुछ नहीं पूछा जाता।' },
+
   // Stay and the relief asked for with it.
+  // translator: check
   'interview.stay': { en: 'Stay', hi: 'स्थगन' },
+  // translator: check
   'interview.stay_sought': { en: 'Stay sought', hi: 'स्थगन माँगा गया' },
+  // translator: check
   'interview.interim_relief': { en: 'Interim relief', hi: 'अंतरिम राहत' },
 
   // The questions panel: its lists, the one question and the two actions, and the count against the limit.

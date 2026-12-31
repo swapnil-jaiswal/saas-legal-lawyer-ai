@@ -14,6 +14,7 @@ import { textOfBody } from '../../drafting/bodyText';
 import { IkCreditMark } from '../authorities/IkNotice';
 import { Icon } from '../../ui/Icon';
 import { SentContent } from './SentContent';
+import { FactsLeftOutNote } from './FactsLeftOutNote';
 
 // The preview of one outgoing request: the exact masked body that "Confirm and send" sends, byte for byte.
 // Nothing leaves the browser before the advocate has seen this. When the matter changes the panel says the
@@ -91,10 +92,10 @@ const possibleStyles = {
   row: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 6 } as const,
   tag: {
     display: 'inline-block', boxSizing: 'border-box', border: '1px solid var(--brass)', borderRadius: 4,
-    padding: '2px 6px', fontSize: 14, fontWeight: 600, color: 'var(--ink)', background: 'var(--card)',
+    padding: '2px 6px', fontSize: '0.875rem', fontWeight: 600, color: 'var(--ink)', background: 'var(--card)',
   } as const,
   button: {
-    boxSizing: 'border-box', minHeight: 44, minWidth: 44, padding: '8px 12px', fontSize: 15,
+    boxSizing: 'border-box', minHeight: 44, minWidth: 44, padding: '8px 12px', fontSize: '0.9375rem',
     display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
   } as const,
   alert: { boxSizing: 'border-box', maxWidth: '100%', margin: '8px 0 0', overflowWrap: 'anywhere' } as const,
@@ -119,6 +120,10 @@ export interface SendPreviewProps extends HideNamePartProps {
   /** Names in the document-type answers that the register does not hold; the advocate may add each one. */
   suggestedNotInRegister?: readonly string[];
   onAddName?(name: string): void;
+  /** Facts the advocate has not confirmed: the request leaves them out. */
+  factsLeftOut?: number;
+  /** The way to the facts, for the link beside the count of those left out. */
+  onOpenFacts?(): void;
   /** Single words in document answers and confirmed facts that may be names; each can be hidden for this request. */
   possibleNames?: readonly string[];
   /** Every possible name found, so the preview can say how many are not shown. Defaults to the names given. */
@@ -130,11 +135,15 @@ export interface SendPreviewProps extends HideNamePartProps {
   onConfirm(): void;
   onCancel(): void;
   onRefresh(): void;
+  /** From the second section of a draft on: "Confirm and send" sits at the top too, so the advocate need not scroll
+   *  to the end of a long sheet. One handler for both; only the top one is in the tab order (gf77 point 4). */
+  topConfirm?: boolean;
 }
 
 export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, busyReason, omitted, onConfirm,
   onCancel, onRefresh, visibleParts, parties, docType, contextLabels, onHidePart, suggestedNotInRegister = [], onAddName,
-  possibleNames = [], possibleNamesTotal, hiddenWords = [], onHideWord, onShowWord }: SendPreviewProps) => {
+  possibleNames = [], possibleNamesTotal, hiddenWords = [], onHideWord, onShowWord,
+  factsLeftOut = 0, onOpenFacts, topConfirm = false }: SendPreviewProps) => {
   const headingId = useId();
   const suggestionsId = useId();
   const boxRef = useRef<HTMLDivElement>(null);
@@ -193,21 +202,31 @@ export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, b
         }
       }}
     >
-      <h3 id={headingId} className="section-title" style={{ margin: '0 0 8px', fontSize: 16, display: 'flex', alignItems: 'center', gap: 6 }}>
+      <h3 id={headingId} className="section-title" style={{ margin: '0 0 8px', fontSize: '1rem', display: 'flex', alignItems: 'center', gap: 6 }}>
         <Icon name="shield-check" size={18} />
         {t('sections.preview.heading')}
       </h3>
+      {topConfirm ? (
+        <div style={barStyle}>
+          <button type="button" className="btn-primary" style={actionStyle} onClick={onConfirm}
+            disabled={outOfDate || busy || checked.waits}>
+            <Icon name="check" size={18} />
+            {t('sections.preview.confirm')}
+          </button>
+        </div>
+      ) : null}
       <p className="muted" style={{ margin: '0 0 8px', fontSize: 'var(--small-text, 13px)' }}>
         {t('sections.preview.masked_note')}
       </p>
       {/* A Hindi draft asks the model for Hindi text. The advocate is told in plain words, before anything is sent. */}
       {hindi ? <p className="muted" style={{ margin: '0 0 8px', fontSize: 'var(--small-text, 13px)' }}>{t('sections.preview.language_hi')}</p> : null}
+      <FactsLeftOutNote count={factsLeftOut} onOpenFacts={onOpenFacts} />
       {sentToday === null ? null : <p className="muted" style={{ margin: '0 0 8px', fontSize: 'var(--small-text, 13px)' }}>{t('sections.preview.today', { date: screenDateBy(sentToday, t) })}</p>}
       {omittedWords !== null ? <p role="status" style={noteStyle}>{omittedWords}</p> : null}
       <VisibleNameNotice visibleParts={visibleParts} parties={parties} onHidePart={onHidePart} />
       {shownPossible.length > 0 ? (
         <section style={possibleStyles.section} aria-labelledby={possibleId}>
-          <h3 id={possibleId} className="section-title" style={{ fontSize: 15, margin: '0 0 6px' }}>
+          <h3 id={possibleId} className="section-title" style={{ fontSize: '0.9375rem', margin: '0 0 6px' }}>
             {t('masking.possible_names_heading')}
           </h3>
           <p role="status" className="visually-hidden">{t('masking.possible_names_heading')}</p>
@@ -251,14 +270,14 @@ export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, b
       )}
       {suggestedNotInRegister.length > 0 ? (
         <section style={{ margin: '12px 0 0', maxWidth: '100%' }} aria-labelledby={suggestionsId}>
-          <h3 id={suggestionsId} className="section-title" style={{ fontSize: 15, margin: '0 0 6px' }}>
+          <h3 id={suggestionsId} className="section-title" style={{ fontSize: '0.9375rem', margin: '0 0 6px' }}>
             {t('stagesix_sheet.possible_names')}
           </h3>
           <p style={{ margin: '0 0 6px' }}>{t('masking.suggestions_help')}</p>
           <ul style={{ margin: 0, paddingLeft: 20, maxWidth: '100%', overflowWrap: 'anywhere' }}>
             {suggestedNotInRegister.map((name) => (
               <li key={name} style={{ marginBottom: 6 }}>
-                <button type="button" className="btn-quiet" style={{ minHeight: 44, padding: '6px 12px', fontSize: 15,
+                <button type="button" className="btn-quiet" style={{ minHeight: 44, padding: '6px 12px', fontSize: '0.9375rem',
                   display: 'inline-flex', alignItems: 'center', gap: 6 }}
                   disabled={onAddName === undefined} onClick={() => onAddName?.(name)}>
                   <Icon name="plus" size={16} />
@@ -283,7 +302,8 @@ export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, b
       {outOfDate ? null : <CheckedTick state={checked} t={t} />}
       <div style={barStyle}>
         <button type="button" className="btn-primary" style={actionStyle} onClick={onConfirm}
-          disabled={outOfDate || busy || checked.waits}>
+          disabled={outOfDate || busy || checked.waits}
+          {...(topConfirm ? { tabIndex: -1 } : {})}>
           <Icon name="check" size={18} />
           {t('sections.preview.confirm')}
         </button>

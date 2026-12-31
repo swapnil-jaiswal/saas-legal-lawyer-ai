@@ -33,6 +33,22 @@ describe('PartyRegister found names', () => {
     expect(onAddNameRole).toHaveBeenCalledWith(FOUND, 'petitioner');
   });
 
+  it('names the application sides for a new application draft, and keeps the old words for an old draft', () => {
+    const view = render(<PartyRegister parties={[]} onChange={vi.fn()} paper="misc_application"
+      suggestedNames={[FOUND]} foundText={TEXT} onAddNameRole={vi.fn()} />);
+    const group = screen.getByRole('group', { name: `Role of ${FOUND}` });
+    const roles = within(group).getAllByRole('button').map((button) => button.textContent);
+    expect(roles).toContain('Applicant');
+    expect(roles).toContain('Opposite party');
+    view.unmount();
+    render(<PartyRegister parties={[]} onChange={vi.fn()} paper="misc_application" applicationSides={false}
+      suggestedNames={[FOUND]} foundText={TEXT} onAddNameRole={vi.fn()} />);
+    const oldGroup = screen.getByRole('group', { name: `Role of ${FOUND}` });
+    const oldRoles = within(oldGroup).getAllByRole('button').map((button) => button.textContent);
+    expect(oldRoles).toContain('Petitioner');
+    expect(oldRoles).toContain('Respondent');
+  });
+
   it('keeps Add party where no reading found names', () => {
     render(<PartyRegister parties={[]} onChange={vi.fn()} paper="petition" />);
     expect(screen.getByRole('button', { name: 'Add party' })).toBeInTheDocument();

@@ -6,17 +6,18 @@
 // placeholder_missing and printed as the same blank, never as matter text.
 import type { BuildPartFn } from './signatures45';
 import type { BlockAlign, BlockSpec, CourtTemplateV1, EmphasisUse } from './courtFormat';
-import type { CaseDetails } from './matter';
+import type { CaseDetails, DocumentId } from './matter';
 import type { DocBlock, DocParagraph, DocRun, DocTable, ExportWarning } from './document';
-import type { DocumentId, InterviewKey, MatterBodyV1, Party, PartyRole } from './matter';
+import type { InterviewKey, MatterBodyV1, Party, PartyRole } from './matter';
 import type { PartContext, PartValues } from './export';
-import { deponentEntry, deponentOnRegister, earlierPetitionChoice } from './filingChoices';
+import { deponentEntry, deponentOnRegister, deponentOnRegisterFor, earlierPetitionChoice, otherPartyDeponentIsAdded } from './filingChoices';
 import { formatPaperDate, labelsByCount, paperChoicesOf } from './paperChoices';
 import { caseNumberFor } from './caseNumber';
 import { draftNumerals } from './draftLanguage';
 import { realParties } from './hiddenWords';
 import { hasDraftText, hasVisibleText } from './visibleText';
 import { hindiHeading, hindiPartyLabel, hindiRoleLabel, printLanguageOf, sameEnglishLabel } from './hindiPrint';
+import { hindiFixedLine } from './hindiFixedLines';
 import { translate } from './i18n';
 import { ALL_DEFINITIONS } from './doctypes';
 import { noticeClosingBlocks } from './noticeParties';
@@ -116,8 +117,14 @@ function registerOrder(m: MatterBodyV1): Register {
   // A party whose role is not chosen yet holds only a placeholder role: it is no party of it and is never printed.
   const real = realParties(m.parties).filter((p) => p.roleChosen !== false)
   const of = (role: PartyRole): Party[] => real.filter((p) => p.role === role).slice().sort(byRegisterOrder);
+  // On the impleadment application a person to be added recorded with the deponent role is still the added side
+  // only when that party is the person the answer names and no other_person row is recorded.
+  const deponentIsAdded = m.docTypeId === 'other_party_application' && otherPartyDeponentIsAdded(m);
+  const otherPerson = m.docTypeId === 'other_party_application'
+    ? real.filter((p) => p.role === 'other_person' || (p.role === 'deponent' && deponentIsAdded)).slice().sort(byRegisterOrder)
+    : of('other_person');
   return { petitioners: of('petitioner'), respondents: of('respondent'), proforma: of('proforma_respondent'),
-    otherPerson: of('other_person') };
+    otherPerson };
 }
 
 const names = (matter: MatterBodyV1, parties: readonly Party[]): string =>
@@ -139,6 +146,29 @@ export const memoParticularsMissing = (m: MatterBodyV1): boolean => {
 // Proforma respondents are printed with the respondents where one list is asked for.
 const onTheOtherSide = (r: Register): Party[] => [...r.respondents, ...r.proforma];
 
+// The name the deponent signs under: the typed detail, else the value handed in, else the first party with the role
+// 'deponent' in register order, else in a replication (verified by its plaintiff) the first plaintiff, else the blank.
+export const printedDeponentFor = (m: MatterBodyV1, v: PartValues, document?: DocumentId): string => {
+  const d: CaseDetails = m.caseDetails ?? {};
+  if (typeof d.deponent === 'string' && hasVisibleText(d.deponent)) return d.deponent;
+  const kept = v.deponent;
+  if (typeof kept === 'string' && hasVisibleText(kept)) return kept;
+  // An old draft keeps the live rule: only a party with the deponent role fills the name from the register.
+  if (!isNewPaperLayout(m)) {
+    const registered = deponentOnRegister(m);
+    if (registered !== null && hasVisibleText(registered.name)) return registered.name;
+    return BLANK_DETAIL;
+  }
+  const registered = deponentOnRegisterFor(m, ALL_DEFINITIONS.find((one) => one.id === document) ?? null);
+  if (registered !== null && hasVisibleText(registered.name)) return registered.name;
+  if (document === 'replication') {
+    const plaintiff = realParties(m.parties).filter((p) => p.role === 'petitioner' && p.roleChosen !== false
+      && hasVisibleText(p.name)).sort(byRegisterOrder)[0];
+    if (plaintiff !== undefined && hasVisibleText(plaintiff.name)) return plaintiff.name;
+  }
+  return BLANK_DETAIL;
+};
+
 // The value of every placeholder a template line may hold, taken from the case details the advocate typed. A field
 // they left blank, and a detail the part values do not carry either, prints as the blank. The deponent's particulars
 // are the register entry of the name the file prints, read through deponentEntry so the parts and the gate agree; a
@@ -152,10 +182,7 @@ function placeholderValues(c: PartContext, r: Register): Record<string, string |
     if (typeof kept === 'string' && hasVisibleText(kept)) return kept;
     return BLANK_DETAIL;
   };
-  const registered = deponentOnRegister(c.matter);
-  const deponent = hasVisibleText(d.deponent) ? (d.deponent as string)
-    : hasVisibleText(v.deponent) ? (v.deponent as string)
-      : registered !== null && hasVisibleText(registered.name) ? registered.name : BLANK_DETAIL;
+  const deponent = printedDeponentFor(c.matter, v, c.document);
   const entry = deponentEntry(c.matter, deponent);
   const held = (value: string | undefined): string =>
     hasVisibleText(value) ? (value as string) : BLANK_DETAIL;
@@ -180,9 +207,11 @@ function placeholderValues(c: PartContext, r: Register): Record<string, string |
     deponent_address: held(entry?.address),
     place: or(d.place, v.place),
     // The date the app writes itself takes the one form the draft asks for; a date the advocate typed into a sentence
-    // is never rewritten.
-    date: formatPaperDate(or(d.date, v.date), paperChoicesOf(c.matter).dateStyle, c.matter.draftLanguage,
-      draftNumerals(c.matter)),
+    // is never rewritten. A new draft with no stored style takes the words form, as the paper date line does
+    // (buildDocument requiredPaperDate); an old draft keeps the typed date as it stands.
+    date: formatPaperDate(or(d.date, v.date),
+      paperChoicesOf(c.matter).dateStyle ?? (isNewPaperLayout(c.matter) ? 'dmy_words' : undefined),
+      c.matter.draftLanguage, draftNumerals(c.matter)),
     petitioners: names(c.matter, r.petitioners),
     respondents: names(c.matter, onTheOtherSide(r)),
     parties: all,
@@ -301,10 +330,15 @@ export function unplacedSigningCapacities(m: MatterBodyV1): SigningCapacity[] {
 export const buildPart: BuildPartFn = (id, ctx, newId) => {
   const t: CourtTemplateV1 = ctx.template;
   const hindiDraft = printLanguageOf(ctx.matter) === 'hi';
+  // The fixed English lines (VERSUS, Place, Date, ...) in the proposed Hindi, only for a Hindi draft whose switch is
+  // on through the one function in hindiFixedLines.ts; off, every line is the template's own English.
+  const fixed = (line: string, extra: { petitioners?: number } = {}): string =>
+    hindiFixedLine(line, { language: hindiDraft ? 'hi' : 'en', hindiLines: ctx.hindiLines, ...extra });
   // The choice of the draft on whether a side's label follows the number of parties. Default: the bracketed label the
   // court format prints today.
   const byCount = labelsByCount(paperChoicesOf(ctx.matter));
   const register = registerOrder(ctx.matter);
+  const petitionerCount = register.petitioners.filter((p) => p.name.trim() !== '').length;
   const values = placeholderValues(ctx, register);
   const missing: string[] = [];
 
@@ -353,7 +387,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
       // Defendant words were added by this release for a new draft only.
       const word = english.replace(/^[\s.\u2026]+/, '').replace(/\s*\([^)]*\)\s*$/, '').trim();
       const oldSuitSide = !isNewPaperLayout(ctx.matter) && /^(?:Plaintiff|Defendant)$/i.test(word);
-      hindiSides.set(role, oldSuitSide ? null : hindiPartyLabel(english));
+      hindiSides.set(role, oldSuitSide ? null : hindiPartyLabel(english, ctx.hindiLines === true));
     }
   }
   const sidesHindi = hindiDraft && languageRoles.length > 0
@@ -368,7 +402,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
     if (sidesHindi) {
       const held = hindiSides.get(role);
       if (held !== undefined) return held as string;
-      return hindiPartyLabel(englishSide(role)) ?? englishSide(role);
+      return hindiPartyLabel(englishSide(role), ctx.hindiLines === true) ?? englishSide(role);
     }
     // A pair with no Hindi word stays wholly in the document type's own English side labels.
     if (hindiDraft && givenLabel(role) !== undefined) return givenLabel(role) as string;
@@ -432,7 +466,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
     const label = (role: SideRole): string => sideLabel(role);
     const last = side(petitioned, label('petitioner'), 0);
     if (which === 'both' && last > 0 && other.length > 0 && t.causeTitle.versus.trim() !== '') {
-      out.push(paragraph(t.causeTitle.versus, t.causeTitle.align));
+      out.push(paragraph(fixed(t.causeTitle.versus), t.causeTitle.align));
     }
     const lastRespondent = side(which === 'petitioners' ? [] : register.respondents, label('respondent'), 0);
     side(which === 'petitioners' ? [] : register.proforma, label('proforma'), lastRespondent);
@@ -454,8 +488,25 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
         : [...register.petitioners, ...onTheOtherSide(register)];
       return flat.filter((p) => hasDraftText(ctx.matter, p.name)).map((p) => paragraph(p.name, align, use));
     }
-    const text = fillLine(raw, values, missing);
+    const text = fillLine(fixed(raw, { petitioners: petitionerCount }), values, missing);
     return hasVisibleText(text) ? [paragraph(text, align, use)] : [];
+  };
+
+  // A cause-title line that is only one detail of the court heading prints as a labelled blank while that detail is
+  // empty, so the paper still heads itself with the court, the bench and the case number to fill in by hand.
+  const COURT_HEADING_KEYS: Readonly<Record<string, string>> = {
+    court: 'parties.case.court', bench: 'parties.case.bench', case_number: 'parties.case.case_number',
+  };
+  const courtHeadingLine = (raw: string, align: BlockAlign, use: EmphasisUse | null = null): DocParagraph[] => {
+    const ps = lineParagraphs(raw, align, use);
+    // An old draft prints the bare blank, as it always did.
+    if (!isNewPaperLayout(ctx.matter)) return ps;
+    const token = /^\{\{\s*(court|bench|case_number)\s*\}\}$/.exec(raw.trim());
+    const only = ps.length === 1 ? ps[0] : undefined;
+    if (token === null || only === undefined || only.kind !== 'paragraph') return ps;
+    if (only.runs.map((r) => r.text).join('') !== BLANK_DETAIL) return ps;
+    const key = COURT_HEADING_KEYS[token[1] as string] as string;
+    return [paragraph(`${translate(hindiDraft ? 'hi' : 'en', key)}: ${BLANK_DETAIL}`, align, use)];
   };
 
   // The body of a block without its heading: where a choice decides which wording prints under one heading.
@@ -468,7 +519,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
     if (body.length === 0) return [];
     const rawHeading = spec.heading;
     const headingText = rawHeading === null ? null
-      : (hindiDraft ? (hindiHeading(rawHeading) ?? rawHeading) : rawHeading);
+      : (hindiDraft ? (hindiHeading(rawHeading) ?? fixed(rawHeading)) : rawHeading);
     const head = headingText === null || headingText.trim() === '' ? [] : [heading(headingText, 'heading')];
     return [...head, ...body];
   };
@@ -485,17 +536,20 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
   });
 
   switch (id) {
-    // The index shell: the template's title over the template's columns. The rows come from the index plan.
+    // The index shell: the template's title over the template's columns. The rows come from the index plan. The title
+    // and the column labels pass through the one fixed-line function, so a row a later piece adds to the table prints.
     case 'index': {
       const blocks: DocBlock[] = [];
-      if (t.index.title.trim() !== '') blocks.push(heading(t.index.title, 'heading'));
+      const indexTitle = fixed(t.index.title);
+      if (t.index.title.trim() !== '') blocks.push(heading(indexTitle, 'heading'));
       if (t.index.columns.length > 0) {
         const bold = t.emphasis.bold.includes('index');
+        const labels = t.index.columns.map((c) => fixed(c.label));
         const table: DocTable = {
           kind: 'table',
           id: newId(),
-          columns: t.index.columns.map((c) => ({ label: c.label, widthPct: c.widthPct, align: c.align })),
-          rows: [{ header: true, cells: t.index.columns.map((c) => ({ value: { text: c.label }, bold })) }],
+          columns: t.index.columns.map((c, at) => ({ label: labels[at] as string, widthPct: c.widthPct, align: c.align })),
+          rows: [{ header: true, cells: labels.map((label) => ({ value: { text: label }, bold })) }],
           bookmark: null,
         };
         blocks.push(table);
@@ -518,14 +572,16 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
       } else {
         for (const raw of c.courtLines) {
           if (dropsBenchLine(raw, ctx.matter, ctx.document ?? ctx.matter.docTypeId)) continue;
-          blocks.push(...lineParagraphs(raw, c.align, 'heading'));
+          blocks.push(...courtHeadingLine(raw, c.align, 'heading'));
         }
-        if (c.caseNumberLine.trim() !== '') blocks.push(...lineParagraphs(c.caseNumberLine, c.align));
+        if (c.caseNumberLine.trim() !== '') blocks.push(...courtHeadingLine(c.caseNumberLine, c.align));
       }
       // The provision the document is filed under, directly below the built case-number line and above the parties.
       if (ctx.underLine !== undefined) blocks.push(paragraph(ctx.underLine, 'center'));
       if (c.partyLayout !== undefined) {
-        blocks.push(...partyBlock('both'));
+        // A paper that lays the memo of parties before the cause title prints the party block there, with its
+        // particulars: the cause title is its own block and does not print the same block a second time.
+        if (ctx.memoOfPartiesFirst !== true) blocks.push(...partyBlock('both'));
         return done(blocks);
       }
       const group = (parties: readonly Party[], role: SideRole): void => {
@@ -541,7 +597,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
       const both = namedParties(register.petitioners)
         && namedParties([...onTheOtherSide(register), ...(hasOtherPersonSide ? register.otherPerson : [])]);
       group(register.petitioners, 'petitioner');
-      if (both && c.versus.trim() !== '') blocks.push(paragraph(c.versus, c.align));
+      if (both && c.versus.trim() !== '') blocks.push(paragraph(fixed(c.versus), c.align));
       group(register.respondents, 'respondent');
       group(register.proforma, 'proforma');
       if (hasOtherPersonSide) group(register.otherPerson, 'otherPerson');
@@ -562,7 +618,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
       }
       if (body.length === 0) return done([]);
       const memoTitle = spec.heading === null ? null
-        : (hindiDraft ? (hindiHeading(spec.heading) ?? spec.heading) : spec.heading);
+        : (hindiDraft ? (hindiHeading(spec.heading) ?? fixed(spec.heading)) : spec.heading);
       const head = memoTitle === null || memoTitle.trim() === '' ? [] : [heading(memoTitle, 'heading')];
       return done([...head, ...body]);
     }
@@ -585,7 +641,11 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
           && register.petitioners.reduce((count, p) => count + countInRow(p.name), 0) === 1;
         const fixed = sole ? said.map((p) => ({ ...p, runs: p.runs.map((run) =>
           ({ ...run, text: run.text.replace(/\bpetitioners\b/g, 'petitioner') })) })) : said;
-        return done(block(spec, fixed));
+        // An old draft prints the template's statement alone, as 1.57.0 did; a new draft also prints the answer written.
+        return done(block(spec, [
+          ...fixed,
+          ...(isNewPaperLayout(ctx.matter) ? answers('earlier_proceedings', spec.align) : []),
+        ]));
       }
       return done([]);
     }
@@ -608,7 +668,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
       const spec = t.parts.stayTitle;
       const rawHeading = spec.heading;
       const headingText = rawHeading === null ? null
-        : (hindiDraft ? (hindiHeading(rawHeading) ?? rawHeading) : rawHeading);
+        : (hindiDraft ? (hindiHeading(rawHeading) ?? fixed(rawHeading)) : rawHeading);
       const head = headingText === null || headingText.trim() === '' ? [] : [heading(headingText, 'heading')];
       const body: DocParagraph[] = [];
       const caseLineAt = spec.lines.findIndex((raw) => /\{\{\s*case_number\s*\}\}/.test(raw));
@@ -616,6 +676,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
       let placed = false;
       for (const [at, raw] of spec.lines.entries()) {
         if (dropsBenchLine(raw, ctx.matter, ctx.document ?? ctx.matter.docTypeId)) continue;
+        // A stay title's numbered line that carries the application number: the number of parties is not in it.
         body.push(...lineParagraphs(raw, spec.align));
         if (!placed && ctx.underLine !== undefined && at === numberLineAt) {
           body.push(paragraph(ctx.underLine, 'center'));

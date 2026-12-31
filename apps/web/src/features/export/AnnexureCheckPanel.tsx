@@ -32,14 +32,14 @@ const severityKey = (severity: 'stop' | 'fix'): string =>
 const severityText = (t: T, severity: 'stop' | 'fix'): string => t(severityKey(severity));
 
 // One card-heading size across the check stage (Fable item F / Astra 4): 18 px like ExportPanel and the warnings panel.
-const headingStyle: CSSProperties = { fontSize: 18, margin: '0 0 8px' };
+const headingStyle: CSSProperties = { fontSize: '1.125rem', margin: '0 0 8px' };
 
 const scrollStyle: CSSProperties = { overflowX: 'auto', maxWidth: '100%' };
 
 const tableStyle: CSSProperties = {
   tableLayout: 'fixed',
   width: '100%',
-  fontSize: 14,
+  fontSize: '0.875rem',
 };
 
 const cellStyle: CSSProperties = {
@@ -56,7 +56,7 @@ const buttonStyle: CSSProperties = {
   minWidth: 44,
   marginTop: 12,
   padding: '10px 16px',
-  fontSize: 16,
+  fontSize: '1rem',
   cursor: 'pointer',
 };
 
@@ -67,7 +67,7 @@ const listItemStyle: CSSProperties = {
   margin: '0 0 8px',
 };
 
-const questionStyle: CSSProperties = { margin: '0 0 4px', fontSize: 15 };
+const questionStyle: CSSProperties = { margin: '0 0 4px', fontSize: '0.9375rem' };
 
 const lookAtStyle: CSSProperties = { margin: '0 0 6px', fontSize: 'var(--small-text, 13px)' };
 
@@ -90,7 +90,7 @@ export const AnnexureCheckPanel: FC<AnnexureCheckPanelProps> = ({
         </h2>
 
         {report.items.length === 0 ? (
-          <p style={{ margin: '0 0 8px', fontSize: 14 }}>{t('annexures.check.empty')}</p>
+          <p style={{ margin: '0 0 8px', fontSize: '0.875rem' }}>{t('annexures.check.empty')}</p>
         ) : (
           <div style={scrollStyle}>
             <table className="table" aria-labelledby={checkHeadingId} style={tableStyle}>

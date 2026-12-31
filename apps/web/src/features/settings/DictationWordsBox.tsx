@@ -18,7 +18,7 @@ import {
 
 const styles = {
   group: { margin: '16px 0 0', maxWidth: '100%', minWidth: 0 },
-  legend: { margin: '0 0 6px', fontSize: 15, fontWeight: 600 },
+  legend: { margin: '0 0 6px', fontSize: '0.9375rem', fontWeight: 600 },
   label: { display: 'block', margin: '0 0 4px' },
   textarea: { boxSizing: 'border-box', width: '100%', maxWidth: '100%', minHeight: 88, resize: 'vertical' },
   help: { margin: '6px 0 8px', maxWidth: '100%', overflowWrap: 'anywhere' },

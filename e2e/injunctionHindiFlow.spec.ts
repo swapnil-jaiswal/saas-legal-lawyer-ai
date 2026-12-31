@@ -231,22 +231,33 @@ const draftSectionsHi = async (page: Page, sections: readonly { title: string; b
   for (const section of sections) await draftSectionHi(page, section);
 };
 
-const downloadButton = (page: Page) =>
+// The one Download control, named for the paper's state: the plain Word-file button while the gate blocks, and the
+// deliberate "Download anyway" (asks once) while points stand open on a released paper.
+const downloadPlain = (page: Page) =>
   page.getByRole('button', { name: hi('stagesix_check.download_button'), exact: true });
+const downloadAnyway = (page: Page) =>
+  page.getByRole('button', { name: hi('export_panel.download_anyway'), exact: true });
 
 const expectDownloadBlockedHi = async (page: Page) => {
   await openTabHi(page, 'export');
-  const download = downloadButton(page);
-  await expect(download).toBeDisabled();
+  await expect(downloadPlain(page)).toBeDisabled();
+  await expect(downloadAnyway(page)).toHaveCount(0);
   await expect(page.getByText(hi('export_panel.download_off_blocked'))).toBeVisible();
   return page.getByRole('list', { name: hi('export_panel.checks_label') });
 };
 
 const downloadXmlHi = async (page: Page): Promise<string> => {
   await openTabHi(page, 'export');
-  const download = downloadButton(page);
+  // The drafted sections are unapproved, so the paper still stands open: the deliberate "Download anyway".
+  const download = downloadAnyway(page);
+  await expect(downloadPlain(page)).toHaveCount(0);
   await expect(download).toBeEnabled();
-  const [file] = await Promise.all([page.waitForEvent('download'), download.click()]);
+  const [file] = await Promise.all([page.waitForEvent('download'), (async () => {
+    await download.click();
+    const ask = page.getByRole('region', { name: hi('export_panel.download_anyway_ask') });
+    await expect(ask).toBeVisible();
+    await ask.getByRole('button', { name: hi('export_panel.download_anyway_yes') }).click();
+  })()]);
   expect(file.suggestedFilename()).toMatch(/\.docx$/);
   const bytes = new Uint8Array(await readFile(await file.path()));
   const xml = await readDocxPart(bytes, 'word/document.xml');

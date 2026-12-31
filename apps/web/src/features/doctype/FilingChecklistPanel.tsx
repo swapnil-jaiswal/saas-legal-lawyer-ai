@@ -26,7 +26,7 @@ export interface FilingChecklistPanelProps {
 // Narrow screens first: nothing has a fixed width, text wraps anywhere and a row never grows past the screen.
 const sectionStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0 };
 
-const headingStyle: CSSProperties = { fontSize: 18, margin: '0 0 6px', overflowWrap: 'anywhere' };
+const headingStyle: CSSProperties = { fontSize: '1.125rem', margin: '0 0 6px', overflowWrap: 'anywhere' };
 
 const noticeStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', margin: '0 0 12px', fontSize: 'var(--small-text, 13px)',
   overflowWrap: 'anywhere' };
@@ -45,7 +45,7 @@ const boxStyle: CSSProperties = { boxSizing: 'border-box', flex: '0 0 auto', wid
 
 // The label fills the row, so the whole row is the target a finger needs (44 px).
 const labelStyle: CSSProperties = { display: 'flex', alignItems: 'center', flex: '1 1 auto', maxWidth: '100%', minWidth: 0,
-  minHeight: 44, fontSize: 16, lineHeight: '24px', overflowWrap: 'anywhere' };
+  minHeight: 44, fontSize: '1rem', lineHeight: '24px', overflowWrap: 'anywhere' };
 
 // An own check has a title and a plain-text description under it: both inside the one label, so the whole row ticks.
 const ownLabelStyle: CSSProperties = { ...labelStyle, flexDirection: 'column', alignItems: 'flex-start',
@@ -79,7 +79,7 @@ export const FilingChecklistPanel = ({ docTypeId, checked, onChange, selfChecked
         {t(filingHeadingKey(docTypeId))}
       </h2>
       {documentName === undefined ? null : (
-        <p style={{ ...noticeStyle, fontSize: 16, fontWeight: 600 }}>{t('filing.for_document', { document: documentName })}</p>
+        <p style={{ ...noticeStyle, fontSize: '1rem', fontWeight: 600 }}>{t('filing.for_document', { document: documentName })}</p>
       )}
       <p className="muted" role="note" style={noticeStyle}>
         {t(FILING_NOTICE_KEY)}

@@ -18,9 +18,9 @@ const styles = {
   panel: { boxSizing: 'border-box', maxWidth: '100%', padding: 16 },
   heading: {
     display: 'inline-flex', alignItems: 'center', gap: 6,
-    margin: '0 0 12px', maxWidth: '100%', fontSize: 18, overflowWrap: 'anywhere',
+    margin: '0 0 12px', maxWidth: '100%', fontSize: '1.125rem', overflowWrap: 'anywhere',
   },
-  subheading: { margin: '0 0 8px', maxWidth: '100%', fontSize: 15, overflowWrap: 'anywhere' },
+  subheading: { margin: '0 0 8px', maxWidth: '100%', fontSize: '0.9375rem', overflowWrap: 'anywhere' },
   row: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, margin: '0 0 10px', maxWidth: '100%' },
   label: { minWidth: 0, overflowWrap: 'anywhere' },
   // One column for the names of the types, so the boxes beside them line up; on a phone the box drops under its name.
@@ -30,7 +30,7 @@ const styles = {
   actions: { display: 'flex', flexWrap: 'wrap', gap: 8, margin: '0 0 10px', maxWidth: '100%' },
   button: { maxWidth: '100%', overflowWrap: 'anywhere' },
   card: { boxSizing: 'border-box', maxWidth: '100%', margin: '0 0 12px', padding: 12 },
-  setName: { margin: '0 0 8px', maxWidth: '100%', fontSize: 15, overflowWrap: 'anywhere' },
+  setName: { margin: '0 0 8px', maxWidth: '100%', fontSize: '0.9375rem', overflowWrap: 'anywhere' },
   note: { margin: '0 0 10px', maxWidth: '100%', overflowWrap: 'anywhere' },
   alert: { margin: '0 0 12px', maxWidth: '100%', overflowWrap: 'anywhere' },
 } as const satisfies Record<string, CSSProperties>;

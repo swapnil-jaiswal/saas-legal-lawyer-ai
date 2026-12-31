@@ -44,6 +44,7 @@ describe('a row of the list of dates that is earlier than the row above it', () 
       onClose={() => undefined} />);
     await waitFor(() => expect(screen.queryByText('Opening draft…')).toBeNull(), { timeout: 10_000 });
     fireEvent.click(await screen.findByRole('tab', { name: 'Check and download' }, { timeout: 10_000 }));
+    // The workspace keeps its notes open (notesStayOpen); no notes fold stands in front of a note's button.
     const button = (await screen.findAllByRole('button', { name: 'Move it up to its place' }, { timeout: 10_000 }))[0]!;
     button.focus();
     fireEvent.click(button, { detail: 0 });

@@ -11,6 +11,15 @@ const OWN_DESCRIPTION = 'Check that the invented index carries a page number on 
 const ownCheckbox = (panel: ReturnType<Page['getByRole']>, title: string) =>
   panel.getByRole('list', { name: 'Your own defect checks' }).getByRole('checkbox', { name: title });
 
+// The shorter check screen keeps the before-filing checklist in its one fold; one press opens it (and it stays open
+// while the draft stays on screen).
+const openMore = async (page: Page): Promise<void> => {
+  const more = page.getByRole('button', { name: 'More checks and settings' });
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
+  await more.click();
+  await expect(more).toHaveAttribute('aria-expanded', 'true');
+};
+
 // The panel sits inside the closed "Court formats (advanced)" fold, so open the fold first when it is shut.
 const openDefectChecks = async (page: Page): Promise<ReturnType<Page['getByRole']>> => {
   await openSettings(page);
@@ -39,6 +48,7 @@ test('an own defect check appears at the end of the pre-download checklist and s
   const draftTitle = 'Invented defect checklist writ';
   await openNewDraft(page, draftTitle);
   await openTab(page, 'Check and download');
+  await openMore(page);
   const checklist = page.getByRole('region', { name: 'Before filing' });
   await expect(checklist).toBeVisible();
   const boxes = checklist.getByRole('checkbox');
@@ -57,6 +67,7 @@ test('an own defect check appears at the end of the pre-download checklist and s
 
   await reopenDraft(page, draftTitle, 'Check and download');
   await openTab(page, 'Check and download');
+  await openMore(page);
   const checklistAgain = page.getByRole('region', { name: 'Before filing' });
   await expect(checklistAgain).toBeVisible();
   await expect(checklistAgain.getByRole('checkbox', { name: OWN_TITLE })).toHaveCount(0);

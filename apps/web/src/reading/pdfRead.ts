@@ -8,7 +8,7 @@
 // Nothing here renders a page, runs a script, opens an attachment or follows a link, and no text leaves the browser:
 // the result is page text and page status only. Nothing is logged, and a file name is never echoed in a message.
 import { extractImportText } from '@arzi/core/importText'
-import { documentFromParagraphs, orderPageText, pageStatus } from '@arzi/core/reading/pageText'
+import { documentFromParagraphs, orderPageText, pageReadOf } from '@arzi/core/reading/pageText'
 import { DEFAULT_PAGES_PER_DOCUMENT, MAX_DOCUMENT_BYTES } from '@arzi/core/reading/contract'
 import type { PdfTextItem, ReadDocument, ReadFailure, ReadOutcome, ReadPage } from '@arzi/core/reading/contract'
 import type * as E from '@arzi/core/export'
@@ -194,10 +194,13 @@ const readPage = async (doc: PdfDocumentLike, n: number): Promise<ReadPage> => {
     try {
       const content = await page.getTextContent()
       const text = orderPageText(textItems(Array.isArray(content.items) ? content.items : []))
-      const status = pageStatus(text)
+      const read = pageReadOf(text)
       // Characters that cannot be seen are not words of the paper, and Word will not hold them.
       // eslint-disable-next-line no-control-regex
-      return { ref, status, text: status === 'read' ? text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\ufffe\uffff]/g, '') : '' }
+      const kept = read.status === 'read' ? read.text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\ufffe\uffff]/g, '') : ''
+      // A page kept for its readable part names the part that was left out ('hindi'), so every result can say so.
+      return read.leftOut === undefined ? { ref, status: read.status, text: kept }
+        : { ref, status: read.status, text: kept, leftOut: read.leftOut }
     } finally {
       page.cleanup?.()
     }

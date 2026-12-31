@@ -37,11 +37,11 @@ describe('the notes under the box', () => {
     expect(box().value).toBe(stored);
     const block = document.querySelector('[data-editor-notes]') as HTMLElement;
     expect(block).not.toBeNull();
-    expect(block.style.fontSize).toBe('14px');
+    expect(block.style.fontSize).toBe('0.875rem');
     const notes = [...block.querySelectorAll('p')];
     expect(notes.map((p) => p.textContent)).toEqual(NOTES);
     for (const note of notes) {
-      expect(note.style.fontSize).toBe('14px');
+      expect(note.style.fontSize).toBe('0.875rem');
       expect(note.className).toContain('paragraph-editor__note');
     }
     // No note is left anywhere else in the editor: the block's three, the list of citations and the read-only status

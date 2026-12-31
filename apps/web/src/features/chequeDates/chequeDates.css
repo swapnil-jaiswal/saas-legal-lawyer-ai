@@ -51,7 +51,7 @@
   min-width: 0;
   min-height: 44px;
   padding: 6px 8px;
-  font-size: 16px;
+  font-size: 1rem;
   color: var(--ink);
   background: var(--card);
   border: 1px solid var(--field-line);

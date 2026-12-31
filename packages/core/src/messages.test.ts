@@ -12,8 +12,8 @@ const KEYS: Record<MessageKey, true> = {
   upstream_timeout: true, network: true, unmasked_name: true, invalid_output: true,
   template_unconfirmed: true, template_fallback: true, index_pages_by_field: true, annexure_gap: true, ref_missing: true,
   placeholder_missing: true, section_missing: true, section_not_printed: true, annexures_not_listed: true, revision_missing: true,
-  earlier_petition_unset: true, earlier_petition_conflict: true, verification_empty: true, verification_missing: true, verification_numbers: true, dates_not_confirmed: true,
-  citations: true, sworn_basis: true, annexures: true, impugned_order_missing: true, appeal_particulars: true, details_missing: true, filed_under_missing: true, required_answer_missing: true, required_date_missing: true, party_role_missing: true, party_side_missing: true, format_unconfirmed: true,
+  earlier_petition_unset: true, earlier_petition_conflict: true, earlier_petition: true, verification_empty: true, verification_missing: true, verification_numbers: true, dates_not_confirmed: true,
+  citations: true, sworn_basis: true, annexures: true, impugned_order_missing: true, impugned_order_suggested: true, impugned_decree_missing: true, appeal_particulars: true, details_missing: true, filed_under_missing: true, required_answer_missing: true, required_date_missing: true, party_role_missing: true, party_side_missing: true, format_unconfirmed: true,
   import_pending: true, cheque_demand_missing: true, cheque_demand_unclear: true, cheque_demand_amount: true,
   notice_side_words: true, notice_court_words: true, registry_defects: true, doctype_unknown: true, template_invalid: true, sections_missing: true,
   dates_unconfirmed: true, dates_not_printed: true,
@@ -26,7 +26,7 @@ const KEYS: Record<MessageKey, true> = {
 }
 const ALL = Object.keys(KEYS) as MessageKey[]
 const GATE: MessageKey[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures', 'impugned_order_missing', 'appeal_particulars', 'details_missing',
-  'filed_under_missing', 'required_answer_missing', 'required_date_missing', 'party_role_missing',
+  'filed_under_missing', 'required_answer_missing', 'required_date_missing', 'earlier_petition', 'party_role_missing',
   'sections_missing', 'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed', 'import_pending', 'cheque_demand_missing', 'cheque_demand_unclear', 'cheque_demand_amount', 'notice_side_words', 'notice_court_words',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left', 'verification_numbers',
   // C6b: the two case register items, added at the end of the gate list.
@@ -35,7 +35,7 @@ const LOOKUP_FAILED: MessageKey[] = ['upstream_unavailable', 'upstream_error', '
 
 describe('messageFor', () => {
   it('has a non-empty message for every key', () => {
-    expect(ALL.length).toBe(89) // 87 after the notice-demand join + party_side_missing + counter_paragraphs_unanswered (rejoinder), plus notice_side_words and notice_court_words
+    expect(ALL.length).toBe(92) // 88 at the join base + earlier_petition, impugned_decree_missing and impugned_order_suggested (ours) + notice_court_words (1.57.1)
     for (const k of ALL) {
       const m = messageFor(k)
       expect(typeof m, k).toBe('string')
@@ -79,6 +79,41 @@ describe('messageFor', () => {
     }
   })
 
+  it('asks for a check of the printed file when part of the court format is unconfirmed, in English and Hindi', () => {
+    const en = messageFor('template_unconfirmed');
+    expect(en).not.toMatch(/confirm it in the template/i);
+    expect(en).toMatch(/check the printed file/i);
+    const hi = messageIn('hi', 'template_unconfirmed');
+    expect(hi).not.toContain('प्रारूप में उसकी पुष्टि करें');
+    expect(hi).toContain('छपी फ़ाइल');
+  });
+
+  it('asks the advocate to check the printed file when the format is not confirmed, in English and Hindi', () => {
+    const en = messageFor('format_unconfirmed');
+    expect(en).not.toMatch(/confirm it in the template/i);
+    expect(en).toMatch(/check the printed file/i);
+    const hi = messageIn('hi', 'format_unconfirmed');
+    expect(hi).not.toContain('प्रारूप में उसकी पुष्टि करें');
+    expect(hi).toContain('छपी फ़ाइल');
+  });
+
+  it('asks to add the annexure first when the annexure list is empty, in English and Hindi', () => {
+    expect(messageFor('impugned_order_suggested')).toMatch(/add an annexure/i);
+    expect(messageIn('hi', 'impugned_order_suggested')).toContain('संलग्नक जोड़ें');
+  });
+
+  it('names the suggested impugned order annexure so the lawyer knows what to add, in English and Hindi', () => {
+    expect(messageFor('impugned_order_suggested')).toMatch(/Impugned order/);
+    expect(messageFor('impugned_order_suggested')).toMatch(/suggested/i);
+    expect(messageIn('hi', 'impugned_order_suggested')).toContain('आक्षेपित आदेश');
+  });
+
+  it('the unconfirmed layout is a quiet note about the court registry, never a step that stops the download', () => {
+    expect(messageFor('format_unconfirmed')).toBe(
+      "This court's layout has not been confirmed by its registry. Check the printed file, margins and headings against a filed paper.")
+    expect(messageIn('hi', 'format_unconfirmed')).not.toBe(messageFor('format_unconfirmed'))
+  })
+
   it('the message depends only on the key: one parameter, same text every time', () => {
     expect(messageFor.length).toBeLessThanOrEqual(1)
     for (const k of ALL) expect(messageFor(k)).toBe(messageFor(k))
@@ -91,6 +126,17 @@ describe('messageFor', () => {
     expect(new Set(statuses.map((k) => messageFor(k))).size).toBe(statuses.length)
   })
 })
+
+describe('empty details say where each one stands', () => {
+  it('names the Case details step and the Parties step, in both languages', () => {
+    const en = messageFor('details_missing');
+    expect(en).toContain('Case details');
+    expect(en).toContain('Parties');
+    const hi = messageIn('hi', 'details_missing');
+    expect(hi).toContain('मुकदमे का विवरण');
+    expect(hi).toContain('पक्षकार');
+  });
+});
 
 describe('one spelling for one paper in Hindi', () => {
   it('spells the affidavit of a missing verification as the other screens do', () => {

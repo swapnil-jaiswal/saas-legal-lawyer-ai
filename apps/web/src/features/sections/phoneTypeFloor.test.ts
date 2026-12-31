@@ -30,7 +30,7 @@ const phoneBlockOf = (css: string): string => {
 
 describe('no 13 px text on a phone: reading view and check and download', () => {
   it('sets --small-text to 14 px in the phone rule of global.css', () => {
-    expect(phoneBlockOf(read('app/global.css'))).toMatch(/--small-text:\s*14px;/);
+    expect(phoneBlockOf(read('app/global.css'))).toMatch(/--small-text:\s*0\.875rem;/);
   });
 
   it('gives every small label of the reading view --small-text, and states 14 px in its phone rule', () => {

@@ -5,12 +5,12 @@ import type { UiCatalogue } from '../signaturesNext'
 export const design6CWords: UiCatalogue = {
   'stagesix_check.verdict.ready': { en: 'Ready to download', hi: 'डाउनलोड के लिए तैयार' },
   'stagesix_check.verdict.fix_one': {
-    en: '1 thing to fix before download',
-    hi: 'डाउनलोड से पहले 1 बात ठीक करनी है',
+    en: 'Not ready. 1 thing to fix before download',
+    hi: 'तैयार नहीं। डाउनलोड से पहले 1 बात ठीक करनी है',
   },
   'stagesix_check.verdict.fix_many': {
-    en: '{count} things to fix before download',
-    hi: 'डाउनलोड से पहले {count} बातें ठीक करनी हैं',
+    en: 'Not ready. {count} things to fix before download',
+    hi: 'तैयार नहीं। डाउनलोड से पहले {count} बातें ठीक करनी हैं',
   },
   'stagesix_check.passed_fold_one': { en: 'Show 1 passed check', hi: '1 पूरी हुई जाँच दिखाएँ' },
   'stagesix_check.passed_fold_many': { en: 'Show {count} passed checks', hi: '{count} पूरी हुई जाँचें दिखाएँ' },
@@ -22,5 +22,10 @@ export const design6CWords: UiCatalogue = {
   'stagesix_check.receipt.not_filed': {
     en: 'This document has not been filed in court.',
     hi: 'यह दस्तावेज़ न्यायालय में दाख़िल नहीं हुआ है।',
+  },
+  // translator: check
+  'stagesix_check.receipt.f9': {
+    en: 'In Word, press Ctrl+A, then F9 to update the page numbers.',
+    hi: 'Word में Ctrl+A दबाएँ, फिर पेज नंबर भरने के लिए F9 दबाएँ।',
   },
 }

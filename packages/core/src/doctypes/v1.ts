@@ -27,7 +27,7 @@ const PETITION: DocTypeDefinition = {
     { key: 'facts', title: 'Facts', source: 'model', sworn: false, required: true, requiresFacts: true,
       contextFrom: [] },
     { key: 'grounds', title: 'Grounds', source: 'model', sworn: false, required: true, requiresFacts: true,
-      contextFrom: ['facts'] },
+      citesJudgments: true, contextFrom: ['facts'] },
     { key: 'prayer', title: 'Prayer', source: 'model', sworn: false, required: true, requiresFacts: true,
       contextFrom: ['facts', 'grounds'] },
     { key: 'affidavit', title: 'Affidavit', source: 'model', sworn: true, required: true, requiresFacts: true,

@@ -35,7 +35,7 @@ const panelStyle: CSSProperties = {
   padding: 16,
 };
 
-const headingStyle: CSSProperties = { margin: '0 0 6px', fontSize: 18, wordBreak: 'break-word',
+const headingStyle: CSSProperties = { margin: '0 0 6px', fontSize: '1.125rem', wordBreak: 'break-word',
   display: 'flex', alignItems: 'center', gap: 6 };
 
 const noteStyle: CSSProperties = { margin: '0 0 8px', fontSize: 'var(--small-text, 13px)', maxWidth: '100%' };
@@ -56,10 +56,10 @@ const detailStyle: CSSProperties = { flex: '1 1 12rem', minWidth: 0, overflowWra
 const fromStyle: CSSProperties = { display: 'block', fontSize: 'var(--small-text, 13px)', overflowWrap: 'anywhere' };
 
 // A target a thumb can hit on a phone: the brief asks for 44 px, and the panel is read on one.
-const buttonStyle: CSSProperties = { minHeight: 44, minWidth: 44, padding: '8px 12px', fontSize: 15 };
+const buttonStyle: CSSProperties = { minHeight: 44, minWidth: 44, padding: '8px 12px', fontSize: '0.9375rem' };
 // "Confirm this fact first" is the way to the fact, not a change here, so it reads as a link and keeps the 44 px.
 const linkStyle: CSSProperties = {
-  minHeight: 44, minWidth: 44, padding: '8px 6px', fontSize: 15, textDecoration: 'underline', overflowWrap: 'anywhere',
+  minHeight: 44, minWidth: 44, padding: '8px 6px', fontSize: '0.9375rem', textDecoration: 'underline', overflowWrap: 'anywhere',
 };
 
 const kindKey = (gap: DetailGap): string => `fact_details.kind.${gap.kind}`;

@@ -6,10 +6,14 @@ import type { CSSProperties, ChangeEvent } from 'react';
 import type { DocQuestion, DocTypeDefinition } from '@arzi/core/doctype';
 import type { DocAnswerHint } from '@arzi/core/doctypeAnswerHints';
 import { CIVIL_COURTS, formatSuitCourtAnswer, parseSuitCourtAnswer, plainSuitCourtName } from '@arzi/core/civilCourts';
+import { questionRequired, docAnswerOf, docQuestionAnswerOf } from '@arzi/core/docAnswers';
+import { hasVisibleText } from '@arzi/core/visibleText';
 import { useT, useUiLang } from '../../i18n/language';
 import { docQuestionName } from './docTypeName';
 
 export interface DocQuestionsPanelProps {
+  /** False for a draft written before some questions had to be answered. */
+  newDraft?: boolean;
   definition: DocTypeDefinition;
   answers: Readonly<Record<string, string | boolean>>;
   // An undefined value takes the answer back to "not answered": the key is removed, as an untouched question has none.
@@ -30,7 +34,7 @@ const fieldStyle: CSSProperties = { margin: '0 0 12px', padding: 0, border: 'non
 
 const legendStyle: CSSProperties = {
   padding: '0 4px',
-  fontSize: 15,
+  fontSize: '0.9375rem',
   fontWeight: 600,
   overflowWrap: 'anywhere',
   wordBreak: 'break-word',
@@ -51,7 +55,7 @@ const controlStyle: CSSProperties = {
   width: '100%',
   minWidth: 0,
   padding: '8px 10px',
-  fontSize: 16,
+  fontSize: '1rem',
   lineHeight: 1.4,
   resize: 'vertical',
   overflowWrap: 'anywhere',
@@ -65,7 +69,7 @@ const radioLabelStyle: CSSProperties = {
   alignItems: 'center',
   gap: 8,
   minHeight: 'var(--tap-min, 44px)',
-  fontSize: 16,
+  fontSize: '1rem',
   cursor: 'pointer',
 };
 
@@ -83,19 +87,26 @@ const clearButtonStyle: CSSProperties = {
   color: 'var(--accent)',
   textDecoration: 'underline',
   cursor: 'pointer',
-  fontSize: 14,
+  fontSize: '0.875rem',
   overflowWrap: 'anywhere',
 };
 
 const isYesNo = (question: DocQuestion): boolean => question.kind === 'yes_no';
 const isCourt = (question: DocQuestion): boolean => question.kind === 'court';
+const hasStoredAnswerText = (question: DocQuestion,
+  answers: Readonly<Record<string, string | boolean>>): boolean => {
+  const value = docAnswerOf(answers, question.key);
+  return typeof value === 'boolean' || (typeof value === 'string' && hasVisibleText(value));
+};
 const guidanceStyle: CSSProperties = { margin: '6px 0 0', fontSize: 14 };
+const requiredStyle: CSSProperties = { margin: '0 0 4px', fontSize: 13, fontWeight: 600 };
 
 const fromFactsStyle: CSSProperties = { margin: '4px 0 0', fontSize: 'var(--small-text, 13px)' };
 const offerStyle: CSSProperties = { margin: '6px 0 0' };
 const offerButtonStyle: CSSProperties = { ...clearButtonStyle, margin: 0 };
 
-export const DocQuestionsPanel = ({ definition, answers, onChange, hints = [] }: DocQuestionsPanelProps) => {
+export const DocQuestionsPanel = ({ definition, answers, onChange, hints = [], newDraft = true }: DocQuestionsPanelProps) => {
+  const needed = (question: DocQuestion): boolean => questionRequired(question, newDraft ? { paperLayout: 2 } : {});
   const t = useT();
   const lang = useUiLang();
   const prefix = useId();
@@ -103,7 +114,10 @@ export const DocQuestionsPanel = ({ definition, answers, onChange, hints = [] }:
   const firstChoices = useRef(new Map<string, HTMLInputElement>());
   // Questions whose court choice is the free typed line before any text is saved for them.
   const [otherCourts, setOtherCourts] = useState<ReadonlySet<string>>(new Set());
-  const questions = definition.questions.filter((question) => question.interviewKey === null);
+  const questions = definition.questions.filter((question) => question.interviewKey === null
+    && (question.hidden !== true
+      || (question.showStored === true && hasStoredAnswerText(question, answers)))
+    && (question.showWhen === undefined || answers[question.showWhen.question] === question.showWhen.answer));
   if (questions.length === 0) return null;
 
   const guidanceText = (_docTypeId: string, question: DocQuestion): string | null => {
@@ -115,23 +129,27 @@ export const DocQuestionsPanel = ({ definition, answers, onChange, hints = [] }:
 
   return (
     <section className="card" style={panelStyle} aria-labelledby={`${prefix}-heading`}>
-      <h2 id={`${prefix}-heading`} className="section-title" style={{ fontSize: 16, margin: '0 0 12px' }}>
+      <h2 id={`${prefix}-heading`} className="section-title" style={{ fontSize: '1rem', margin: '0 0 12px' }}>
         {t('doctype.questions_heading')}
       </h2>
       {questions.map((question) => {
         const label = docQuestionName(definition.id, question, t);
-        const held = answers[question.key];
+        const held = docQuestionAnswerOf(question, answers);
         if (isYesNo(question)) {
           const name = `${prefix}-${question.key}`;
           return (
             <fieldset key={question.key} style={fieldStyle}>
               <legend style={legendStyle}>{label}</legend>
+              {needed(question) ? (
+                <p role="note" style={requiredStyle}>{t('doctype.question.required')}</p>
+              ) : null}
               <div style={radioRowStyle}>
                 <label style={radioLabelStyle}>
                   <input
                     type="radio"
                     name={name}
                     style={radioStyle}
+                    aria-required={needed(question) ? true : undefined}
                     checked={held === true}
                     ref={(node) => {
                       if (node === null) firstChoices.current.delete(question.key);
@@ -146,6 +164,7 @@ export const DocQuestionsPanel = ({ definition, answers, onChange, hints = [] }:
                     type="radio"
                     name={name}
                     style={radioStyle}
+                    aria-required={needed(question) ? true : undefined}
                     checked={held === false}
                     onChange={() => onChange(question.key, false)}
                   />
@@ -197,9 +216,13 @@ export const DocQuestionsPanel = ({ definition, answers, onChange, hints = [] }:
               <label style={labelStyle} htmlFor={boxId}>
                 {label}
               </label>
+              {needed(question) ? (
+                <p role="note" style={requiredStyle}>{t('doctype.question.required')}</p>
+              ) : null}
               <select
                 id={boxId}
                 style={controlStyle}
+                aria-required={needed(question) ? true : undefined}
                 value={selectValue}
                 onChange={(event: ChangeEvent<HTMLSelectElement>) => {
                   const picked = event.target.value;
@@ -275,10 +298,16 @@ export const DocQuestionsPanel = ({ definition, answers, onChange, hints = [] }:
         }
         const boxId = `${prefix}-${question.key}`;
         const hint = hints.find((one) => one.key === question.key) ?? null;
-        const stored = typeof held === 'string' ? held : undefined;
+        // A screen default is stored with a new draft; an old draft without the stored answer leaves the box empty
+        // rather than showing a default the paper does not hold.
+        const stored = typeof held === 'string'
+          && (question.screenDefault === undefined || docAnswerOf(answers, question.key) !== undefined
+            || (question.defaultFromAnswer !== undefined && docAnswerOf(answers, question.defaultFromAnswer) !== undefined))
+          ? held : undefined;
         // Nothing is written into the box without a press: a stored answer is the advocate's own, and every hint
         // (held or likely) is only offered with its source named and the button 'Use this answer'.
-        const value = stored !== undefined ? stored : (question.defaultAnswer ?? '');
+        const value = stored !== undefined ? stored
+          : (question.screenDefault === undefined ? (question.defaultAnswer ?? '') : '');
         const offered = hint !== null && stored === undefined ? hint : null;
         const offerSourceKey = offered === null ? null
           : offered.origin === 'facts' ? 'doctype.answer.from_facts'
@@ -289,11 +318,15 @@ export const DocQuestionsPanel = ({ definition, answers, onChange, hints = [] }:
             <label style={labelStyle} htmlFor={boxId}>
               {label}
             </label>
+            {needed(question) ? (
+              <p role="note" style={requiredStyle}>{t('doctype.question.required')}</p>
+            ) : null}
             <textarea
               id={boxId}
               data-question-key={question.key}
               style={controlStyle}
               rows={3}
+              aria-required={needed(question) ? true : undefined}
               value={value}
               onChange={(event: ChangeEvent<HTMLTextAreaElement>) => onChange(question.key, event.target.value)}
             />

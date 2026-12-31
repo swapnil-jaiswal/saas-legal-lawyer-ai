@@ -90,7 +90,7 @@ describe('DraftsList', () => {
     expect(row.style.height).toBe('');
     const title = screen.getByText('Invented writ petition');
     expect(title.style.fontFamily).toBe('var(--font-serif)');
-    expect(title.style.fontSize).toBe('18px');
+    expect(title.style.fontSize).toBe('1.125rem');
     expect(title.style.color).toBe('var(--accent)');
   });
 

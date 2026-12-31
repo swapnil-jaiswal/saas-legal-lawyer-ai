@@ -121,7 +121,7 @@ export const warningKeys: Record<MaskPreviewData['warnings'][number], string> = 
 // Long text has to stay readable on a narrow screen: it wraps inside the box instead
 // of scrolling sideways at 375 px.
 const styles = {
-  heading: { fontSize: 16, margin: '0 0 8px', display: 'flex', alignItems: 'center', gap: 6 },
+  heading: { fontSize: '1rem', margin: '0 0 8px', display: 'flex', alignItems: 'center', gap: 6 },
   text: {
     boxSizing: 'border-box',
     maxWidth: '100%',
@@ -131,7 +131,7 @@ const styles = {
     borderRadius: 6,
     background: 'var(--neutral-bg)',
     fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-    fontSize: 18,
+    fontSize: '1.125rem',
     lineHeight: '28px',
     whiteSpace: 'pre-wrap',
     overflowWrap: 'anywhere',
@@ -146,7 +146,7 @@ const styles = {
     border: '1px solid var(--line)',
     borderRadius: 6,
     background: 'var(--card)',
-    fontSize: 18,
+    fontSize: '1.125rem',
     lineHeight: '28px',
     whiteSpace: 'pre-wrap',
     overflowWrap: 'anywhere',
@@ -160,7 +160,7 @@ const styles = {
   alertTitle: { margin: 0, fontWeight: 600 },
   staleNote: { margin: '12px 0 0' },
   section: { margin: '16px 0 0', maxWidth: '100%' },
-  sectionTitle: { fontSize: 15, margin: '0 0 6px' },
+  sectionTitle: { fontSize: '0.9375rem', margin: '0 0 6px' },
   list: { margin: 0, paddingLeft: 20, maxWidth: '100%', overflowWrap: 'anywhere' },
   // The Confirm row stays at the bottom of the sheet while the rest of the sheet scrolls above it.
   actions: {
@@ -174,9 +174,9 @@ const styles = {
     background: 'var(--card)', padding: '12px 16px', borderTop: '1px solid var(--line)',
   },
   // Why Confirm and send is off while a word waits in the box: a whole line of its own above the buttons.
-  waitsLine: { flex: '1 0 100%', margin: 0, fontSize: 15, overflowWrap: 'anywhere' },
+  waitsLine: { flex: '1 0 100%', margin: 0, fontSize: '0.9375rem', overflowWrap: 'anywhere' },
   // No colour here: the style classes btn-primary and btn-quiet own their own.
-  button: { boxSizing: 'border-box', minHeight: 44, padding: '8px 12px', fontSize: 15, minWidth: 0, maxWidth: '100%',
+  button: { boxSizing: 'border-box', minHeight: 44, padding: '8px 12px', fontSize: '0.9375rem', minWidth: 0, maxWidth: '100%',
     display: 'inline-flex', alignItems: 'center', gap: 6 },
 } as const;
 
@@ -220,7 +220,7 @@ const noticeStyles = {
   row: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 4 } as const,
   choice: { margin: '4px 0 0', paddingLeft: 20 } as const,
   done: { margin: '4px 0 0' } as const,
-  button: { boxSizing: 'border-box', minHeight: 44, padding: '6px 12px', fontSize: 15, maxWidth: '100%',
+  button: { boxSizing: 'border-box', minHeight: 44, padding: '6px 12px', fontSize: '0.9375rem', maxWidth: '100%',
     display: 'inline-flex', alignItems: 'center', gap: 6 } as const,
 } as const;
 
@@ -241,9 +241,9 @@ const wordStyles = {
   section: { margin: '16px 0 0', maxWidth: '100%' } as const,
   field: { boxSizing: 'border-box', flex: '1 1 220px', minWidth: 0, maxWidth: '100%' } as const,
   label: { display: 'block', fontSize: 'var(--small-text, 13px)', fontWeight: 600, marginBottom: 4, overflowWrap: 'anywhere' } as const,
-  input: { boxSizing: 'border-box', width: '100%', minWidth: 0, minHeight: 44, padding: '6px 8px', fontSize: 16 } as const,
+  input: { boxSizing: 'border-box', width: '100%', minWidth: 0, minHeight: 44, padding: '6px 8px', fontSize: '1rem' } as const,
   row: { display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 8 } as const,
-  button: { boxSizing: 'border-box', minHeight: 44, padding: '6px 12px', fontSize: 15, maxWidth: '100%',
+  button: { boxSizing: 'border-box', minHeight: 44, padding: '6px 12px', fontSize: '0.9375rem', maxWidth: '100%',
     display: 'inline-flex', alignItems: 'center', gap: 6 } as const,
   problem: {
     boxSizing: 'border-box', maxWidth: '100%', margin: '8px 0 0', overflowWrap: 'anywhere',

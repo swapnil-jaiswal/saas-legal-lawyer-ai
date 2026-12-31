@@ -56,6 +56,16 @@ describe('the types that ask Filed under', () => {
     expect(applications.length).toBe(7);
     for (const title of applications) expect(text, title).toContain(`"${title}"`);
   });
+
+  it('names both notices among the papers that start with a provision', () => {
+    const lines = read('23-filed-under.md').split('\n')
+      .filter((line) => line.includes('start with one in the box') || line.includes('starting provision'));
+    expect(lines).toHaveLength(2);
+    for (const line of lines) {
+      expect(line.toLowerCase()).toContain('notice under section 106 of the transfer of property act');
+      expect(line.toLowerCase()).toContain('notice under section 138 of the negotiable instruments act');
+    }
+  });
 });
 
 describe('the tracker due column', () => {

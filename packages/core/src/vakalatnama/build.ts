@@ -86,18 +86,18 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
   const languageRoles = ownContext.partyLabels !== undefined
     ? ROLES.filter((r) => givenSide(r) !== undefined) : presentRoles
   const hindiSides = new Map<string, string | null>()
-  if (hindi) for (const r of languageRoles) hindiSides.set(r, hindiPartyLabel(englishSide(r)))
+  if (hindi) for (const r of languageRoles) hindiSides.set(r, hindiPartyLabel(englishSide(r), build.hindiLines === true))
   const sidesHindi = hindi && languageRoles.length > 0
     && languageRoles.every((r) => (hindiSides.get(r) ?? null) !== null)
   const ownLabel = (r: 'petitioner' | 'respondent' | 'proforma_respondent'): string => {
     // A notice offers no vakalatnama; its Hindi side words stay the role's own catalogue words as before.
     if (hindi && definition?.family === 'notice') {
-      return hindiPartyLabel(templateSide(sideKey(r))) ?? templateSide(sideKey(r))
+      return hindiPartyLabel(templateSide(sideKey(r)), build.hindiLines === true) ?? templateSide(sideKey(r))
     }
     if (sidesHindi) {
       const held = hindiSides.get(r)
       if (held !== undefined) return held as string
-      return hindiPartyLabel(englishSide(r)) ?? englishSide(r)
+      return hindiPartyLabel(englishSide(r), build.hindiLines === true) ?? englishSide(r)
     }
     const given = givenSide(r)
     if (hindi && given !== undefined) return given
@@ -110,7 +110,7 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
     } }
     : ownContext
   const causeTitle = part('cause_title', { matter: printable, template: t, labels: build.labels, values: build.values,
-    document: build.document, ...titleContext }, newId)
+    document: build.document, hindiLines: build.hindiLines === true, ...titleContext }, newId)
   const causeSection: DocSection = { id: newId(), sectionId: null, part: 'cause_title', startOnNewPage: false, blocks: causeTitle.blocks }
 
   const chosen = vakalatnamaClients(m).filter((p) => fields.clients.includes(p.id))

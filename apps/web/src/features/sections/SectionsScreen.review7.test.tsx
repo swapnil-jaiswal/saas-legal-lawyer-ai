@@ -94,8 +94,7 @@ describe('SectionCard: Basis of verification', () => {
     const selects = factsCard.getAllByRole('combobox', { name: 'Basis of verification' });
     expect(selects).toHaveLength(2);
     expect(within(selects[0]!).getAllByRole('option')[0]?.textContent).toBe('Choose…');
-    expect(factsCard.getByText('Affidavit and Verification swear to these paragraphs. Choose a basis for each before drafting them.'))
-      .toBeInTheDocument();
+    expect(factsCard.queryByText(/swear to these paragraphs/)).not.toBeInTheDocument();
     expect(factsCard.queryByText(/Sworn on/)).not.toBeInTheDocument();
   });
 });

@@ -2,6 +2,8 @@
 // starting body, and a draft made without one is stored exactly as before. Invented data only.
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { definitionFor } from '@arzi/core/buildDocument';
+import { filedUnderAnswer } from '@arzi/core/filedUnder';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import { emptyMatter } from '@arzi/core/matterOps';
 import { useDrafts } from './useDrafts';
@@ -59,5 +61,18 @@ describe('createDraft with a starting body', () => {
     const { written } = await make({ startBody: START, draftLanguage: 'hi' });
     expect(written.body).toMatchObject({ bareFacts: START.bareFacts, draftLanguage: 'hi' });
     expect(START).toEqual(before);
+  });
+
+  it('keeps an old notice draft Filed under answer in its legacy interview over the screen default', async () => {
+    const startBody: MatterBodyV1 = {
+      ...emptyMatter(),
+      docTypeId: 'notice_ni_138',
+      interview: [{ key: 'filed_under', answer: 'Invented old provision', notApplicable: false, answeredAt: NOW }],
+    };
+    const { written } = await make({ startBody, docType: 'notice_ni_138' });
+    const read = readMatter(written.body);
+    expect(read.ok).toBe(true);
+    if (!read.ok) return;
+    expect(filedUnderAnswer(read.matter, definitionFor('notice_ni_138')!)).toBe('Invented old provision');
   });
 });

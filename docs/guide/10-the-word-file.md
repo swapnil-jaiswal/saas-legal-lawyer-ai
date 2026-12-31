@@ -18,13 +18,13 @@ The part headed "Before the file is written" names each check that needs you. Th
 - "Warning" means read it and decide. A gap in the annexure list is a warning.
 - "Blocked" means no file is written while it stands.
 
-The four usual blocks are a citation that is not confirmed, a sworn paragraph with no basis, an import that is still being read and a format that cannot be read. While one stands the panel says "The file cannot be written until the blocked items above are cleared. Nothing is saved while a check blocks.".
+The four usual blocks are a citation that is not confirmed, a sworn paragraph with no basis, an import that is still being read and a format that cannot be read. While one stands the panel says "The file cannot be written until the blocked items above are cleared.".
 
 The block is also explained in words you can act on, such as "Citations need work: add the missing authorities to the list and correct or remove any quotation that does not match, then export again.".
 
 ## The format values that are not confirmed
 
-Under "Not confirmed" one sentence names the layout that no advocate has confirmed yet, with its revision. A button below it shows the settings one by one: the court's heading, the spacing, an address line.
+Under "Not confirmed" one sentence names the layout that no advocate has confirmed yet, with its revision. The list of its values is in Settings under "Not confirmed values".
 
 These come from the court format and they print as they are. They are a to-do for the office, not a fault in your draft. Read the list once with the office before your first filing.
 

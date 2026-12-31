@@ -9,6 +9,32 @@ export const doctypeWords: UiCatalogue = {
   'doctype.suggestions.heading': { en: 'Suggested for this draft', hi: 'इस मसौदे के लिए सुझाव' },
   'doctype.suggestions.follow_up': { en: 'Follow-up document: {title}', hi: 'अनुवर्ती दस्तावेज़: {title}' },
   'doctype.suggestions.annexure': { en: 'Suggested annexure: {description}', hi: 'सुझाया गया संलग्नक: {description}' },
+  // The headings of the document type list. A heading with no paper of its family in the list is left out.
+  'doctype.group.petitions_and_suits': {
+    en: 'Petitions and suits',
+    // translator: check
+    hi: 'याचिकाएँ और वाद',
+  },
+  'doctype.group.applications': {
+    en: 'Applications',
+    // translator: check
+    hi: 'आवेदन',
+  },
+  'doctype.group.appeals': {
+    en: 'Appeals',
+    // translator: check
+    hi: 'अपीलें',
+  },
+  'doctype.group.affidavits_and_replies': {
+    en: 'Affidavits and replies',
+    // translator: check
+    hi: 'शपथपत्र और उत्तर',
+  },
+  'doctype.group.notices': {
+    en: 'Notices',
+    // translator: check
+    hi: 'नोटिसें',
+  },
   // The names of the document types, one per definition in packages/core/src/doctypes/.
   'doctype.title.petition': { en: 'Writ petition', hi: 'रिट याचिका (Writ petition)' },
   'doctype.title.stay': { en: 'Stay application', hi: 'स्थगन आवेदन (Stay application)' },
@@ -131,6 +157,8 @@ export const doctypeWords: UiCatalogue = {
   // The questions a document type asks, by the question's own key and by the type and key where two types share a key
   // with different words. The English is the definition's own label.
   'doctype.questions_heading': { en: 'Questions this document type asks', hi: 'इस दस्तावेज़ के प्रकार के प्रश्न' },
+  'doctype.more_details': { en: 'More details', hi: 'अधिक विवरण (More details)' }, // translator: check
+  'doctype.question.required': { en: 'Required', hi: 'आवश्यक' },
   'doctype.answer.yes': { en: 'Yes', hi: 'हाँ' },
   'doctype.answer.no': { en: 'No', hi: 'नहीं' },
   'doctype.answer.clear': { en: 'Clear answer', hi: 'उत्तर हटाएँ' }, // translator: check
@@ -154,11 +182,64 @@ export const doctypeWords: UiCatalogue = {
     en: 'Territorial jurisdiction',
     hi: 'क्षेत्रीय अधिकारिता (Territorial jurisdiction)',
   },
+  // translator: check
   'doctype.question.maintainability_alternative_remedy': {
     en: 'Maintainability and alternative remedy',
     hi: 'ग्राह्यता और वैकल्पिक उपचार (Maintainability and alternative remedy)',
   },
+  // translator: check
   'doctype.question.delay': { en: 'Delay', hi: 'देरी (Delay)' },
+  // translator: check
+  'doctype.question.replication.delay': {
+    en: 'Is this reply being filed late? If so, why?',
+    hi: 'क्या यह जवाब देर से दाख़िल हो रहा है? यदि हाँ, तो क्यों?',
+  },
+  // translator: check
+  'doctype.question.rejoinder.delay': {
+    en: 'Is this reply being filed late? If so, why?',
+    hi: 'क्या यह जवाब देर से दाख़िल हो रहा है? यदि हाँ, तो क्यों?',
+  },
+  // translator: check
+  'doctype.question.replication.new_facts': {
+    en: 'Which new facts in the reply must be answered?',
+    hi: 'जवाब में किन नए तथ्यों का उत्तर देना है?',
+  },
+  // translator: check
+  'doctype.question.rejoinder.new_facts': {
+    en: 'Which new facts in the reply must be answered?',
+    hi: 'जवाब में किन नए तथ्यों का उत्तर देना है?',
+  },
+  // translator: check
+  'doctype.question.replication.leave_of_court': {
+    en: 'Has the court allowed this paper? Give the order and its date.',
+    hi: 'क्या न्यायालय ने इस आलेख की अनुमति दी है? आदेश और उसकी तिथि लिखें।',
+  },
+  // translator: check
+  'doctype.question.rejoinder.leave_of_court': {
+    en: 'Has the court allowed this paper? Give the order and its date.',
+    hi: 'क्या न्यायालय ने इस आलेख की अनुमति दी है? आदेश और उसकी तिथि लिखें।',
+  },
+  // translator: check
+  'doctype.guidance.replication.new_facts': {
+    en: 'Explain or deny them. Do not start a new case here.',
+    hi: 'उन्हें समझाएँ या नकारें। यहाँ नया मुकदमा शुरू न करें।',
+  },
+  // translator: check
+  'doctype.guidance.rejoinder.new_facts': {
+    en: 'Explain or deny them. Do not start a new case here.',
+    hi: 'उन्हें समझाएँ या नकारें। यहाँ नया मुकदमा शुरू न करें।',
+  },
+  // translator: check
+  'doctype.guidance.replication.leave_of_court': {
+    en: "The court's leave is needed, except to answer a set-off or counter-claim.",
+    hi: 'सम-दावा (set-off) या प्रति-दावे (counter-claim) का उत्तर देने के अतिरिक्त न्यायालय की अनुमति आवश्यक है।',
+  },
+  // translator: check
+  'doctype.guidance.rejoinder.leave_of_court': {
+    en: "The court's leave is needed, except to answer a set-off or counter-claim.",
+    hi: 'सम-दावा (set-off) या प्रति-दावे (counter-claim) का उत्तर देने के अतिरिक्त न्यायालय की अनुमति आवश्यक है।',
+  },
+  // translator: check
   'doctype.question.earlier_proceedings': {
     en: 'Earlier proceedings',
     hi: 'पूर्व कार्यवाहियाँ (Earlier proceedings)',
@@ -178,10 +259,32 @@ export const doctypeWords: UiCatalogue = {
     en: 'Who should take the place of that party?',
     hi: 'उस पक्षकार का स्थान कौन ले? (Who should take the place of that party?)',
   },
+  // translator: check
   'doctype.question.setting_aside_abatement': {
     en: 'Is setting aside of abatement also sought?',
     hi: 'क्या अभिहिति (abatement) को अपास्त करना भी माँगा गया है? (Is setting aside of abatement also sought?)',
   },
+  // translator: check
+  'doctype.guidance.first_appeal.decree_under_appeal': {
+    en: 'The Word file does not print this answer. Write the decree and its date in the Facts section.',
+    hi: 'Word फ़ाइल यह उत्तर नहीं छापती। डिक्री और उसकी तिथि तथ्य अनुभाग में लिखें।',
+  },
+  // translator: check
+  'doctype.guidance.second_appeal.decree_under_appeal': {
+    en: 'The Word file does not print this answer. Write the decree and its date in the Facts section.',
+    hi: 'Word फ़ाइल यह उत्तर नहीं छापती। डिक्री और उसकी तिथि तथ्य अनुभाग में लिखें।',
+  },
+  // translator: check
+  'doctype.guidance.fafo.order_under_appeal': {
+    en: 'The Word file does not print this answer. Write the order and its date in the Facts section.',
+    hi: 'Word फ़ाइल यह उत्तर नहीं छापती। आदेश और उसकी तिथि तथ्य अनुभाग में लिखें।',
+  },
+  // translator: check
+  'doctype.guidance.special_appeal.order_under_appeal': {
+    en: 'The Word file does not print this answer. Write the order and its date in the Facts section.',
+    hi: 'Word फ़ाइल यह उत्तर नहीं छापती। आदेश और उसकी तिथि तथ्य अनुभाग में लिखें।',
+  },
+  // translator: check
   'doctype.question.decree_under_appeal': {
     en: 'Which decree is under appeal?',
     hi: 'किस डिक्री (decree) के विरुद्ध अपील है? (Which decree is under appeal?)',
@@ -222,6 +325,18 @@ export const doctypeWords: UiCatalogue = {
     en: 'The particulars of the cheque',
     hi: 'चेक का विवरण (The particulars of the cheque)',
   },
+  'doctype.question.cheque_number': {
+    en: 'The cheque number',
+    hi: 'चेक नंबर (The cheque number)',
+  }, // translator: check
+  'doctype.question.cheque_bank': {
+    en: 'The bank the cheque is drawn on',
+    hi: 'जिस बैंक का चेक है (The bank the cheque is drawn on)',
+  }, // translator: check
+  'doctype.question.cheque_branch': {
+    en: 'The branch of the bank',
+    hi: 'बैंक की शाखा (The branch of the bank)',
+  }, // translator: check
   // translator: check
   'doctype.question.cheque_amount': {
     en: 'The amount of the cheque',
@@ -242,6 +357,14 @@ export const doctypeWords: UiCatalogue = {
     en: 'Demand exactly the cheque amount. State interest or costs apart from it. The notice asks the drawer to pay within 15 days of receiving it.',
     hi: 'ठीक चेक की राशि की माँग करें। ब्याज या खर्च उससे अलग लिखें। माँग नोटिस चेक जारी करने वाले से कहता है कि वह इसे प्राप्त करने के 15 दिन के भीतर भुगतान करे।',
   },
+  'doctype.question.return_reason': {
+    en: 'Why the cheque was returned',
+    hi: 'चेक किस कारण वापस हुआ (Why the cheque was returned)',
+  }, // translator: check
+  'doctype.guidance.notice_ni_138.return_reason': {
+    en: 'The reason the bank gave, for example Funds insufficient.',
+    hi: 'बैंक ने जो कारण दिया, जैसे कोष अपर्याप्त (Funds insufficient)।',
+  }, // translator: check
   'doctype.question.deponent_knowledge': {
     en: 'How the deponent knows the facts',
     hi: 'शपथकर्ता को तथ्यों का ज्ञान कैसे है (How the deponent knows the facts)',
@@ -309,14 +432,22 @@ export const doctypeWords: UiCatalogue = {
     en: 'What act is to be restrained?',
     hi: 'किस कार्य पर रोक माँगी गई है? (What act is to be restrained?)',
   },
+  // translator: check
   'doctype.question.ex_parte_ad_interim': {
     en: 'Is an ex parte ad interim order sought?',
     hi: 'क्या एकपक्षीय अंतरिम आदेश माँगा गया है? (Is an ex parte ad interim order sought?)',
   },
+  // translator: check
+  'doctype.question.ex_parte_reasons': {
+    en: 'Reasons for not giving notice before seeking an ex parte order',
+    hi: 'एकपक्षीय आदेश माँगने से पहले नोटिस न देने के कारण (Reasons for not giving notice before seeking an ex parte order)',
+  },
+  // translator: check
   'doctype.question.injunction_application.urgency': {
     en: 'Why is the injunction urgent?',
     hi: 'निषेधाज्ञा क्यों तात्कालिक है? (Why is the injunction urgent?)',
   },
+  // translator: check
   'doctype.guidance.injunction_application.ex_parte_ad_interim': {
     en: 'If an ex parte order is sought, state the reasons for not giving notice first (the proviso to Rule 3).',
     hi: 'यदि एकपक्षीय आदेश माँगा गया है, तो पहले नोटिस न देने के कारण लिखें (नियम 3 का परंतुक)। (If an ex parte order is sought, state the reasons for not giving notice first (the proviso to Rule 3).)',

@@ -1,6 +1,6 @@
 // One place decides whether Download may fire. Blocking faults stop the export; advisories only warn.
 import type { ExportGateFn } from './signatures45';
-import type { AnnexureReport, ExportGate, ExportGateInput, ExportGateItem, ExportGateItemId } from './export';
+import type { AnnexureReport, ExportGate, ExportGateInput, ExportGateItem, ExportGateItemId, PartValues } from './export';
 import type { DocumentId, MatterBodyV1, Paragraph, SectionId } from './matter';
 import type { BlockSpec, CourtTemplateV1 } from './courtFormat';
 import { stripUnlisted, CITE_MARKER_SOURCE, findCitations, resolveAuthorities } from './citations';
@@ -9,12 +9,13 @@ import { sanitizeManualConfirmations } from './manualCitation';
 // The one place format the workspace writes and this gate reads, so the two sides of the rule cannot drift.
 import { PLACE_SEPARATOR as PLACE_SEPARATOR_FROM_RULE } from './selfCheck';
 import { revisionInForce } from './sections';
+import { basisOf } from './oneBasis';
 import { paragraphLabels } from './paragraphLabels';
 import { MARK_SPAN, markDigits, normaliseMarks } from './markText';
 import { leftoverPlaceholders, resolveExportRefs } from './exportRefs';
 import type { PlaceholderKind } from './exportRefs';
 import { definitionFor, noticeSubjectTextFor, printedSwornTexts, printsCauseTitle, printsListOfDates, requiredSectionsFor,
-  sectionAsksBasis, sectionHasText, verificationPrints, verificationRefIdsFor, verificationRuleNeedsReview } from './buildDocument';
+  sectionAsksBasis, sectionHasText, swornVerificationScope, verificationPrints, verificationRefIdsFor, verificationRuleNeedsReview } from './buildDocument';
 import { resolveSlots } from './doctypeRegistry';
 import type { DocTypeDefinition } from './doctype';
 import { causeSideLabelsFor } from './causeLabels';
@@ -26,17 +27,18 @@ import { caseNumberFor } from './caseNumber';
 import type { DocSectionDef } from './doctype';
 import { isIsoDate } from './drafts';
 import { realParties } from './hiddenWords';
-import { docAnswerOf } from './docAnswers';
-import { filedUnderAnswer, filedUnderHasBlank, filedUnderRequired, FILED_UNDER_DETAIL } from './filedUnder';
+import { questionRequired, docAnswerOf, questionShown } from './docAnswers';
+import { filedUnderAnswer, filedUnderHasBlank, filedUnderRequired, FILED_UNDER_DETAIL, FILED_UNDER_KEY } from './filedUnder';
 import { appealParticularsView } from './doctypes/appeals';
 import { impugnedAnnexuresOf, requiresImpugnedAnnexure } from './indexPlan';
 import { hasDraftText, hasVisibleText } from './visibleText';
 import { paragraphPrints, printsAfterCleanup } from './paragraphPrints';
-import { deponentEntry, deponentOnRegister } from './filingChoices';
+import { deponentEntry, deponentOnRegister, deponentOnRegisterFor, earlierPetitionStatement } from './filingChoices';
+import { BLANK_DETAIL, printedDeponentFor } from './parts';
 import { counterAffidavitVerificationWarnings } from './counterAffidavitCheck';
 import { requiredDateKind } from './doctypes';
 import { amountText, demandState, DEMAND_AMOUNT_BLANK, isBlankAppDemand, markedFigures } from './noticeDemand';
-import { readAmount, readAmountLegacy } from './amountWords';
+import { chequeDemand as typedChequeDemand, readAmount, readAmountLegacy } from './amountWords';
 import { UI_CATALOGUE } from './i18n';
 import { partySideReport } from './partySides';
 import { unansweredCounterParas } from './rejoinderCoverage';
@@ -65,7 +67,7 @@ const OLD_BLOCKING_ITEM_IDS: ReadonlySet<ExportGateItemId> = new Set([
 
 // The order the panel shows and the order blockedBy is reported in.
 const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
-  'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'required_answer_missing', 'required_date_missing', 'party_role_missing', 'party_side_missing', 'sections_missing', 'verification_missing', 'verification_numbers', 'counter_paragraphs_unanswered', 'dates_unconfirmed', 'dates_not_printed',
+  'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'required_answer_missing', 'required_date_missing', 'earlier_petition', 'party_role_missing', 'party_side_missing', 'sections_missing', 'verification_missing', 'verification_numbers', 'counter_paragraphs_unanswered', 'dates_unconfirmed', 'dates_not_printed',
   'format_unconfirmed', 'import_pending', 'cheque_demand_missing', 'cheque_demand_unclear', 'cheque_demand_amount',
   'notice_side_words', 'notice_court_words',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left',
@@ -75,27 +77,57 @@ const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 're
 const REGISTER_ITEMS: readonly ExportGateItemId[] = ['register_undecided', 'register_redraft', 'register_unread'];
 // A blank paragraph is not printed, so it needs no basis and could not be found on the screen either. A paragraph that
 // shows no visible character is blank, read through the one shared test (visibleText.ts).
-const lacksBasis = (paragraph: Paragraph): boolean => !paragraph.basis && paragraphPrints(paragraph);
+const lacksBasis = (m: MatterBodyV1, paragraph: Paragraph): boolean => basisOf(m, paragraph) === null && paragraphPrints(paragraph);
 // The section 138 notice demand: missing, unclear and amount checks only warn. The one block is the app's own demand
 // paragraph, word for word, with underscores still in the sum's place. The amount is compared only when the demand
 // section holds exactly one figure with Rs., ₹, रु. or रुपये before or after it; a difference warns with both figures.
-// In every other case one soft note asks the advocate to check the amount in the demand.
+// In every other case one soft note asks the advocate to check the amount in the demand. With nothing entered at all
+// there is nothing to compare yet, so the check says Nothing entered, never Pass.
 const AMOUNT_DEMAND_NOTE = (): string => UI_CATALOGUE['export_panel.detail.amount_check_demand']?.en
   ?? 'Check the amount in the demand yourself';
-const chequeDemand = (m: MatterBodyV1, document: DocumentId): { status: 'pass' | 'warn' | 'block'; detail: readonly string[] } => {
-  if (document !== 'notice_ni_138') return { status: 'pass', detail: [] };
-  const paragraphs = revisionInForce(m.sections.notice_body)?.paragraphs.map((p) => p.text) ?? [];
+// The check of the notice body: the app's own blank demand paragraph blocks, one marked figure is compared with the
+// typed cheque amount, a notice with no marked figure is read from its typed answers, and with nothing entered at
+// all the check says Nothing entered, never Pass.
+const bodyChequeDemand = (m: MatterBodyV1, document: DocumentId, paragraphs: readonly string[]): { status: 'pass' | 'warn' | 'block' | 'empty'; detail: readonly string[] } => {
   if (paragraphs.some((text) => isBlankAppDemand(text))) return { status: 'block', detail: [DEMAND_AMOUNT_BLANK] };
   const figures = markedFigures(paragraphs);
+  // A notice whose body holds no marked figure is compared by its typed answers, as before the demand section was
+  // read, when both answers are typed or the body carries no demand at all (an untouched demand then follows the
+  // cheque amount through its question's fallback). Otherwise the demand section gives the soft note.
+  if (figures.length === 0) {
+    const raw = (key: string): string => {
+      const value = docAnswerOf(m.docAnswers, key)
+      return typeof value === 'string' ? value.trim() : ''
+    }
+    const chequeRaw = raw('cheque_amount')
+    const demandRaw = raw('demand_amount')
+    if (paragraphs.some((text) => hasVisibleText(text)) && demandState(paragraphs) === 'none') {
+      return typedChequeDemand(m, document);
+    }
+    if (chequeRaw !== '' && demandRaw !== '') {
+      const left = readAmount(chequeRaw)
+      const right = readAmount(demandRaw)
+      if (left.complete && left.value !== null && right.complete && right.value !== null) {
+        return left.value === right.value ? { status: 'pass', detail: [] }
+          : { status: 'warn', detail: [AMOUNT_DEMAND_NOTE()] };
+      }
+      return typedChequeDemand(m, document);
+    }
+  }
   const enter = (isNewPaperLayout(m) ? readAmount : readAmountLegacy)(docAnswerOf(m.docAnswers, 'cheque_amount'));
   if (figures.length === 1 && figures[0] !== undefined && figures[0].value !== null
       && enter.complete && enter.value !== null) {
     if (Math.round(enter.value * 100) === figures[0].value) return { status: 'pass', detail: [] };
     return { status: 'warn', detail: [amountText(docAnswerOf(m.docAnswers, 'cheque_amount')), amountText(figures[0].text)] };
   }
+  if (figures.length === 0 && !enter.complete) return { status: 'empty', detail: [] };
   return { status: 'warn', detail: [AMOUNT_DEMAND_NOTE()] };
 };
-
+const chequeDemand = (m: MatterBodyV1, document: DocumentId): { status: 'pass' | 'warn' | 'block' | 'empty'; detail: readonly string[] } => {
+  if (document !== 'notice_ni_138') return { status: 'pass', detail: [] };
+  const paragraphs = revisionInForce(m.sections.notice_body)?.paragraphs.map((p) => p.text) ?? [];
+  return bodyChequeDemand(m, document, paragraphs);
+};
 // Titles of the sections of this document whose non-blank paragraphs are sworn to without a stated basis, in
 // definition order. A printed sworn text (a verification or any affidavit, source model, with text in force) swears
 // its own paragraphs and every paragraph of each section its definition names in contextFrom. Only a section whose
@@ -113,7 +145,7 @@ function swornWithoutBasis(m: MatterBodyV1, document: DocumentId): string[] {
   const missing = (id: DocumentId, sections: readonly DocSectionDef[]): string[] => sections
     .filter((section) => (own.has(section.key) || context.has(section.key))
       && sectionAsksBasis(id, section.key)
-      && (revisionInForce(m.sections[section.key])?.paragraphs.some(lacksBasis) ?? false))
+      && (revisionInForce(m.sections[section.key])?.paragraphs.some((paragraph) => lacksBasis(m, paragraph)) ?? false))
     .map((section) => section.title);
   // The stay affidavit swears to the Facts of its petition. That section belongs to the parent document, whose card
   // asks for the basis, so it is read from there.
@@ -434,6 +466,16 @@ function swornScope(definition: DocTypeDefinition, verified: string, closing: bo
   return [verified, ...(closing || sworn.length > 0 ? sworn : context)];
 }
 
+// A closing verification is written only where at least one printed paragraph of its scope states a basis. When no
+// printed paragraph states one, the sworn_basis item already stops the file and names the section; reporting the
+// verification empty as well sends the advocate to a verification section the draft does not have. Only that cause is
+// skipped: a missing paragraph label or a section with no printed paragraph still reports the gap.
+function closingScopeHasNoBasis(m: MatterBodyV1, definition: DocTypeDefinition, closes: string): boolean {
+  const printed = swornVerificationScope(definition, closes).flatMap((key) =>
+    (revisionInForce(m.sections[key])?.paragraphs ?? []).filter(paragraphPrints));
+  return printed.length > 0 && printed.every((paragraph) => basisOf(m, paragraph) === null);
+}
+
 // The verification slots of this layout that print nothing while the affidavit text they swear to is drafted. The
 // printing rule is the builder's own (verificationPrints), so the gate and the file cannot disagree. The detail names
 // the document only.
@@ -449,6 +491,7 @@ function verificationGaps(m: MatterBodyV1, document: DocumentId, definition: Doc
     if (verified === undefined || verified === null) continue;
     if (!swornScope(definition, verified, slot.sectionId === null).some((key) => sectionHasVisibleText(m, key))) continue;
     if (verificationPrints(m, definition, { sectionId: slot.sectionId, closes: slot.closes }, labelOf)) continue;
+    if (slot.sectionId === null && closingScopeHasNoBasis(m, definition, verified)) continue;
     // An old draft keeps the detail live main gave it, where the evidence affidavit's title was in sentence case.
     const title = document === 'evidence_affidavit' && !isNewPaperLayout(m) ? 'Evidence affidavit' : definition.title;
     const line = `${title}: Verification is empty`;
@@ -577,7 +620,11 @@ const doubleBracketedMarks = (text: string): string[] => {
 export function requiredQuestionGaps(m: MatterBodyV1, definition: DocTypeDefinition | null): string[] {
   if (definition === null) return [];
   return definition.questions
-    .filter((question) => question.required === true)
+    .filter((question) => questionRequired(question, m))
+    // Filed under has its own item (filed_under_missing), which also names a blank provision and reads the older
+    // places an old draft keeps the answer in. Naming it here too would block the same box twice.
+    .filter((question) => question.key !== FILED_UNDER_KEY)
+    .filter((question) => questionShown(question, m.docAnswers))
     .filter((question) => {
       const value = docAnswerOf(m.docAnswers, question.key);
       if (question.kind === 'yes_no') return value !== true && value !== false;
@@ -674,21 +721,20 @@ function datesNotPrinted(m: MatterBodyV1, document: DocumentId, template: CourtT
   printed: readonly PrintedText[]): string[] {
   const definition = definitionFor(document);
   if (definition === null || template === null || definition.dateFields.length === 0) return [];
-  const entered: { label: string; date: string }[] = [];
+  const text = printed.map((one) => one.text).join('\n');
   const oldDraft = !isNewPaperLayout(m);
+  const unprinted: string[] = [];
   for (const field of definition.dateFields) {
     const value = (m.dateValues?.[field.key] ?? '').trim();
-    // A value that is no date is the dates screen's check, not this one's: only a date entered as one is looked for.
-    if (value !== '' && isIsoDate(value)) {
-      // An old draft keeps the return memo label live main gave it.
-      const label = oldDraft && definition.id === 'notice_ni_138' && field.key === 'return_memo_date'
-        ? 'Date of the return memo' : field.label;
-      entered.push({ label, date: value });
-    }
+    if (value === '') continue;
+    // A value that is no ISO date cannot be looked for in the text, so it is reported like an unprinted date.
+    if (isIsoDate(value) && holdsWrittenDate(text, value)) continue;
+    // An old draft keeps the return memo label live main gave it.
+    const label = oldDraft && definition.id === 'notice_ni_138' && field.key === 'return_memo_date'
+      ? 'Date of the return memo' : field.label;
+    unprinted.push(label);
   }
-  if (entered.length === 0) return [];
-  const text = printed.map((one) => one.text).join('\n');
-  return entered.filter((field) => !holdsWrittenDate(text, field.date)).map((field) => field.label);
+  return unprinted;
 }
 
 // An annexure is settled when it is attached and the report found no other gap. Detail names annexure ids only. Every
@@ -725,6 +771,39 @@ function appealParticularGaps(m: MatterBodyV1, document: DocumentId): string[] {
   return view.rows.filter((row) => row.required && row.value === '').map((row) => row.label);
 }
 
+// The deponent's particulars that print in the affidavit's opening line, and the place each is named by.
+const OPENING_PARTICULARS: readonly { placeholder: string; field: 'age' | 'parentage' | 'address'; label: string }[] = [
+  { placeholder: 'deponent_age', field: 'age', label: 'deponent age' },
+  { placeholder: 'deponent_parentage', field: 'parentage', label: 'deponent parentage' },
+  { placeholder: 'deponent_address', field: 'address', label: 'deponent address' },
+]
+
+// A blank particular in the affidavit's opening line of a document-type screen: that screen does not count the
+// notes before the download in its verdict, so the application layer stops the file on these places. The petition
+// and stay screens keep the notes count and are left as they are.
+export function affidavitOpeningBlankPlaces(m: MatterBodyV1, document: DocumentId,
+  template: CourtTemplateV1 | null): string[] {
+  const definition = definitionFor(document);
+  if (definition === null || template === null) return [];
+  if (document === 'petition' || document === 'stay') return [];
+  if (!definition.sections.some((section) => AFFIDAVIT_OPENING_SECTIONS.includes(section.key)
+    && sectionHasVisibleText(m, section.key))) return [];
+  const typed = m.caseDetails?.deponent;
+  const printedName = typeof typed === 'string' && hasVisibleText(typed) ? typed
+    : deponentOnRegisterFor(m, definition)?.name ?? null;
+  const entry = deponentEntry(m, printedName);
+  const lines = template.parts?.affidavitOpening?.lines ?? [];
+  const out: string[] = [];
+  for (const { placeholder, field, label } of OPENING_PARTICULARS) {
+    const at = lines.findIndex((line) => new RegExp(`\\{\\{\\s*${placeholder}\\s*\\}\\}`).test(line));
+    if (at < 0) continue;
+    const value = entry?.[field];
+    if (typeof value === 'string' && hasVisibleText(value)) continue;
+    out.push(`Affidavit opening, line ${String(at + 1)}, ${label}`);
+  }
+  return out;
+}
+
 // The template's opening line prints a deponent placeholder only where one of its own lines holds it. A template
 // without the part's data stays conservative, as it does for the cause-title details: a part the template does not
 // describe is read as before.
@@ -753,12 +832,28 @@ function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTempla
     // Read as the file prints it: a detail holding nothing but a mark that prints nothing is still a blank line.
     if (typeof value !== 'string' || !hasVisibleText(asRead(value))) {
       // The affidavit's opening line prints the deponent named in the party register when no deponent was typed, so
-      // that blank is filled by the register and not named here.
-      const fromRegister = field === 'deponent' ? deponentOnRegister(m) : null;
+      // that blank is filled by the register and not named here. A stay application keeps the register rule it had:
+      // only a deponent-role party fills the name, not its sole applicant.
+      // An old draft keeps the live rule: only a party with the deponent role fills this blank.
+      const registerDeponent = document === 'stay' || !isNewPaperLayout(m)
+        ? deponentOnRegister(m) : deponentOnRegisterFor(m, definition);
+      const fromRegister = field === 'deponent' ? registerDeponent : null;
       if (fromRegister !== null && hasVisibleText(fromRegister.name)) continue;
+      // The affidavit's opening line and a replication's signature print the deponent the file names with no
+      // deponent detail typed (a deponent-role party, or in a replication the named plaintiff), so that blank is
+      // filled by the file itself and not named here. A new draft alone: an old draft names the blank as it did.
+      if (isNewPaperLayout(m) && field === 'deponent' && document !== 'stay'
+        && printedDeponentFor(m, {} as PartValues, document) !== BLANK_DETAIL) continue;
       detail.push(label);
     }
   }
+  // A cause-title heading that prints a bench line names a stored blank bench even where the entry form does not
+  // ask for one: the paper would print a ruled blank under the court. A bench left out of the answers is not named.
+  const neededFields = new Set(neededCaseDetailsFor(document, m).map((one) => one.field));
+  if (definition !== null && !neededFields.has('bench') && typed.bench !== undefined
+    && template?.causeTitle !== undefined
+    && templatePrintsCaseDetail(m, document, template, 'bench')
+    && !hasVisibleText(asRead(typed.bench ?? ''))) detail.push('bench');
   // The affidavit's opening line prints the deponent's name and his age, parentage and address from the register
   // entry, each of the particulars only where the template's own opening line holds its placeholder: a line written
   // without it prints nothing there. A value the entry does not hold prints as the ruled blank, so each blank is named
@@ -801,11 +896,36 @@ function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTempla
     if (opening.warnings.includes('sender_address')) detail.push('sender address');
     if (opening.warnings.includes('notice_address')) detail.push('addressee address');
   }
-  const printedRoles = printedRolesFor(document);
+  const printedRoles = printedRolesFor(document, m);
   const unprinted = real.filter((party) => !printedRoles.includes(party.role)).length;
   if (unprinted > 0) detail.push(`${String(unprinted)} ${unprinted === 1 ? 'party' : 'parties'} whose role is not printed`);
   return detail;
 }
+
+/** The one rule for a case-detail blank that stops the download, shared by the gate and the repair buttons. */
+export type DetailBlocker = (detail: string) => boolean;
+
+/**
+ * The gate's rule for a case detail that blocks: a side or its address, a deponent's particulars, the deponent where
+ * the affidavit's opening line prints its placeholder, the court on a court paper, and the bench only where this
+ * template prints a blank bench line. Every other detail only warns and is filled in by hand.
+ */
+export const detailBlockerFor = (
+  m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null,
+): DetailBlocker => {
+  const definition = definitionFor(document);
+  const courtPaper = definition !== null && definition.family !== 'notice';
+  const blankBench = courtPaper && templatePrintsBlankBenchLine(m, document, template);
+  const deponentOpening = definition !== null
+    && openingPrintsPlaceholder(template, template?.parts?.affidavitOpening, 'deponent')
+    && sectionsOf(document).some((id) => AFFIDAVIT_OPENING_SECTIONS.includes(id) && sectionHasText(m, id));
+  return (detail) => detail === 'sender' || detail === 'addressee'
+    || detail === 'sender address' || detail === 'addressee address'
+    || detail.startsWith('deponent ')
+    || (detail === 'deponent' && deponentOpening)
+    || (detail === 'court' && courtPaper)
+    || (detail === 'bench' && blankBench);
+};
 
 // Named parties added in the register whose role the advocate has not chosen yet. Each is named so the check screen
 // can list the repair ("Choose a role for <party>") and link to the Party register; a blank new row is not named and
@@ -882,13 +1002,24 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
   const impugned = impugnedOrderGaps(input.matter, document, input.annexures);
   const particulars = appealParticularGaps(input.matter, document);
   const details = detailGaps(input.matter, document, input.template);
-  // A court paper whose cause-title heading would print a blank court or bench line stops the download. The detail
-  // list holds each of those only where this template's own lines place the placeholder, so a fixed heading such as
-  // the Delhi one never lands here. A blank case number only warns, because a new case has none; a notice prints no
-  // cause title and is left as it was.
-  const courtPaper = definition !== null && definition.family !== 'notice';
-  const blankCourtHeading = courtPaper && details.some((d) => d === 'court'
-    || (d === 'bench' && templatePrintsBlankBenchLine(input.matter, document, input.template)));
+  // The stay vacation's cause title opens with the court, the bench and the case number: with any of the three
+  // empty the paper heads itself with ruled blanks, so the download stops and the detail names the blank.
+  const blankCauseTitle = document === 'interim_order_application'
+    && details.some((line) => line === 'court' || line === 'case number'
+      || (line === 'bench' && templatePrintsBlankBenchLine(input.matter, document, input.template)));
+  // A counter affidavit names the respondent it answers for in its cause title and heading; with no respondent
+  // printed (for example an old draft whose only other party is stored as Deponent) the file cannot be downloaded.
+  const noCounterRespondent = document === 'counter_affidavit'
+    && !realParties(input.matter.parties).filter((party) => party.roleChosen !== false)
+      .some((party) => party.role === 'respondent' && party.name.trim() !== '');
+  // A blank in the sworn opening line (deponent name or particulars) blocks, as the notice sender and addressee do,
+  // where a deponent is named or asked for.
+  // A case-detail blank blocks by the one shared rule (detailBlockerFor): a side or its address, the deponent's
+  // particulars, the deponent where the opening line prints its placeholder, and a blank court or bench line of a
+  // court paper's cause-title heading (the bench only where this template prints a blank bench line). Every other
+  // detail only warns, because a new case has no number and a blank line is filled in by hand.
+  const detailsBlocking = details.some(detailBlockerFor(input.matter, document, input.template))
+    || blankCauseTitle || noCounterRespondent;
   const partyRoles = partyRoleRepairs(input.matter);
   const partySides = partySideReport(input.matter, definition);
   const sideDetail = [...partySides.missing.map((gap) => gap.line), ...partySides.asks.map((ask) => ask.line)];
@@ -901,6 +1032,11 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
   // blocks the file, so the citations row warns instead of passing while that question stands.
   const openCitationQuestions = input.matter.questions.filter((question) =>
     question.origin === 'citation' && question.status === 'open').length;
+  const earlierStatement = earlierPetitionStatement(input.matter);
+  // An interview answer on earlier proceedings is the advocate's own answer and already reaches the paper; only a
+  // recorded earlier case asks for the choice that matches it, and a choice that contradicts the record warns.
+  const earlierRefsRecorded = (input.matter.earlierProceedingRefs ?? []).some((ref) => hasVisibleText(ref));
+  const earlierWarning = earlierStatement === 'conflict' || (earlierStatement === 'unset' && earlierRefsRecorded);
   // A notice body that still calls its sides the petitioner and the respondent: the words can be changed to my client
   // or I and you, never inside a quotation or a case title. The warning only says so; it never changes the text.
   const noticeBody = definition?.family === 'notice'
@@ -944,13 +1080,7 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     // of one the paper prints) stops a new draft only, and the old-draft rule above lowers that block to a warning
     // there. A blank court or bench line in a court paper's cause-title heading also stops the download; every
     // other detail is an advisory only.
-    details_missing: { status: details.some((d) => d === 'sender' || d === 'addressee'
-      || d === 'sender address' || d === 'addressee address' || d.startsWith('deponent ')
-      || (d === 'deponent' && definition !== null
-        && openingPrintsPlaceholder(input.template, input.template?.parts?.affidavitOpening, 'deponent')
-        && sectionsOf(document).some((id) => AFFIDAVIT_OPENING_SECTIONS.includes(id)
-          && sectionHasText(input.matter, id)))) || blankCourtHeading
-      ? 'block' : details.length > 0 ? 'warn' : 'pass', detail: details },
+    details_missing: { status: detailsBlocking ? 'block' : details.length > 0 ? 'warn' : 'pass', detail: details },
     // The provision a document is filed under is required on every application, appeal and notice: the file would
     // otherwise carry a blank UNDER line. The detail is the field's plain label, never matter text.
     filed_under_missing: { status: filedUnderMissing ? 'block' : 'pass',
@@ -961,6 +1091,10 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     // A required date of this document type is empty: a date the paper cannot be filed without stops the download,
     // and one that is only useful warns. The detail names the dates by their own labels, never a value.
     required_date_missing: { status: requiredDates.status, detail: requiredDates.detail },
+    // The earlier-petition choice is missing while an answer or a recorded case speaks of earlier proceedings, or the
+    // choice contradicts the recorded cases: a warning only, and the detail names the state, never matter text.
+    earlier_petition: { status: earlierWarning ? 'warn' : 'pass',
+      detail: earlierWarning ? [earlierStatement === 'conflict' ? 'conflict' : 'unset'] : [] },
     // A named party without a role is held back before the file is written: the cause title could not print it
     // under a role the advocate never picked. Each line names the party and the repair.
     party_role_missing: { status: partyRoles.length > 0 ? 'block' : 'pass', detail: partyRoles },
@@ -986,7 +1120,10 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     dates_unconfirmed: { status: leftOut.length > 0 ? 'warn' : 'pass', detail: leftOut },
     // A date the advocate entered for this document kind that the printed text does not hold in any written form: the
     // file would go out without it. Advisories only, and nothing is computed from a date.
-    dates_not_printed: { status: unprintedDates.length > 0 ? 'warn' : 'pass', detail: unprintedDates },
+    // A condonation application has no printed place for its typed dates, so the file waits until the text holds
+    // them rather than going out behind "Ready to download." Every other type keeps the advisory warning.
+    dates_not_printed: { status: unprintedDates.length > 0
+      ? (document === 'condonation_application' ? 'block' : 'warn') : 'pass', detail: unprintedDates },
     format_unconfirmed: { status: input.unconfirmed.length > 0 ? 'warn' : 'pass', detail: [...input.unconfirmed] },
     import_pending: { status: input.importPending ? 'block' : 'pass', detail: [] },
     // The notice demand checks only warn; the app's own blank demand paragraph is the one block, in the amount item.
@@ -1027,13 +1164,18 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     && (id === 'cheque_demand_amount' || id === 'cheque_demand_missing' || id === 'cheque_demand_unclear'))
     // Only a new notice is told of its court words: an old draft keeps the list of checks it had.
     && !(id === 'notice_side_words' && (definition?.family !== 'notice' || !isNewPaperLayout(input.matter)))
+    // The earlier-petition warning belongs to a new draft: an old draft keeps the list of checks of 1.57.0.
+    && !(id === 'earlier_petition' && !isNewPaperLayout(input.matter))
     && !(id === 'notice_court_words' && (definition?.family !== 'notice' || !isNewPaperLayout(input.matter)))
     && !(input.matter.docTypeId !== 'writ_rejoinder_affidavit' && id === 'counter_paragraphs_unanswered')
     && (register !== undefined || !REGISTER_ITEMS.includes(id)));
   // The one rule for an old draft: an item of a check that did not exist or could not block on 50aecd18 only warns.
   const items: ExportGateItem[] = reported.map((id) => ({
     id,
-    status: state[id].status === 'block' && oldDraft && !OLD_BLOCKING_ITEM_IDS.has(id) ? 'warn' : state[id].status,
+    // A blank court or bench heading and a blank sworn opening keep the old-draft warning. A notice sender and
+    // addressee keep the old-draft warning; every other item of 50aecd18 keeps its own status.
+    status: state[id].status === 'block' && oldDraft && !OLD_BLOCKING_ITEM_IDS.has(id)
+      ? 'warn' : state[id].status,
     detail: state[id].detail,
     ...(state[id].paragraph === undefined ? {} : { paragraph: state[id].paragraph }),
   }));

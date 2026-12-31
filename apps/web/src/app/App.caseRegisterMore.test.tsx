@@ -25,7 +25,8 @@ const PASSWORD = 'invented-pass';
 const en = (key: string, params?: Record<string, string | number>): string => translate('en', key, params);
 const NOT_RESTORED = en('case_register.not_restored_off');
 const DOWNLOAD = en('stagesix_check.download_button');
-const CHECKS = en('export_panel.checks_label');
+// A blocking check is named in the open verdict above the download, under this list's name.
+const BLOCKERS = en('design_m.blockers_label');
 const PAPERS = en('case_register.papers_heading');
 
 // One account per test: the case store is keyed by the sub, so a new sub starts with no cases.
@@ -200,7 +201,7 @@ describe('the case register in the app, beyond the flow', () => {
 
     await openDraft('Invented second paper');
     fireEvent.click(screen.getByRole('tab', { name: 'Check and download' }));
-    const checks = await screen.findByRole('list', { name: CHECKS });
+    const checks = await screen.findByRole('list', { name: BLOCKERS });
     expect(within(checks).getByText(en('export_panel.check.register_undecided'))).toBeInTheDocument();
     expect(screen.getByRole('button', { name: DOWNLOAD })).toBeDisabled();
 
@@ -212,7 +213,7 @@ describe('the case register in the app, beyond the flow', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: 'Check and download' }));
     await waitFor(() => {
-      const list = screen.queryByRole('list', { name: CHECKS });
+      const list = screen.queryByRole('list', { name: BLOCKERS });
       if (list !== null) expect(within(list).queryByText(en('export_panel.check.register_undecided'))).toBeNull();
     });
   }, 25_000);
@@ -226,7 +227,7 @@ describe('the case register in the app, beyond the flow', () => {
     renderFor(session, [...fake.rows.values()], unreadable);
     await openDraft('Invented petition');
     fireEvent.click(screen.getByRole('tab', { name: 'Check and download' }));
-    const checks = await screen.findByRole('list', { name: CHECKS });
+    const checks = await screen.findByRole('list', { name: BLOCKERS });
     expect(within(checks).getByText(en('export_panel.check.register_unread'))).toBeInTheDocument();
     expect(screen.getByRole('button', { name: DOWNLOAD })).toBeDisabled();
     expect(screen.getByText(en('export_panel.download_off_blocked'))).toBeInTheDocument();

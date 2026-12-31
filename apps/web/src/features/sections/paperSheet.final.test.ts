@@ -96,7 +96,7 @@ describe('the reading view on a phone (item 4)', () => {
 describe('the section card notes (item 11)', () => {
   it('read 14 px on a laptop too', () => {
     const source = read('features/sections/SectionCard.tsx');
-    expect(source).toContain('const emptyStyle: CSSProperties = { margin: 0, fontSize: 14 };');
-    expect(source).toContain('const staleStyle: CSSProperties = { margin: 0, fontSize: 14, minWidth: 0 };');
+    expect(source).toContain("const emptyStyle: CSSProperties = { margin: 0, fontSize: '0.875rem' };");
+    expect(source).toContain("const staleStyle: CSSProperties = { margin: 0, fontSize: '0.875rem', minWidth: 0 };");
   });
 });

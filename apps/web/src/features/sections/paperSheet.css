@@ -98,7 +98,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 .paper-sheet__section-end {
@@ -110,7 +110,7 @@
 }
 
 .paper-sheet__approved {
-  font-size: 14px;
+  font-size: 0.875rem;
   color: var(--ink-soft);
 }
 
@@ -119,7 +119,7 @@
   width: 100%;
   border-collapse: collapse;
   font-family: var(--font-serif);
-  font-size: 16px;
+  font-size: 1rem;
 }
 
 .paper-sheet__dates th,
@@ -186,7 +186,7 @@
   padding: 4px 0;
   color: inherit;
   font-family: var(--font-serif);
-  font-size: 17px;
+  font-size: 1.0625rem;
   line-height: 1.6;
   text-align: start;
 }
@@ -202,7 +202,7 @@
 
 .paper-sheet__para-row--editing textarea {
   font-family: var(--font-serif);
-  font-size: 17px;
+  font-size: 1.0625rem;
   line-height: 1.6;
 }
 
@@ -253,7 +253,7 @@
 
 .paper-sheet__empty {
   margin: 0 0 8px;
-  font-size: 15px;
+  font-size: 0.9375rem;
 }
 
 .paper-sheet__draft {
@@ -326,13 +326,13 @@
 
 .paper-sheet__approve-ask-line {
   margin: 0;
-  font-size: 15px;
+  font-size: 0.9375rem;
 }
 
 /* The notes under a paragraph box: 12 px on paper, as before; 14 px on a line of 21 px on screen, a laptop and a
    phone alike (round 2, item 7). The screen sizes are set in the @media screen block below. */
 .paragraph-editor__note {
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 /* The citation key under the box: its own ground, inset so a long list reads apart from the notes. Screen only,
@@ -346,7 +346,7 @@
 }
 
 .paper-sheet__outline-title {
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 600;
 }
 
@@ -499,7 +499,7 @@
 
   /* The notes under a paragraph box read 14 px on a line of 21 px, on a laptop and a phone alike. */
   .paragraph-editor__note {
-    font-size: 14px;
+    font-size: 0.875rem;
     line-height: 21px;
   }
 
@@ -517,7 +517,7 @@
     max-width: 100%;
     min-height: 44px;
     padding: 8px 12px;
-    font-size: 16px;
+    font-size: 1rem;
   }
 }
 

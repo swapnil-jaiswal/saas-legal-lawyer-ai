@@ -179,15 +179,15 @@ describe('the export gate of another document type', () => {
   // Decision (p2-filed-under): every application, appeal and notice asks the provision it is filed under; the gate
   // blocks until it is answered, so a clean matter for these kinds carries one. Decision (n21 review, Opus #4 /
   // Sol #4): an appeal also blocks until the advocate ticks its impugned order or decree, so a clean one has it.
-  const gateMatter = (definition: DocTypeDefinition): MatterBodyV1 => {
+  const baseGateMatter = (definition: DocTypeDefinition): MatterBodyV1 => {
     const filedUnder: Pick<MatterBodyV1, 'interview'> = { interview: [{ key: 'filed_under',
       answer: 'Section 1 of the Made-up Act', notApplicable: false, answeredAt: NOW }] }
-    // A court paper prints a cause title whose court and bench lines must not be blank, so a clean matter fills both.
-    // A notice prints no cause title.
-    const court = definition.family === 'notice' ? {} : { caseDetails: { court: 'Invented Court', bench: 'Invented Bench' } }
     // A required date blocks the download when it is empty, so a clean matter carries a date in each required date field.
     const dateValues = Object.fromEntries(definition.dateFields.filter((field) => field.required === true)
       .map((field) => [field.key, '2031-05-06']))
+    // A court paper's cause-title heading stops the download when its court or bench line would print blank, so a
+    // clean matter names both; a notice prints no cause title and leaves them out.
+    const court = definition.family === 'notice' ? {} : { caseDetails: { court: 'Invented Court', bench: 'Invented Bench' } }
     // Decision (first-parties): a paper that prints a cause title is held back before download while either side has
     // no named party, so a clean matter names both sides. A notice's sides are its sender and its addressee.
     const noticeParties: Partial<Pick<MatterBodyV1, 'parties'>> = {
@@ -212,7 +212,15 @@ describe('the export gate of another document type', () => {
         sec(one.key, [{ id: `${one.key}-p1`, text: `Invented ${one.key} text.`, factIds: [], basis: 'records' }])]))
       return { ...emptyMatter(), docTypeId: definition.id, sections, dateValues, ...noticeParties, ...court,
         docAnswers: { court: 'In the Court of the Civil Judge (Senior Division), Lucknow',
-          suit_number: 'Original Suit No. 17 of 2031' } }
+          suit_number: 'Original Suit No. 17 of 2031', subject_matter: 'Invented plot 5',
+          act_restrained: 'Invented demolition of the boundary wall' } }
+    }
+    // A condonation application has no printed place for its typed dates: a clean one states them in its text.
+    if (definition.id === 'condonation_application') {
+      const sections = Object.fromEntries(definition.sections.map((one) => [one.key,
+        sec(one.key, [{ id: `${one.key}-p1`, text: `Invented text dated 2 February 2026.`, factIds: [], basis: 'records' }])]))
+      return { ...emptyMatter(), docTypeId: definition.id, sections, dateValues, ...filedUnder,
+        docAnswers: { filed_under: 'Section 1 of the Made-up Act' } }
     }
     // A required question must be answered before the download, so a clean matter answers each one it asks.
     const answers = Object.fromEntries(definition.questions.filter((q) => q.required === true)
@@ -232,6 +240,21 @@ describe('the export gate of another document type', () => {
         ...court, dateValues, ...filedUnder, docAnswers: answers,
         annexures: [{ id: 'made-up-1', label: 'A-1', description: 'Invented copy of the decision', date: null,
           attached: true, scanned: false, impugned: true }] }
+  }
+
+  // Decision (counter-affidavit-respondent): a counter affidavit with no respondent on the register is refused, so a
+  // clean one names the respondent it answers for.
+  const gateMatter = (definition: DocTypeDefinition): MatterBodyV1 => {
+    const m = baseGateMatter(definition)
+    // The stay vacation's cause title prints the court, the bench and the case number, and the gate stops the
+    // download while they are blank, so a clean one carries them.
+    if (definition.id === 'interim_order_application') {
+      return { ...m, caseDetails: { court: 'Invented High Court', bench: 'Invented Bench',
+        caseNumber: 'Invented No. 1 of 2026' } }
+    }
+    if (definition.id !== 'counter_affidavit') return m
+    return { ...m, parties: [{ id: 'r1', role: 'respondent' as const, order: 1, name: 'Mirel Tandakar',
+      aliases: [], description: '' }] }
   }
 
   for (const id of AFTER_V1) {
@@ -271,7 +294,8 @@ describe('the export gate of another document type', () => {
       const g = gate({ matter: gateMatter(definition), documentId: definition.id })
       expect(g.canExport, definition.id).toBe(true)
       // A clean matter of a type whose sections must be written has all its sections written, so none is reported missing.
-      const missing = definition.sections.some((one) => one.blocksWhenEmpty === true) ? [] : requiredSectionsOf(definition)
+      const missing = definition.sections.some((one) => one.blocksWhenEmpty === true)
+        || definition.id === 'condonation_application' ? [] : requiredSectionsOf(definition)
       expect(g.items.find((i) => i.id === 'sections_missing')?.detail, definition.id).toEqual(missing)
     }
   })

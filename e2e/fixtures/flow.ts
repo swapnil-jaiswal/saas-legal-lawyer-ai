@@ -421,6 +421,40 @@ export const setStoredTemplateId = async (page: Page, title: string, templateId:
   expect(done, 'the stored draft was found').toBe(true);
 };
 
+/**
+ * Takes the paperLayout mark off one stored draft straight in the account's IndexedDB, so the reopened draft is an
+ * old draft (no paperLayout) as a draft written in an earlier build would be.
+ */
+export const removeStoredPaperLayout = async (page: Page, title: string): Promise<void> => {
+  const args = JSON.stringify({ dbName: `arzi-${ACCOUNT_SUB}`, title });
+  const done = await page.evaluate<boolean>(`(async ({ dbName, title }) => {
+    const db = await new Promise((resolve, reject) => {
+      const open = indexedDB.open(dbName);
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    const tx = db.transaction('drafts', 'readwrite');
+    const store = tx.objectStore('drafts');
+    const records = await new Promise((resolve, reject) => {
+      const all = store.getAll();
+      all.onsuccess = () => resolve(all.result);
+      all.onerror = () => reject(all.error);
+    });
+    const record = records.find((r) => r.meta.title === title);
+    if (record === undefined) return false;
+    const body = { ...record.body };
+    delete body.paperLayout;
+    store.put({ ...record, body }, record.meta.id);
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+    return true;
+  })(${args})`);
+  expect(done, 'the stored draft was found').toBe(true);
+};
+
 // ---- the downloaded file --------------------------------------------------------------------------------------
 
 /** Node's raw inflate stands in for the browser's DecompressionStream('deflate-raw'); the reader is the app's own. */

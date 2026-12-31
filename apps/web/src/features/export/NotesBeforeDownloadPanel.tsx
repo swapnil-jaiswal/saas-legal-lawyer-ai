@@ -25,6 +25,8 @@ export interface NotesBeforeDownloadPanelProps {
   onMoveUp?: (note: DownloadNote, byKeyboard: boolean) => void
   /** The row number a row was just moved to, said in a line of its own until the list of dates changes again. */
   movedTo?: number | null
+  /** Places of parts that stop the download: such a part offers no "Leave blank". */
+  blockedParts?: readonly string[]
 }
 
 /** The line that says a row was moved. It takes the keyboard when the pressed button goes with its note. */
@@ -34,7 +36,7 @@ const pageStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', mi
 
 const sectionStyle: CSSProperties = { ...pageStyle, marginBottom: 16 }
 
-const headingStyle: CSSProperties = { fontSize: 18, margin: '0 0 6px' }
+const headingStyle: CSSProperties = { fontSize: '1.125rem', margin: '0 0 6px' }
 
 const listStyle: CSSProperties = { ...pageStyle, listStyle: 'none', margin: 0, padding: 0 }
 
@@ -50,7 +52,7 @@ const buttonStyle: CSSProperties = {
   maxWidth: '100%',
   minHeight: 44,
   padding: '10px 0',
-  fontSize: 16,
+  fontSize: '1rem',
   marginRight: 24,
   marginTop: 4,
 }
@@ -129,9 +131,10 @@ export const noteSentence = (t: T, note: DownloadNote): string => {
     case 'verification_reference':
       return t('notes_before_download.kind.verification_reference')
     case 'deponent_particulars':
-      return t(note.detail === 'parentage' ? 'notes_before_download.kind.deponent_particulars.parentage'
-        : note.detail === 'address' ? 'notes_before_download.kind.deponent_particulars.address'
-          : 'notes_before_download.kind.deponent_particulars.age')
+      return t(note.detail === 'name' ? 'notes_before_download.kind.deponent_particulars.name'
+        : note.detail === 'parentage' ? 'notes_before_download.kind.deponent_particulars.parentage'
+          : note.detail === 'address' ? 'notes_before_download.kind.deponent_particulars.address'
+            : 'notes_before_download.kind.deponent_particulars.age')
     case 'capacity_unplaced':
       return t('notes_before_download.kind.capacity_unplaced')
     case 'notice_opening_printed': {
@@ -139,7 +142,9 @@ export const noteSentence = (t: T, note: DownloadNote): string => {
       return t(note.detail !== '' && Object.hasOwn(UI_CATALOGUE, key) ? key : 'notes_before_download.kind.notice_opening_printed')
     }
     case 'typed_answer_unprinted': {
-      const [label = '', answer = ''] = note.detail.split('|')
+      const cut = note.detail.indexOf('|')
+      const label = cut === -1 ? note.detail : note.detail.slice(0, cut)
+      const answer = cut === -1 ? '' : note.detail.slice(cut + 1)
       return t('notes_before_download.kind.typed_answer_unprinted', { label, answer })
     }
     default:
@@ -180,8 +185,8 @@ export const noteAnchor = (note: DownloadNote): string => {
 }
 
 const NoteRow: FC<{ note: DownloadNote; t: T; onOpen: (note: DownloadNote) => void; onLeave?: (note: DownloadNote) => void;
-  onRestore?: (note: DownloadNote) => void; onMoveUp?: NotesBeforeDownloadPanelProps['onMoveUp'] }> = (
-  { note, t, onOpen, onLeave, onRestore, onMoveUp }) => {
+  onRestore?: (note: DownloadNote) => void; onMoveUp?: NotesBeforeDownloadPanelProps['onMoveUp']; leaveOff?: boolean }> = (
+  { note, t, onOpen, onLeave, onRestore, onMoveUp, leaveOff }) => {
   const rowId = useId()
   const sentence = noteSentence(t, note)
   const place = notePlace(t, note)
@@ -202,7 +207,7 @@ const NoteRow: FC<{ note: DownloadNote; t: T; onOpen: (note: DownloadNote) => vo
       <button type="button" className="btn-quiet" style={buttonStyle} onClick={() => { onOpen(note); }}>
         {t('polish_q2.notes.edit', { target: place })}
       </button>
-      {onLeave === undefined ? null : (
+      {onLeave === undefined || leaveOff === true ? null : (
         <button type="button" className="btn-quiet" style={buttonStyle} onClick={() => { onLeave(note); }}
           aria-describedby={placeRepeats ? `${rowId}-note` : `${rowId}-note ${rowId}-place`}>
           {t('polish_q2.notes.leave_blank')}
@@ -223,7 +228,7 @@ const NoteRow: FC<{ note: DownloadNote; t: T; onOpen: (note: DownloadNote) => vo
  * already read never comes back into sight on its own.
  */
 export const NotesBeforeDownloadPanel: FC<NotesBeforeDownloadPanelProps> = (
-  { notes, left, onOpen, onLeave, onRestore, onMoveUp, movedTo = null }) => {
+  { notes, left, onOpen, onLeave, onRestore, onMoveUp, movedTo = null, blockedParts = [] }) => {
   const t = useT()
   const framing = useContext(NotesFramingContext)
   const [openLeft, setOpenLeft] = useState(false)
@@ -266,7 +271,9 @@ export const NotesBeforeDownloadPanel: FC<NotesBeforeDownloadPanelProps> = (
             // A section out of date is settled by approving or redrafting it. Left aside, the note would stay away
             // the next time a fact changed, because the words it is remembered by are the same.
             <NoteRow key={note.key} note={note} t={t} onOpen={onOpen}
-              onLeave={note.kind === 'section_stale' ? undefined : onLeave} onMoveUp={onMoveUp} />
+              onLeave={note.kind === 'section_stale' ? undefined : onLeave} onMoveUp={onMoveUp}
+              leaveOff={note.kind === 'part_missing'
+                && (blockedParts.includes(note.place) || blockedParts.includes(note.sectionId))} />
           ))}
         </ul>
       )}

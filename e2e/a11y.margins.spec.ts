@@ -110,6 +110,14 @@ const openExport = async (page: Page): Promise<void> => {
   await expect(page.getByRole('heading', { name: 'Export', exact: true })).toBeVisible();
 };
 
+/** The one fold of the shorter Check and download screen: its settings sit under it, closed at first. One press. */
+const openMore = async (page: Page): Promise<void> => {
+  const more = page.getByRole('button', { name: /^(More checks and settings|और जाँचें और सेटिंग)$/ });
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
+  await more.click();
+  await expect(more).toHaveAttribute('aria-expanded', 'true');
+};
+
 for (const width of WIDTHS) {
   test(`page margins: named group, keyboard order, visible focus and linked error (${width}px)`, async ({ page }) => {
     await page.setViewportSize({ width, height: 860 });
@@ -118,6 +126,7 @@ for (const width of WIDTHS) {
     await signIn(page);
     await openNewDraft(page, `Invented a11y margins writ ${width}`);
     await openExport(page);
+    await openMore(page);
 
     const panel = page.getByRole('tablist', { name: 'Workspace' }).locator('xpath=..');
     const group = page.getByRole('group', { name: 'Margins (inches)' });
@@ -175,6 +184,7 @@ test('page margins in Hindi: named group, linked error and reset (1280px)', asyn
   await expect(page.getByRole('tab', { name: 'सार', exact: true })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('tab', { name: 'जाँच और डाउनलोड', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'निर्यात', exact: true })).toBeVisible();
+  await openMore(page);
 
   const group = page.getByRole('group', { name: 'हाशिए (इंच)' });
   await expect(group).toBeVisible();
@@ -207,6 +217,7 @@ test('a saved margin outside 0.25 to 3 inches is announced or tied to the margin
   await signIn(page);
   await reopenDraft(page, title);
   await openExport(page);
+  await openMore(page);
 
   const note = page.getByText('A saved margin of 3.15 in was outside 0.25 to 3 in, so the court default is used.');
   await expect(note).toBeVisible();

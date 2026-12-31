@@ -4,7 +4,7 @@
 // number of named parties (the bracket plural, or the labels-by-count word). Where the title prints the template's own
 // pair the helper returns null and the request stays as it was.
 import type { DocTypeDefinition } from './doctype';
-import type { MatterBodyV1 } from './matter';
+import type { MatterBodyV1, PaperSides } from './matter';
 import { markRowWordsOwned } from './appRowTitles';
 import { causeSideLabelsWithOrigin } from './causeLabels';
 import { realParties } from './hiddenWords';
@@ -88,4 +88,40 @@ export const paperSideWordAnswer = (
       + (appeal ? 'जहाँ सामग्री निचली अदालत की बात करती है, वहाँ उस अदालत के पक्षों के लिए उसी अदालत द्वारा प्रयोग किए गए नाम '
         + '(जैसे plaintiff, defendant, petitioner या respondent) उस अदालत के विवरण के भाग के रूप में वैसे ही रहेंगे। ' : '')
       + ban }, owned);
+};
+
+// One side's plain word for one named party or for several: the title's own label with the leader dots dropped and
+// its plural bracket resolved by the title's own rule (partyLabel), so no bracket is left in the word.
+const plainSideWord = (label: string, count: 1 | 2): string => bareWord(partyLabel(label, count));
+
+/**
+ * The plain words both sides print by, for one named party and for several, in the paper's language, from the same
+ * source as the title (causeSideLabelsFor). Null wherever the title prints the template's pair, for a notice and for
+ * an old draft, so the request stays as it was. Never reads an answer, a fact or any typed text.
+ */
+export const paperSidesFor = (
+  definition: DocTypeDefinition,
+  matter: MatterBodyV1,
+): PaperSides | null => {
+  if (definition.family === 'notice') return null;
+  // An old draft (no paperLayout 2) keeps the request it sent before this field existed.
+  if (!isNewPaperLayout(matter)) return null;
+  const labelsAndOrigin = causeSideLabelsWithOrigin(definition, matter);
+  if (labelsAndOrigin === undefined) return null;
+  const labels = labelsAndOrigin.labels;
+  // The title prints the whole side pair in Hindi only when every side of the type has its exact Hindi word;
+  // otherwise every side prints its English label. The words are the ones the title prints.
+  const hindi = printLanguageOf(matter) === 'hi';
+  const englishSides = [labels.petitioner, labels.respondent,
+    ...(labels.proforma === undefined ? [] : [labels.proforma])];
+  const sidesHindi = hindi && englishSides.every((label) => hindiPartyLabel(label) !== null);
+  const wordOf = (label: string): string => (sidesHindi ? hindiPartyLabel(label) ?? label : label);
+  const first = wordOf(labels.petitioner);
+  const second = wordOf(labels.respondent);
+  const sides: PaperSides = {
+    petitioner: { one: plainSideWord(first, 1), many: plainSideWord(first, 2) },
+    respondent: { one: plainSideWord(second, 1), many: plainSideWord(second, 2) },
+  };
+  const words = [sides.petitioner.one, sides.petitioner.many, sides.respondent.one, sides.respondent.many];
+  return words.some((word) => word === '') ? null : sides;
 };

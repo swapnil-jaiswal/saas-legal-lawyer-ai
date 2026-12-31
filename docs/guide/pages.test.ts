@@ -407,7 +407,7 @@ export const PAGES: readonly PageSpec[] = [
       'Every output is a first draft. Read it through and check it before you rely on it.',
       'Not checked by the app',
       'Text may not be sent to the model',
-      'Some case details are empty. Fill them in under Brief, or the file will show a line to write on.',
+      "Some details are empty. Fill them in under Brief: court details in Case details, the deponent's age, parentage and address in Parties, or a blank line prints.",
     ],
   },
   {
@@ -695,7 +695,7 @@ export const PAGES: readonly PageSpec[] = [
       'Paper size',
       'Legal (F.S.)',
       'A4',
-      'Lucknow Bench (provisional)',
+      'Lucknow Bench',
       'Delhi High Court',
       'Check and download',
       'Export',
@@ -1108,7 +1108,7 @@ export const PAGES: readonly PageSpec[] = [
   {
     file: '36-cheque-dates.md',
     subject: 'the cheque dates',
-    mustSay: ['Coming soon. This is switched off for now.', 'has not yet confirmed', 'Do not rely on this day', 'calendar file'],
+    mustSay: ['The advocate must check each date', 'The box names the rule it uses', 'Do not rely on this day', 'calendar file'],
     mustQuote: ['Brief', 'Court and counsel', 'Dates this document type asks for', 'Download Word file', 'Check and download'],
   },
   {

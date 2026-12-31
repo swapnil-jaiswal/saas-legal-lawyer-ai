@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { translate } from '@arzi/core/i18n';
 import type { Question } from '@arzi/core/matter';
 import { emptyMatter } from '@arzi/core/matterOps';
 import { alreadyAnswered, answerQuestionGroup, dismissQuestionGroup, firstGroups, groupQuestions, questionGroupIds,
-  questionKey, restGroups, visibleOpenGroups } from './questionGroups';
+  questionKey, restGroups, sectionName, visibleOpenGroups } from './questionGroups';
 
 const at = '2026-03-01T08:00:00.000Z';
 const q = (id: string, text: string, sectionId: Question['sectionId'] = 'facts',
@@ -274,6 +275,13 @@ describe('questionGroups', () => {
     expect(groups[0]?.seemsAnsweredIn).toEqual(['parties']);
     expect(firstGroups(groups)).toEqual([]);
     expect(restGroups(groups).map((g) => g.question.id)).toEqual(['q1', 'q2']);
+  });
+
+  it('names the reply section of a replication when no document type is given', () => {
+    const t = ((key: string) => translate('en', key as Parameters<typeof translate>[1])) as Parameters<typeof sectionName>[0];
+    expect(sectionName(t, 'reply')).toBe('Reply to the written statement');
+    expect(sectionName(t, 'reply', 'replication')).toBe('Reply to the written statement');
+    expect(sectionName(t, 'reply', 'rejoinder')).toBe('Reply to the replication');
   });
 
   it('dismisses every open question of the group', () => {

@@ -339,6 +339,8 @@ describe('no hidden word changes anything', () => {
   // Re-taken for the wider annexure columns of the index and the list of dates (intended): with the old widths put back
   // the digest was the old one.
   const V15_DOC_SHA = '1d5ee0cdb916d9a2938e50d5294a2601ac799f830ee76579d0d52cd53c7b4728'
+  // The same paper built as a new draft (paperLayout 2): the new print of 1.58.0.
+  const V15_DOC_SHA_NEW = 'b56a2969340ba49d01c317b184b4be9d671a56fb454be44fb20fe6ab3f98ae78'
 
   it('gives the byte-identical request body of a matter without hidden words', () => {
     const m = oldMatter()
@@ -350,6 +352,11 @@ describe('no hidden word changes anything', () => {
     // The role of a line in the memo of parties came later and is never printed: all else is as it was in 1.5.
     const withoutRole = (key: string, value: unknown): unknown => (key === 'role' ? undefined : value)
     expect(sha256Hex(JSON.stringify(buildDoc(oldMatter()), withoutRole))).toBe(V15_DOC_SHA)
+  })
+
+  it('gives the same new-draft document parts of a matter without hidden words', () => {
+    const withoutRole = (key: string, value: unknown): unknown => (key === 'role' ? undefined : value)
+    expect(sha256Hex(JSON.stringify(buildDoc({ ...oldMatter(), paperLayout: 2 }), withoutRole))).toBe(V15_DOC_SHA_NEW)
   })
 })
 

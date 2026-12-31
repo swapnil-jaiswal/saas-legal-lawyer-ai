@@ -67,6 +67,40 @@ describe('ReadingPanel, words a reader and a browser test see', () => {
     expect(await screen.findByText('Paras 3 and 12 were not read')).toBeTruthy()
   })
 
+  it('names the pages not read in page order when the pages arrive out of order', async () => {
+    const shuffled: ReadDocument = { name: 'order.pdf', source: 'pdf', pages: [page(5, 'scanned'), page(1), page(4, 'unreadable')] }
+    await pick(props({ readFile: vi.fn(async () => ({ ok: true as const, doc: shuffled })) }))
+    expect(await screen.findByText('Pages 4 and 5 were not read')).toBeTruthy()
+  })
+
+  it('names the pages of the second paper not read in page order too', async () => {
+    const refShuffled: ReadDocument = { name: 'plaint.pdf', source: 'pdf', pages: [page(7, 'scanned'), page(2), page(3, 'unreadable')] }
+    const p = props({
+      readFile: vi.fn(async (file: File) => ({ ok: true as const, doc: file.name === 'plaint.pdf' ? refShuffled : twoUnread })),
+    })
+    render(<ReadingPanel {...p} />)
+    await userEvent.upload(screen.getByLabelText(tEn('reading.file')), new File(['x'], 'order.pdf', { type: 'application/pdf' }))
+    await userEvent.click(await screen.findByRole('button', { name: tEn('reading.task.review') }))
+    await userEvent.upload(await screen.findByLabelText(tEn('reading.reference_label')), new File(['y'], 'plaint.pdf', { type: 'application/pdf' }))
+    expect(await screen.findByText('Pages 3 and 7 were not read')).toBeTruthy()
+  })
+
+  it('names the pages of the second paper whose damaged Hindi part was left out', async () => {
+    const refLeft: ReadDocument['pages'] = [
+      { ref: { kind: 'page', n: 4 }, status: 'read', text: 'Text of page 4.', leftOut: 'hindi' },
+      page(5),
+    ]
+    const refDoc: ReadDocument = { name: 'plaint.pdf', source: 'pdf', pages: refLeft }
+    const p = props({
+      readFile: vi.fn(async (file: File) => ({ ok: true as const, doc: file.name === 'plaint.pdf' ? refDoc : twoUnread })),
+    })
+    render(<ReadingPanel {...p} />)
+    await userEvent.upload(screen.getByLabelText(tEn('reading.file')), new File(['x'], 'order.pdf', { type: 'application/pdf' }))
+    await userEvent.click(await screen.findByRole('button', { name: tEn('reading.task.review') }))
+    await userEvent.upload(await screen.findByLabelText(tEn('reading.reference_label')), new File(['y'], 'plaint.pdf', { type: 'application/pdf' }))
+    expect(await screen.findByText(/Page 4 of the second paper, a damaged Hindi part was left out/)).toBeTruthy()
+  })
+
   it('says nothing about pages not read when every page was read', async () => {
     await pick(props({ readFile: vi.fn(async () => ({ ok: true as const, doc: allRead })) }))
     expect(await screen.findByRole('button', { name: tEn('reading.task.summary') })).toBeTruthy()

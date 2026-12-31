@@ -39,6 +39,29 @@ function setup(over: Partial<Parameters<typeof PaperSheet>[0]> = {}) {
   return { props, ...render(<PaperSheet {...props} />) };
 }
 
+describe('PaperSheet: the next section to draft', () => {
+  it('presses the same Draft as the card: calls onDraftSection, not a switch to Edit sections, and offers the next one after', async () => {
+    const onOpenSection = vi.fn();
+    const onDraftSection = vi.fn();
+    const { props, rerender } = setup({ sections: {}, onOpenSection, onDraftSection });
+    await userEvent.click(screen.getByRole('button', { name: 'Draft the next section: Synopsis' }));
+    expect(onDraftSection).toHaveBeenCalledWith('synopsis');
+    expect(onOpenSection).not.toHaveBeenCalled();
+    // Once Synopsis is drafted, the same place offers the next undrafted one.
+    rerender(<PaperSheet {...props} sections={{ synopsis }} onOpenSection={onOpenSection} onDraftSection={onDraftSection} />);
+    expect(screen.getByRole('button', { name: 'Draft the next section: Grounds' })).toBeInTheDocument();
+  });
+
+  it('the empty row\'s own "Draft <section>" opens the same sheet, not Edit sections', async () => {
+    const onOpenSection = vi.fn();
+    const onDraftSection = vi.fn();
+    setup({ sections: {}, onOpenSection, onDraftSection });
+    await userEvent.click(screen.getByRole('button', { name: 'Draft Synopsis' }));
+    expect(onDraftSection).toHaveBeenCalledWith('synopsis');
+    expect(onOpenSection).not.toHaveBeenCalled();
+  });
+});
+
 describe('PaperSheet', () => {
   it('shows the reading-view label at the top', () => {
     setup();
@@ -130,13 +153,13 @@ describe('PaperSheet', () => {
     expect(within(section).getByRole('button', { name: 'Draft Grounds' })).toBeInTheDocument();
   });
 
-  it('offers one primary at the top for the next section to draft, in page order, and none when all are drafted', async () => {
+  it('offers the next section to draft plain on top, so the header next line stays the one filled button', async () => {
     const { props, unmount } = setup({ sections: {} });
     const sheet = screen.getByRole('article', { name: 'Reading view' });
     const next = within(sheet).getByRole('button', { name: 'Draft the next section: Synopsis' });
-    expect(next).toHaveClass('btn-primary');
+    expect(next).not.toHaveClass('btn-primary');
     expect((next as HTMLElement).style.minHeight).toBe('var(--tap-target, 44px)');
-    expect(sheet.querySelectorAll('.btn-primary')).toHaveLength(1);
+    expect(sheet.querySelectorAll('.btn-primary')).toHaveLength(0);
     await userEvent.click(next);
     expect(props.onOpenSection).toHaveBeenCalledWith('synopsis');
     unmount();
@@ -295,19 +318,13 @@ describe('PaperSheet', () => {
     expect(screen.getByText('Reading view, not the final Word layout')).toBeInTheDocument();
   });
 
-  it('puts "Review <section>" and "Draft the next section" in one row (final design check, item 11)', () => {
+  it('leaves no Review button at the top: the next line carries the review step', () => {
     const onApprove = vi.fn();
     setup({ sections: { grounds }, onApprove });
     const sheet = screen.getByRole('article', { name: 'Reading view' });
-    const row = sheet.querySelector('.paper-sheet__top');
-    expect(row).not.toBeNull();
-    const review = within(row as HTMLElement).getByRole('button', { name: 'Review Grounds' });
-    const next = within(row as HTMLElement).getByRole('button', { name: 'Draft the next section: Synopsis' });
-    expect(review).toHaveStyle({ minHeight: '48px' });
-    expect((next as HTMLElement).style.minHeight).toBe('var(--tap-target, 44px)');
-    // The two edges sit side by side: neither carries a margin that would pull them apart.
-    expect(review).toHaveStyle({ margin: '0px' });
-    expect(next).toHaveStyle({ margin: '0px' });
+    expect(within(sheet).queryByRole('button', { name: /^Review / })).not.toBeInTheDocument();
+    const top = sheet.querySelector('.paper-sheet__top') as HTMLElement | null;
+    if (top !== null) expect(within(top).queryByRole('button', { name: /^Review / })).toBeNull();
   });
 });
 

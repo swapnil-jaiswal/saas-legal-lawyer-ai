@@ -5,6 +5,7 @@
 // the same Hindi give that word. A catalogue word with its English in brackets is screen text and never prints
 // in a court paper.
 import { UI_CATALOGUE } from './i18n';
+import { hindiFixedLine } from './hindiFixedLines';
 import type { PartyRole } from './matter';
 
 export type PrintLanguage = 'en' | 'hi';
@@ -50,6 +51,22 @@ const wordFor = (keys: readonly string[]): string | null => {
 /** The Hindi word for a printed heading, or null when the heading has no Hindi word its catalogue candidates agree on. */
 export const hindiHeading = (heading: string, sectionId?: string, _definitionTitle?: string): string | null =>
   wordFor(keysFor(heading, sectionId));
+
+// The plain Hindi labels of the dates an appeal prints under the memo of parties. The screen catalogue holds each
+// with its English gloss in brackets, so the paper needs its own plain word.
+const PRINT_DATE_LABELS: Readonly<Record<string, string>> = {
+  // translator: check
+  order_date: 'आदेश की तिथि',
+  // translator: check
+  decree_date: 'डिक्री की तिथि',
+  // translator: check
+  copy_applied_date: 'प्रमाणित प्रति के लिए आवेदन की तिथि',
+  // translator: check
+  copy_ready_date: 'प्रमाणित प्रति तैयार होने की तिथि',
+}
+
+/** The Hindi word for a printed date label, or null when the paper has no plain Hindi word for it. */
+export const hindiDateLabel = (key: string): string | null => PRINT_DATE_LABELS[key] ?? null;
 
 // The plain Hindi words for the paper headings added for notices, the general applications and appeals. The screen
 // catalogue holds some of them with the English gloss in brackets (screen text) and none for the others; these words
@@ -156,14 +173,18 @@ export const sameEnglishLabel = (a: string, b: string): boolean => {
  * ellipsis and the bracketed plural of the court format are kept, with '(s)' or '(ies)' written as '(गण)' so the
  * label of a side still follows the number of parties.
  */
-export const hindiPartyLabel = (englishLabel: string): string | null => {
+export const hindiPartyLabel = (englishLabel: string, hindiLines = false): string | null => {
   const label = englishLabel.trim();
   if (label === '') return null;
   const plural = /^(.*?)(\s*\([^)]*\))\s*$/.exec(label);
   const stem = (plural === null ? label : (plural[1] ?? '')).trim();
   const lead = /^[\s.\u2026]*/.exec(stem)?.[0] ?? '';
   const word = stem.slice(lead.length).trim();
-  const wordHindi = hindiWordForEnglish(word);
+  const fromTable = hindiLines && word !== ''
+    ? hindiFixedLine(word, { language: 'hi', hindiLines: true })
+    : word;
+  // The fixed-line table is the proposed wording for a Hindi paper and comes before the catalogue's screen word.
+  const wordHindi = fromTable !== word ? fromTable : hindiWordForEnglish(word);
   if (wordHindi === null) return null;
   const bracket = plural === null ? ''
     : /^\(\s*(?:s|es|ies)\s*\)$/.test((plural[2] ?? '').trim()) ? '(गण)' : (plural[2] ?? '');

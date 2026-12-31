@@ -238,11 +238,21 @@ test('keyboard only: sign in, new draft, facts, questions, one section, approve,
     .toBeGreaterThan(0);
   await expectFocusKept(page, 'the focus is not lost when the section is approved');
 
-  // 10. Check and download, reached by arrow keys on the tab list; the Word file downloads with Enter.
+  // 10. Check and download, reached by arrow keys on the tab list; the Word file downloads with Enter. The paper
+  // still stands open (case details left blank), so the screen offers the deliberate "Download anyway", which asks
+  // once before it makes the file; a ready paper offers the plain "Download Word file" instead.
   await openTabByKeyboard(page, 'Check and download');
   await expect(page.getByRole('heading', { name: 'Export', exact: true })).toBeVisible();
-  await walkTo(page, /^button "Download Word file"$/, { max: 80 });
-  const [file] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Enter')]);
+  await walkTo(page, /^button "Download anyway"$/, { max: 80 });
+  await expect(page.getByRole('button', { name: 'Download Word file', exact: true })).toHaveCount(0);
+  const [file] = await (async () => {
+    await page.keyboard.press('Enter');
+    const ask = page.getByRole('region', { name: 'Download anyway?' });
+    await expect(ask).toBeVisible();
+    await expect(ask).toContainText('This paper still stands open:');
+    await walkTo(page, /^button "Yes, download anyway"$/, { max: 8 });
+    return Promise.all([page.waitForEvent('download'), page.keyboard.press('Enter')]);
+  })();
   expect(file.suggestedFilename()).toMatch(/\.docx$/);
   const path = await file.path();
   expect(path, 'the browser saved the file').not.toBeNull();

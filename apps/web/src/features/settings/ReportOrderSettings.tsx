@@ -9,7 +9,7 @@ import { useReportOrder } from './reportOrderStore';
 
 const styles = {
   panel: { boxSizing: 'border-box', maxWidth: '100%', padding: 16, margin: '0 0 16px' },
-  legend: { margin: '0 0 6px', fontSize: 15, fontWeight: 600 },
+  legend: { margin: '0 0 6px', fontSize: '0.9375rem', fontWeight: 600 },
   note: { margin: '0 0 10px', maxWidth: '100%', overflowWrap: 'anywhere' },
   list: { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' },
   row: { display: 'flex', alignItems: 'center', gap: 8, minHeight: 'var(--tap-row, 0px)', margin: '0 0 6px', minWidth: 0 },

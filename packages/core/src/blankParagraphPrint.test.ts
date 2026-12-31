@@ -75,10 +75,18 @@ describe('a paragraph empty once the export clean-up has run', () => {
     const doc = build(m, 'counter_affidavit')
     const printed = blocksOf(doc).flatMap((b) => (b.kind === 'paragraph' && b.label !== null
       ? [`${b.label}:${b.runs.map((r) => r.text).join('')}`] : []))
+    // An old draft prints the bare number, as 1.57.0 did; a new draft prints the definition's dotted number.
     expect(printed).toContain('1:Invented first paragraph.')
     expect(printed).toContain('2:Invented third paragraph.')
     expect(printed).toContain('3:See __________ and 2.')
     expect(printed.some((line) => line.startsWith('3:See') && line.includes(blank))).toBe(false)
+    const fresh = build({ ...m, paperLayout: 2 }, 'counter_affidavit')
+    const freshPrinted = blocksOf(fresh).flatMap((b) => (b.kind === 'paragraph' && b.label !== null
+      ? [`${b.label}:${b.runs.map((r) => r.text).join('')}`] : []))
+    expect(freshPrinted).toContain('1.:Invented first paragraph.')
+    expect(freshPrinted).toContain('2.:Invented third paragraph.')
+    expect(freshPrinted).toContain('3.:See __________ and 2.')
+    expect(freshPrinted.some((line) => line.startsWith('3.:See') && line.includes(blank))).toBe(false)
   })
 
   it.each(['[[ ]]', '[[]]', '\u200B'])('prints no verification heading, Place and Date, or index row for %j alone', (blank) => {
