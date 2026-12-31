@@ -720,10 +720,11 @@ const samePageValue = (a: unknown, b: unknown): boolean => {
  * sections, the paper choice, the file name preview and the one Download. The checks, the paper control, the note on a
  * layout nobody has confirmed and Download are the parts both panels draw, so the two screens read alike.
  */
-function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklist, onRepair, onAddDemand, onOpenDemandParagraph, openQuestionId, onOpenQuestion, marginError, marginNotes, notesCount }: { t: T;
+function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklist, onRepair, onAddDemand, onOpenDemandParagraph, onOpenParagraph, openQuestionId, onOpenQuestion, marginError, marginNotes, notesCount }: { t: T;
   definition: DocTypeDefinition; answers?: Readonly<Record<string, string | boolean>>;
   exporter: ExportState; selfChecked: boolean; checklist?: ReactNode; notesCount?: number;
   onRepair?(target: string, fold?: string, fieldId?: string): void; onAddDemand?(): void; onOpenDemandParagraph?(): void;
+  onOpenParagraph?(sectionId: string, paragraphId: string): void;
   openQuestionId?: string; onOpenQuestion?(questionId: string): void;
   marginError?: boolean; marginNotes?: readonly number[] }) {
   const lang = useUiLang();
@@ -762,6 +763,7 @@ function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklis
         </h2>
         <ExportChecks gate={exporter.gate} gateText={exporter.gateText} definition={definition}
           selfChecked={selfChecked} notesCount={notesCount} onRepair={onRepair} onAddDemand={onAddDemand}
+          onOpenParagraph={onOpenParagraph}
           onOpenDemandParagraph={onOpenDemandParagraph} openQuestionId={openQuestionId}
           onOpenQuestion={onOpenQuestion} />
         {exporter.gate.canExport ? null : (
@@ -3089,6 +3091,12 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       setFocusParagraph({ sectionId: 'notice_body', paragraphId: target.id, nonce: focusNonceRef.current });
     }
   }, [matter, guard, setStage]);
+  // The notice wording rows: opens the paragraph the gate names, in the cards, with its focus.
+  const onOpenGateParagraph = useCallback((sectionId: string, paragraphId: string): void => {
+    guard(() => { setDraftView('cards'); setStage('draft'); });
+    focusNonceRef.current += 1;
+    setFocusParagraph({ sectionId, paragraphId, nonce: focusNonceRef.current });
+  }, [guard, setStage]);
   const noticeBodyTexts = (revisionInForce(matter.sections.notice_body)?.paragraphs ?? []).map((p) => p.text);
   const noticeBodyDrafted = noticeBodyTexts.some((p) => p.trim() !== '');
   // The button is offered only when a press adds the demand: a body holding a figure or 15 days takes nothing.
@@ -4692,6 +4700,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               checklist={filingChecklist}
               onRepair={onExportRepair}
               onOpenDemandParagraph={onOpenDemandParagraph}
+              onOpenParagraph={onOpenGateParagraph}
               openQuestionId={citationQuestionId}
               onOpenQuestion={openQuestionInDraft}
               notesCount={openNotes.length}
@@ -4708,6 +4717,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
                 marginNotes={marginNotes} notesCount={openNotes.length}
                 selfChecked={freedBySelfCheck(exporter.gate)} checklist={filingChecklist} onRepair={onExportRepair}
                 onAddDemand={canAddDemand ? onAddDemand : undefined} onOpenDemandParagraph={onOpenDemandParagraph}
+                onOpenParagraph={onOpenGateParagraph}
                 openQuestionId={citationQuestionId} onOpenQuestion={openQuestionInDraft} />
               {exportFileTools}
               {/* A document type screen has no fold; the notes still take the blocked heading from the gate (review

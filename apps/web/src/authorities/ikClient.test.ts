@@ -20,7 +20,10 @@ const fake = vi.hoisted(() => {
   return { mask, maskDeep: <T,>(v: T, m: Map_): T => deep(v, (s) => mask(s, m)) as T,
     findUnmasked: (t: string, m: Map_) => m.entries.filter((e) => re(e.original, 'i').test(t)).map((e) => e.original) };
 });
-vi.mock('@arzi/core/masking', () => ({ maskDeep: vi.fn(fake.maskDeep), findUnmasked: vi.fn(fake.findUnmasked), mask: vi.fn(fake.mask) }));
+vi.mock('@arzi/core/masking', async (original) => ({
+  ...await original<Record<string, unknown>>(),
+  maskDeep: vi.fn(fake.maskDeep), findUnmasked: vi.fn(fake.findUnmasked), mask: vi.fn(fake.mask),
+}));
 
 const createIkClient: CreateIkClient = ik.createIkClient;
 const buildOutgoing: BuildOutgoing = outgoing.buildOutgoing;

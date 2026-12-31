@@ -43,7 +43,7 @@ import { unansweredCounterParas } from './rejoinderCoverage';
 import { isNewPaperLayout } from './paperLayout';
 import { NOTICE_FILL, noticeBodyTypedOpening, noticeDateLine, noticeOpening } from './noticeParties';
 import { printLanguageOf } from './hindiPrint';
-import { findNoticeSideWords, noticeSideWordsFor } from './noticeSideWords';
+import { findNoticeCourtWords, findNoticeSideWords, noticeSideWordsFor } from './noticeSideWords';
 
 // The sections that stopped a download on 50aecd18 (their definitions marked blocksWhenEmpty then). A section that
 // only the later text rule (withRequiredSectionsHoldingText) marked blocks in a new draft; in an old draft it warns.
@@ -67,7 +67,7 @@ const OLD_BLOCKING_ITEM_IDS: ReadonlySet<ExportGateItemId> = new Set([
 const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
   'impugned_order_missing', 'appeal_particulars', 'details_missing', 'filed_under_missing', 'required_answer_missing', 'required_date_missing', 'party_role_missing', 'party_side_missing', 'sections_missing', 'verification_missing', 'verification_numbers', 'counter_paragraphs_unanswered', 'dates_unconfirmed', 'dates_not_printed',
   'format_unconfirmed', 'import_pending', 'cheque_demand_missing', 'cheque_demand_unclear', 'cheque_demand_amount',
-  'notice_side_words',
+  'notice_side_words', 'notice_court_words',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left',
   // C6b: the case register items come last and are reported only while the caller hands over registerBlocks.
   'register_undecided', 'register_redraft', 'register_unread'];
@@ -907,10 +907,24 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     ? (revisionInForce(input.matter.sections.notice_body)?.paragraphs ?? []).map((p) => ({ id: p.id, text: p.text }))
     : [];
   const noticeWords = definition?.family === 'notice' ? noticeSideWordsFor(input.matter, document) : null;
-  const noticeSidesFound = [...new Set(noticeBody.flatMap((p) => findNoticeSideWords(p.text)
+  const noticeSideHits = noticeBody.filter((p) => findNoticeSideWords(p.text).length > 0);
+  const noticeSidesFound = [...new Set(noticeSideHits.flatMap((p) => findNoticeSideWords(p.text)
     .map((hit) => (noticeWords?.hindi ? hit.text
       : (hit.side === 'sender' ? 'the petitioner' : 'the respondent')))))];
-  const state: Record<ExportGateItemId, { status: ExportGateItem['status']; detail: readonly string[] }> = {
+  const noticeSidesAt = noticeSideHits[0];
+  // A notice body or subject that speaks to a court: a warning only, for a new notice, naming the words found. No
+  // such check existed before this one, so an old draft is never told of it.
+  const noticeCourtParts = definition?.family === 'notice'
+    ? (['notice_body', 'notice_subject'] as const).flatMap((sectionId) =>
+      (revisionInForce(input.matter.sections[sectionId])?.paragraphs ?? []).map((p) => ({ sectionId, id: p.id, text: p.text })))
+    : [];
+  const noticeCourtHits = noticeCourtParts.filter((p) => findNoticeCourtWords(p.text).length > 0);
+  const noticeCourtFound = definition?.family === 'notice'
+    ? [...new Set(noticeCourtHits.flatMap((p) => findNoticeCourtWords(p.text).map((hit) => hit.text)))]
+    : [];
+  const noticeCourtAt = noticeCourtHits[0];
+  const state: Record<ExportGateItemId, { status: ExportGateItem['status']; detail: readonly string[];
+    paragraph?: ExportGateItem['paragraph'] }> = {
     // A closed citation gate blocks whatever the self-check list says: the hook's own decision comes first. With
     // nothing left blocking, a place that only a self-check freed is a warning, not a pass, so the panel can say that
     // the citation was checked by the advocate and not by the app. An open question from a citation taken out warns
@@ -981,7 +995,11 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     cheque_demand_amount: { status: demandAmount.status, detail: demandAmount.detail },
     // A found word still warns even when its case form is not sure and no change is suggested.
     notice_side_words: { status: noticeSidesFound.length > 0 ? 'warn' : 'pass',
-      detail: noticeSidesFound },
+      detail: noticeSidesFound,
+      ...(noticeSidesAt === undefined ? {} : { paragraph: { sectionId: 'notice_body', paragraphId: noticeSidesAt.id } }) },
+    notice_court_words: { status: noticeCourtFound.length > 0 ? 'warn' : 'pass',
+      detail: noticeCourtFound,
+      ...(noticeCourtAt === undefined ? {} : { paragraph: { sectionId: noticeCourtAt.sectionId, paragraphId: noticeCourtAt.id } }) },
     registry_defects: { status: input.defects.length > 0 ? 'warn' : 'pass',
       detail: input.defects.map((check) => check.id) },
     // A type this build does not know is its own item: the message tells the advocate to update the app, and the
@@ -1009,6 +1027,7 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     && (id === 'cheque_demand_amount' || id === 'cheque_demand_missing' || id === 'cheque_demand_unclear'))
     // Only a new notice is told of its court words: an old draft keeps the list of checks it had.
     && !(id === 'notice_side_words' && (definition?.family !== 'notice' || !isNewPaperLayout(input.matter)))
+    && !(id === 'notice_court_words' && (definition?.family !== 'notice' || !isNewPaperLayout(input.matter)))
     && !(input.matter.docTypeId !== 'writ_rejoinder_affidavit' && id === 'counter_paragraphs_unanswered')
     && (register !== undefined || !REGISTER_ITEMS.includes(id)));
   // The one rule for an old draft: an item of a check that did not exist or could not block on 50aecd18 only warns.
@@ -1016,6 +1035,7 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     id,
     status: state[id].status === 'block' && oldDraft && !OLD_BLOCKING_ITEM_IDS.has(id) ? 'warn' : state[id].status,
     detail: state[id].detail,
+    ...(state[id].paragraph === undefined ? {} : { paragraph: state[id].paragraph }),
   }));
   const blockedBy = items.filter((item) => item.status === 'block').map((item) => item.id);
   const noParty = definition !== null && printsCauseTitle(definition)

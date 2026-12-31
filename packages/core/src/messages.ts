@@ -69,6 +69,7 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   cheque_demand_unclear: 'Check that the notice demands the cheque amount within 15 days of its receipt.',
   cheque_demand_amount: 'The amount demanded in the notice is not the cheque amount. Demand exactly the cheque amount, with interest or costs apart, then export again.',
   notice_side_words: 'The notice body calls the sides the petitioner and the respondent. Replace them with my client or I and you after seeing the changes.',
+  notice_court_words: 'The notice, its subject or its body, speaks to a court. A notice is addressed to a person, not to a court: remove or rewrite the court words named here.',
   registry_defects: 'The defect list has checks that are not done. Do them, then export again.',
   details_missing: 'Some case details are empty. Fill them in under Brief, or the file will show a line to write on.',
   filed_under_missing: 'The provision this document is filed under is not filled in. Enter it in Filed under, then export again.',

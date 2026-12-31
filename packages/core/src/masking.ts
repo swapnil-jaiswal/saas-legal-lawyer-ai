@@ -1836,6 +1836,48 @@ const addressesIn = (typed: string): string[] =>
   collapse(typed).split(ADDRESS).slice(1).map((part) => (part.split(/[\s,]+aged\s/iu)[0] ?? '').replace(/[),.\s]+$/u, '').trim())
     .filter((part) => /\p{N}/u.test(part) && part.split(' ').length >= 2);
 
+// The register entries that are surely only an alias, kept by identity so the map itself looks as before. A copied
+// entry is not one of them and counts as a name.
+const ALIAS_ONLY = new WeakSet<object>();
+export const isAliasOnlyEntry = (entry: unknown): boolean =>
+  typeof entry === 'object' && entry !== null && ALIAS_ONLY.has(entry) && !('hidden' in entry) && !('guard' in entry)
+  && !('typed' in entry);
+
+const letterForm = (text: string): string => withoutNukta(keyOf(text)).replace(/[^\p{L}\p{M}\p{N}]+/gu, '');
+/**
+ * The letters of the aliases that mean nothing else anywhere in the register: they stand in one place only, as the
+ * whole alias of a visible party with a name. The same alias typed twice, a name, a longer alias, a signing-for field,
+ * a party without a name and a hidden word that hold the same letters, also inside a longer word, take the alias out.
+ */
+const onlyAliases = (parties: readonly (Pick<Party, 'name' | 'aliases' | 'signingFor' | 'hidden'>)[]): ReadonlySet<string> => {
+  const aliases: string[] = [];
+  const others: string[] = [];
+  for (const party of parties) {
+    others.push(letterForm(party.name ?? ''), letterForm(party.signingFor ?? ''));
+    const plain = party.hidden !== true && collapse(party.name ?? '') !== '';
+    for (const alias of party.aliases ?? []) {
+      const letters = letterForm(alias ?? '');
+      if (letters === '') continue;
+      if (plain) aliases.push(letters);
+      else others.push(letters);
+    }
+  }
+  const register = `\n${[...aliases, ...others].join('\n')}\n`;
+  return new Set(aliases.filter((letters) => register.indexOf(letters) === register.lastIndexOf(letters)));
+};
+/**
+ * A map worked out from another keeps what is known of its entries: a plain entry with the very spelling and token of
+ * an alias of the first map is that alias. An entry with any mark of its own (hidden, guard, typed) never is.
+ */
+export const keepAliasOnly = (from: MaskMap, to: MaskMap): MaskMap => {
+  const known = from.entries.filter(isAliasOnlyEntry);
+  for (const entry of known.length === 0 ? [] : to.entries) {
+    if (entry.hidden === undefined && entry.guard === undefined && entry.typed === undefined
+      && known.some((one) => one.original === entry.original && one.token === entry.token)) ALIAS_ONLY.add(entry);
+  }
+  return to;
+};
+
 export function buildMaskMapFromParties(parties: (Pick<Party, 'id' | 'name' | 'aliases' | 'signingFor' | 'order' | 'hidden'> & { guard?: true })[]): MaskMap;
 export function buildMaskMapFromParties(parties: (Pick<Party, 'id' | 'name' | 'aliases' | 'signingFor' | 'order' | 'hidden'> & { guard?: true })[]): MaskMap {
   // The parties the advocate registered come first, in register order, then the relatives named inside their entries,
@@ -1935,6 +1977,10 @@ export function buildMaskMapFromParties(parties: (Pick<Party, 'id' | 'name' | 'a
   for (const raw of [...signingTyped.flatMap(relativesIn), ...signingTyped.flatMap(throughIn),
     ...signingTyped.flatMap(addressesIn)]) {
     if (add(raw, tokenFor(next))) next += 1;
+  }
+  const plainAliases = onlyAliases(parties);
+  for (const entry of entries) {
+    if (entry.hidden !== true && plainAliases.has(letterForm(entry.original))) ALIAS_ONLY.add(entry);
   }
   return { entries };
 }
