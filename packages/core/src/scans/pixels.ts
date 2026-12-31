@@ -252,34 +252,52 @@ export const readGround = (plane: GreyPlane): Ground => {
  */
 const largeAreas = (ground: Ground): boolean => {
   const { cols, rows, paper, under, width, height, block, small } = ground
-  // A thin band or stripe across the page, darker than SOLID_SHARE of its paper but not scanner black, is a mark on
-  // the page and not writing: the closing erases it because it is thinner than a stroke. Keep the page grey.
-  for (let y = 0; y < height; y += 1) {
-    const by = Math.min(rows - 1, (y / block) | 0)
-    let run = 0
-    for (let x = 0; x < width; x += 1) {
-      const bx = Math.min(cols - 1, (x / block) | 0)
-      const p = paper[by * cols + bx]!
-      const v = small[y * width + x]!
-      if (v >= p * BORDER_SHARE && v < p * SOLID_SHARE) {
-        run += 1
-        if (run * 2 >= width) return true
-      } else run = 0
+  // A thin band or stripe across the page, darker than SOLID_SHARE of its paper, is a mark on the page and not
+  // writing: the closing erases it because it is thinner than a stroke. Keep the page grey. An evenly black band
+  // along a whole page edge is a scanner's border and is cut off as before, so it is skipped.
+  const stripe = (acrossX: boolean): boolean => {
+    const across = acrossX ? width : height
+    const along = acrossX ? height : width
+    const marks = new Uint8Array(along)
+    const black = new Uint8Array(along)
+    for (let line = 0; line < along; line += 1) {
+      let run = 0
+      let mid = 0
+      for (let step = 0; step < across; step += 1) {
+        const x = acrossX ? step : line
+        const y = acrossX ? line : step
+        const bx = Math.min(cols - 1, (x / block) | 0)
+        const by = Math.min(rows - 1, (y / block) | 0)
+        const p = paper[by * cols + bx]!
+        const v = small[y * width + x]!
+        if (v < p * SOLID_SHARE) {
+          run += 1
+          if (v >= p * BORDER_SHARE) mid = 1
+          if (run * 2 >= across) marks[line] = 1
+        } else {
+          run = 0
+          mid = 0
+        }
+      }
+      black[line] = marks[line] === 1 && mid === 0 ? 1 : 0
     }
-  }
-  for (let x = 0; x < width; x += 1) {
-    const bx = Math.min(cols - 1, (x / block) | 0)
-    let run = 0
-    for (let y = 0; y < height; y += 1) {
-      const by = Math.min(rows - 1, (y / block) | 0)
-      const p = paper[by * cols + bx]!
-      const v = small[y * width + x]!
-      if (v >= p * BORDER_SHARE && v < p * SOLID_SHARE) {
-        run += 1
-        if (run * 2 >= height) return true
-      } else run = 0
+    for (let line = 0; line < along; line += 1) {
+      if (marks[line] !== 1) continue
+      let end = line
+      while (end + 1 < along && marks[end + 1] === 1) end += 1
+      if (line === 0 || end === along - 1) {
+        let dark = 0
+        for (let i = line; i <= end; i += 1) if (black[i] === 1) dark += 1
+        if (dark * 2 >= end - line + 1) {
+          line = end
+          continue
+        }
+      }
+      return true
     }
+    return false
   }
+  if (stripe(true) || stripe(false)) return true
   const patch = new Uint8Array(cols * rows)
   const mid = new Uint8Array(cols * rows)
   for (let at = 0; at < patch.length; at += 1) {
