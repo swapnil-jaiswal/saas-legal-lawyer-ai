@@ -750,8 +750,8 @@ export const checkAnnexures: CheckAnnexuresFn = (m: M.MatterBodyV1, t: CourtTemp
     if (!listedByLabel.has(identity)) listedByLabel.set(identity, annexure)
   }
 
-  // A new draft may hold a row under an older spelling of the same number ("Annexure 1" beside a template that
-  // writes "Annexure No. {n}"). Its stored label is never changed here; for the check alone, a sentence that names
+  // A new draft may hold a row under an older spelling of the same number (a label written
+  // before the template's pattern changed). Its stored label is never changed here; for the check alone, a sentence that names
   // the number names this row too. An old draft keeps its report as it was.
   const numbers = numbersByLabel(labelOf)
   const namedByNumber = new Map<number, AnnexureReference[]>()
