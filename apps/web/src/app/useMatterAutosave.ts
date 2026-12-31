@@ -1021,12 +1021,28 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
       setNotice(AUTOSAVE_UNREADABLE);
       return;
     }
+    // A sync that folded another device's text into this draft keeps the words this editor had saved as a conflict
+    // copy of it: the screen takes up the other text, and the copy's line says where the words went. The copy is
+    // named only when it holds this editor's own saved words, so a copy of any other text says nothing here.
+    let keptAs: string | null = null;
+    const before = baseRef.current;
+    if (!sameBody(record.body, before.body)) {
+      try {
+        const found = (await store.all()).find((one) => one.meta.id !== before.meta.id && one.meta.deleted !== true
+          && (one.meta as { conflictOf?: unknown }).conflictOf === before.meta.id
+          && readMatter(one.body).ok && sameBody(one.body, before.body));
+        keptAs = found?.meta.id ?? null;
+      } catch {
+        keptAs = null;
+      }
+    }
     // Taken up, so the line that said a change was on its way goes away with it, and so does the badge of words
     // this editor no longer holds unsaved.
     takeOther(record);
     setNotice(null);
     setCopyUnsaved(false);
-  }, [noteShown, store, deviceId, now, newId, takeOther, setNotice, setUnreadable, setCopyUnsaved]);
+    if (keptAs !== null) setConflictCopyId(keptAs);
+  }, [noteShown, store, deviceId, now, newId, takeOther, setConflictCopyId, setNotice, setUnreadable, setCopyUnsaved]);
   // The write above asks for a reload once its store is quiet; the newest callback is the one it calls.
   reloadRef.current = reload;
 
