@@ -46,6 +46,15 @@ describe('earlierPetitionStatement', () => {
     expect(earlierPetitionStatement(matter({ interview: [hindi] }))).toBe('none_filed')
   })
 
+  it.each([
+    'आदेश को किसी पूर्व कार्यवाही में चुनौती नहीं दी गई।',
+    'इस आदेश को किसी पूर्व कार्यवाही में चुनौती नहीं दी गई।',
+  ])('reads a written Hindi no answer without the leading word as none_filed: %j', (text) => {
+    const hindi = { ...answer, answer: text }
+    expect(earlierPetitionChoice(matter({ interview: [hindi] }))).toBe('none_filed')
+    expect(earlierPetitionStatement(matter({ interview: [hindi] }))).toBe('none_filed')
+  })
+
   it('leaves an affirmative written answer unanswered without a filed choice', () => {
     const yes = { ...answer, answer: 'Yes, the order was challenged in an earlier proceeding.' }
     expect(earlierPetitionStatement(matter({ interview: [yes] }))).toBe('unset')
