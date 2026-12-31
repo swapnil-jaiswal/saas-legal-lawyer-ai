@@ -226,6 +226,11 @@ describe('the same results on 200 seeded drafts', () => {
     // blanks and the joined pieces' checks alter what some of the 200 seeded drafts print and report; the digest is
     // re-taken on the joined tree.
     // Retaken on the joined tree: the seeded checks keep the same results (digest 88a42ada).
-    expect((digest >>> 0).toString(16)).toBe('b78d3a90');
+    // Changed again in the join of release 1.56.1 (aa2827056, commit b00b2cb11 "Release 1.56.1: complete details
+    // before a download, dates in words, clearer repair links"): the release limits the affidavit opening's
+    // deponent age, parentage and address blanks to a new draft (paperLayout 2); an old draft without the mark
+    // keeps its warning and names none of those three. Every seeded draft is an old draft, so those three labels
+    // leave the gate's details report and every other result is byte for byte the same.
+    expect((digest >>> 0).toString(16)).toBe('5e0327a6');
   }, 120000);
 });
