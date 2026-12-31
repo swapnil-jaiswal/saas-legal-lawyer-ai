@@ -13,7 +13,7 @@ import type {
 import type { Env } from './env'
 import type { Bonus, CreateAdminLedger, AdminLedger, AdminRouteDeps } from './signaturesAdmin'
 import type { AdminLaterLedger } from './signaturesAdminLater'
-import { JSON_HEADERS, corsHeaders, errorResponse } from './http'
+import { JSON_HEADERS, corsHeaders, errorResponse, isJsonContentType } from './http'
 import { parseModelConfig } from './config'
 import { parseModelsConfig } from './modelsConfig'
 import { createPromptStore, promptNameFor } from './prompts'
@@ -506,6 +506,13 @@ const authOperation = (pathname: string): AuthOperation | null => {
   }
 }
 
+/** The POST routes whose body is JSON: every route that reads a body except the admin gate (its own 404 rule). */
+const jsonPostPath = (pathname: string): boolean =>
+  pathname === REQUEST_MORE_PATH || pathname === API_PREFIX + '/model' || pathname === READING_PATH
+  || pathname === READING_ESTIMATE_PATH || pathname === DICTATE_PATH || ikOperation(pathname) !== null
+  || pathname === AUTH_CODE_PATH || pathname === AUTH_RENEW_PATH || pathname === AUTH_SIGN_OUT_PATH
+  || pathname === AUTH_DISCONNECT_PATH
+
 const authDeps = async (deps: RouterDeps, env: Env, cors: Record<string, string>, state: RequestState): Promise<AuthRouteDeps> => {
   const secret = env.GOOGLE_CLIENT_SECRET
   const oauth = secret === undefined || secret === ''
@@ -630,6 +637,10 @@ const route = async (req: Request, env: Env, deps: RouterDeps, state: RequestSta
 
   try {
     const { pathname } = new URL(req.url)
+    // Every JSON route takes a JSON body only: another content type is refused before any route runs.
+    if (req.method === 'POST' && jsonPostPath(pathname) && !isJsonContentType(req)) {
+      return errorResponse('bad_request', MESSAGES.badRequest, cors)
+    }
     if (pathname === API_PREFIX + '/health') {
       if (req.method !== 'GET') return errorResponse('method_not_allowed', MESSAGES.methodNotAllowed, cors)
       const body: HealthResponse = { ok: true, version: env.RELEASE_VERSION }

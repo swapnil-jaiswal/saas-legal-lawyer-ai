@@ -36,7 +36,7 @@ In the "Brief" stage, open "Questions about the case". The panel "Questions this
 
 **What it prints.** The cause title, then the Application, then the Prayer in its own numbered run, then the "Affidavit in support". The verification and the advocate's block close the paper.
 
-**What you must check yourself.** That the person named is the right person, and that the side is right: petitioner or respondent. The reasons for needing this person, against the record. The provision the application is filed under, which is yours to fill in. The affidavit is sworn, so check every paragraph before you sign.
+**What you must check yourself.** That the person named is the right person, and that the side is right: petitioner or respondent. The reasons for needing this person, against the record. The provision the application is filed under. The box starts with Order I Rule __ of the Code of Civil Procedure, 1908; edit or clear it as your case needs. The affidavit is sworn, so check every paragraph before you sign.
 
 ## Application to vacate the interim order
 
@@ -46,7 +46,7 @@ Coming soon. This is switched off for now.
 
 **What the app asks.** In the "Brief" stage, under "Questions about the case", the app asks which pending case this is filed in, which is required. It asks what the interim order says, which is required. It asks whether copies of the petition and its papers were given to you before the order, and whether you were heard before the order was made.
 
-It also asks why the order should be vacated or changed. Write what harm the order causes while it stands in the interview on the same step, under "Urgency". The same stage asks for the date of the interim order, which is required. It also asks for the date a copy of this application was given to the other side, which is optional.
+It also asks why the order should be vacated or changed. Write what harm the order causes while it stands in the interview on the same step, under "Urgency". The same stage asks for the date of the interim order, which is required. An empty required date holds the download back until you fill it in. It also asks for the date a copy of this application was given to the other side, which is optional.
 
 **What it prints.** The cause title, the Application, the Prayer and the "Affidavit in support". The verification and the advocate's block close the paper.
 

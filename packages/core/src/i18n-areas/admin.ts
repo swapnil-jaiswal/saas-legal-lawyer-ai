@@ -23,6 +23,52 @@ export const adminWords: UiCatalogue = {
     en: 'Overrides may be up to {factor}× the base limit; at most {max} accounts can hold one.',
     hi: 'ओवरराइड आधार सीमा के अधिकतम {factor}× तक हो सकते हैं; एक समय अधिकतम {max} खाते ही ओवरराइड रख सकते हैं।',
   },
+  // The honest line under the daily drafts box while the daily rule is off: the daily value stops nobody and the
+  // monthly limit is what really stops new drafts. The Hindi waits for a native speaker.
+  'admin.caps.rule_off': {
+    en: 'Only counted for now. This limit stops nobody. New drafts stop at the monthly limit, which is {n}.',
+    hi: 'अभी केवल गिना जा रहा है। यह सीमा किसी को नहीं रोकती। नए ड्राफ्ट मासिक सीमा {n} पर रुकते हैं।',
+  },
+  'admin.caps.rule_off_bonus': {
+    en: 'That includes {b} extra for this month.',
+    hi: 'इसमें इस महीने के {b} अतिरिक्त शामिल हैं।',
+  },
+  'admin.caps.raise_button': {
+    en: 'Raise the monthly limit to {d}',
+    hi: 'मासिक सीमा {d} तक बढ़ाएँ',
+  },
+  'admin.caps.raise_max': {
+    en: 'The monthly limit can be raised to at most {m}.',
+    hi: 'मासिक सीमा को अधिकतम {m} तक ही बढ़ाया जा सकता है।',
+  },
+  'admin.caps.raise_dialog': {
+    en: 'Confirm monthly limit',
+    hi: 'मासिक सीमा की पुष्टि करें',
+  },
+  'admin.caps.raise_confirm_line': {
+    en: 'Drafts a month: {n} → {d}',
+    hi: 'महीने में ड्राफ्ट: {n} → {d}',
+  },
+  'admin.caps.raise_confirm_stays': {
+    en: 'The monthly limit stays at {d} every month until you change it.',
+    hi: 'मासिक सीमा हर महीने {d} ही रहेगी जब तक आप इसे नहीं बदलते।',
+  },
+  'admin.caps.raise_confirm_bonus': {
+    en: 'The new total this month is {total}, with {b} extra.',
+    hi: 'इस महीने का नया कुल {total} होगा, जिसमें {b} अतिरिक्त शामिल हैं।',
+  },
+  'admin.caps.raise_yes': {
+    en: 'Yes, raise it',
+    hi: 'हाँ, बढ़ाएँ',
+  },
+  'admin.override.rule_on_note': {
+    en: 'Not used to stop new drafts while allowances are on.',
+    hi: 'भत्ते चालू रहने तक नए ड्राफ्ट रोकने के लिए इसका उपयोग नहीं होता।',
+  },
+  'admin.override.heading': {
+    en: "This advocate's own limits",
+    hi: 'इस अधिवक्ता की अपनी सीमाएँ',
+  },
   'admin.caps.largest_call_unknown': {
     en: "Largest call unknown, so the low-limit warning can't be checked.",
     hi: 'सबसे बड़ी कॉल की राशि पता नहीं है, इसलिए सीमा कम होने की चेतावनी जाँची नहीं जा सकती।',

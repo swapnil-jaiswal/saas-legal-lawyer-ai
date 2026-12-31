@@ -45,18 +45,31 @@ const sectionSchema = (): Schema =>
     questions: listOf(strictObject({ text: text(), factKey: nullableText() })),
   })
 
+const changeParagraphSchema = (): Schema =>
+  strictObject({ id: text(), text: text(), factIds: listOf(text()) })
+
+const sectionChangeSchema = (): Schema =>
+  strictObject({
+    changed: listOf(changeParagraphSchema()),
+    added: listOf(changeParagraphSchema()),
+    removed: listOf(text()),
+    questions: listOf(strictObject({ text: text(), factKey: nullableText() })),
+  })
+
 const supportSchema = (): Schema =>
   strictObject({
     verdict: { type: 'string', enum: ['supports', 'does_not_support', 'unclear'] },
     reason: text(),
   })
 
-export const toolFor: ToolFor = (task, description) => {
+export const toolFor: ToolFor = (task, description, version) => {
   const inputSchema: Schema = task === 'extract'
     ? extractSchema()
     : task === 'support_check'
       ? supportSchema()
-      : sectionSchema()
+      : task === 'revise_section' && version === 2
+        ? sectionChangeSchema()
+        : sectionSchema()
   const tool: AnthropicTool = { name: 'arzi_' + task, description, inputSchema }
   return tool
 }

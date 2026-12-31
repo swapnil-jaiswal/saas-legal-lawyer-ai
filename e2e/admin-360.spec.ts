@@ -226,7 +226,7 @@ const openDrawer = async (page: Page, lang: Lang) => {
   const drawer = page.getByRole('dialog', { name: `Advocate ${ADVOCATE}` });
   await expect(drawer, `${lang} / advocate drawer open`).toBeVisible({ timeout: WAIT });
   for (const heading of ['Monthly counters', 'Spending', 'Drafting allowance', 'Past allowances',
-    'Safety limits', 'Reset a counter', 'Advocate note', 'Give extra', 'Remove access', 'Extra for this month']) {
+    "Safety limits", 'Reset a counter', 'Advocate note', 'Give extra', 'Remove access', "This advocate's own limits"]) {
     await expect(drawer.getByRole('heading', { name: heading, exact: true }),
       `${lang} / drawer heading "${heading}" shown`).toBeVisible({ timeout: WAIT });
   }

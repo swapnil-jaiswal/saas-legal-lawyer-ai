@@ -60,6 +60,12 @@ describe('DocSuggestions', () => {
     expect(button).toBeInTheDocument();
   });
 
+  it('names the suggested annexure in the Hindi word list word, not the English description', () => {
+    renderHindi(<DocSuggestions docTypeId="first_appeal" matter={matter(late('Yes, 40 days late'))} />);
+    expect(screen.getByText('सुझाया गया संलग्नक: आक्षेपित डिक्री')).toBeInTheDocument();
+    expect(screen.queryByText(/Impugned decree/)).not.toBeInTheDocument();
+  });
+
   it('puts no button on an annexure suggestion', () => {
     const onStartPaper = vi.fn();
     render(<DocSuggestions docTypeId="first_appeal" matter={matter(late('Yes, 40 days late'))}

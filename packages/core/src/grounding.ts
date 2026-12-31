@@ -203,7 +203,7 @@ const isSlashList = (text: string, from: number, to: number): boolean => {
   let end = to
   while (start > 0 && /[\d/]/.test(text[start - 1] ?? '')) start -= 1
   while (end < text.length && /[\d/]/.test(text[end] ?? '')) end += 1
-  return text.slice(start, end).split('/').length > 3
+  return text.slice(start, end).replace(/^\/+|\/+$/g, '').split('/').length > 3
 }
 
 const MONTH = `(${MONTH_PATTERN})`

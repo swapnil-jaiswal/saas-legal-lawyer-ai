@@ -155,4 +155,50 @@ describe('Fold', () => {
     expect(body?.style.paddingBottom).toBe('16px');
     expect(body?.style.paddingLeft).toBe('16px');
   });
+
+  it('does not take the focus from a control outside the fold when the fold closes', () => {
+    const { rerender } = render(
+      <>
+        <Fold title="Filters" open onToggle={() => {}}>
+          <button type="button">Inside the fold</button>
+        </Fold>
+        <button type="button">Outside the fold</button>
+      </>,
+    );
+    const inner = screen.getByRole('button', { name: 'Inside the fold' });
+    inner.focus();
+    expect(inner).toHaveFocus();
+    // The focus leaves the fold without a related target (a scripted move, a child taken away): nothing may stick.
+    inner.blur();
+    const outside = screen.getByRole('button', { name: 'Outside the fold' });
+    outside.focus();
+    expect(outside).toHaveFocus();
+    rerender(
+      <>
+        <Fold title="Filters" open={false} onToggle={() => {}}>
+          <button type="button">Inside the fold</button>
+        </Fold>
+        <button type="button">Outside the fold</button>
+      </>,
+    );
+    expect(screen.getByRole('button', { name: 'Filters' })).toHaveAttribute('aria-expanded', 'false');
+    expect(outside).toHaveFocus();
+  });
+
+  it('returns the focus to its button when the fold closes with the focus inside its body', () => {
+    const { rerender } = render(
+      <Fold title="Filters" open onToggle={() => {}}>
+        <button type="button">Inside the fold</button>
+      </Fold>,
+    );
+    const inner = screen.getByRole('button', { name: 'Inside the fold' });
+    inner.focus();
+    expect(inner).toHaveFocus();
+    rerender(
+      <Fold title="Filters" open={false} onToggle={() => {}}>
+        <button type="button">Inside the fold</button>
+      </Fold>,
+    );
+    expect(screen.getByRole('button', { name: 'Filters' })).toHaveFocus();
+  });
 });

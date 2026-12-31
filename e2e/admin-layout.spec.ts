@@ -356,7 +356,7 @@ for (const width of [1440, 360] as const) {
       await expect(drawer.getByRole('heading', { name: 'Monthly counters' })).toBeVisible();
       expect((await drawer.locator('.admin-drawer__monthly').innerText()).replace(/\s+/g, ' '))
         .toContain('Shared monthly drafts: 3 of 5');
-      await expect(drawer.getByRole('heading', { name: 'Extra for this month' })).toBeVisible();
+      await expect(drawer.getByRole('heading', { name: "This advocate's own limits" })).toBeVisible();
       await expect(drawer.getByRole('heading', { name: 'Limits', exact: true })).toHaveCount(0);
       const apart = await page.evaluate<string>(`(() => JSON.stringify((() => {
         const monthly = document.querySelector('.admin-drawer__monthly');
@@ -408,7 +408,7 @@ for (const width of [1440, 360] as const) {
 
       // 7: the monthly-extra part, lower in the drawer.
       await scrollDrawerTo(page, '[aria-labelledby="admin-override-title"]');
-      await expect(drawer.getByRole('heading', { name: 'Extra for this month' })).toBeVisible();
+      await expect(drawer.getByRole('heading', { name: "This advocate's own limits" })).toBeVisible();
       await page.screenshot({ path: join(OUT, `t-admin-${width}-06-extra-this-month.png`) });
     });
   });

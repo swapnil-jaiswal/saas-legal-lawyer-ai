@@ -12,6 +12,8 @@ import { hasWording } from './answerDelta';
 import { withRequestHidden } from './docAnswerNames';
 import { guardLinkedRequest, withLeaveSkip } from './caseGuardRequest';
 import { canonicalPartyMarks, settlePartyMarks } from '@arzi/core/partyMarks';
+import { mergeSectionChange, parseSectionChangeOutput, refersTo } from '@arzi/core/sectionChange';
+import { paragraphPrints } from '@arzi/core/paragraphPrints';
 
 const NO_REGISTER = 'No party name is in the register yet, so no request can be sent';
 // The stage 6 words, read from the catalogue: the facts live in the Brief step Check facts and dates, not an Entry tab.
@@ -123,7 +125,57 @@ export const runSection: RunSection = async (input, deps) => {
   // Half a section never replaces a whole one.
   if (answer.data.truncated) return failed('invalid_output', CUT_OFF, false);
 
-  const parsedAnswer = core.parseSectionOutput(answer.data.output);
+  const previousParagraphs = revisionInForce(matter.sections[sectionId])?.paragraphs ?? [];
+  type ChangeStep =
+    | { kind: 'keep'; paragraph: M.Paragraph }
+    | { kind: 'changed'; id: string; original: M.Paragraph }
+    | { kind: 'added'; id: string };
+  let changeSteps: readonly ChangeStep[] | null = null;
+  const parsedAnswer = (() => {
+    // Piece C2: a change-only revision (version 2) answers with changed, added and removed paragraphs by id; the
+    // pure merge in core puts them onto the section in force. Only the changed and added paragraphs are judged here;
+    // the untouched ones are carried through exactly as they are, and a replacement that fails is not applied.
+    if (request.task === 'revise_section' && request.reviseVersion === 2) {
+      const changeAnswer = parseSectionChangeOutput(answer.data.output);
+      if (changeAnswer === null) return null;
+      const merged = mergeSectionChange(previousParagraphs, changeAnswer);
+      if (!merged.ok) return null;
+      // An empty revision is never written: removing every paragraph is refused, not quietly ignored.
+      if (merged.paragraphs.length === 0) return null;
+      // A removed paragraph that another section's printable text still refers to would print a reference to nothing.
+      const removed = new Set(changeAnswer.removed);
+      for (const [otherId, otherDraft] of Object.entries(matter.sections)) {
+        if (otherId === sectionId || otherDraft === undefined) continue;
+        const kept = revisionInForce(otherDraft)?.paragraphs ?? [];
+        if (kept.some((p) => paragraphPrints(p) && [...removed].some((gone) => refersTo(p.text, gone)))) return null;
+      }
+      // Added paragraphs get stable, collision-free ids before the checks, and references to them are rewritten.
+      const original = new Map(previousParagraphs.map((p) => [p.id, p]));
+      const used = new Set(previousParagraphs.map((p) => p.id));
+      const rename = new Map<string, string>();
+      for (const entry of changeAnswer.added) {
+        let fresh = deps.newId();
+        while (used.has(fresh) || fresh.startsWith('new-')) fresh = 'p-' + deps.newId();
+        used.add(fresh);
+        rename.set(entry.id, fresh);
+      }
+      const rewrite = (text: string): string =>
+        rename.size === 0 ? text
+          : text.replace(/\{\{para:([A-Za-z0-9_-]+)\}\}/g, (mark, id: string) =>
+            rename.has(id) ? `{{para:${rename.get(id) as string}}}` : mark);
+      changeSteps = merged.paragraphs.map((p): ChangeStep => {
+        const old = original.get(p.id);
+        if (old === p) return { kind: 'keep', paragraph: p };
+        if (old !== undefined) return { kind: 'changed', id: p.id, original: old };
+        return { kind: 'added', id: rename.get(p.id) ?? p.id };
+      });
+      const candidates = merged.paragraphs
+        .filter((p) => original.get(p.id) !== p)
+        .map((p) => ({ id: rename.get(p.id) ?? p.id, text: rewrite(p.text), factIds: [...p.factIds] }));
+      return { paragraphs: candidates, questions: changeAnswer.questions };
+    }
+    return core.parseSectionOutput(answer.data.output);
+  })();
   if (parsedAnswer === null) return failed('invalid_output', INVALID_OUTPUT, false);
   // A party mark written in double brackets, in another case or with spaces inside them, is read as the exact token
   // of this request's map before the checks, so the checks run on the mask they know; every other word stays as
@@ -138,7 +190,7 @@ export const runSection: RunSection = async (input, deps) => {
     withDateFacts(matter, definition).facts.filter((f) => f.status === 'confirmed').map((f) => [f.id, f.text] as [string, string]),
   );
   const knownTokens = new Set(map.entries.map((e) => e.token));
-  const previous = revisionInForce(matter.sections[sectionId])?.paragraphs ?? [];
+  const previous = previousParagraphs;
 
   // The texts of the advocate's own that a figure may stand on but that are no confirmed fact: the chronology, the
   // annexure descriptions, the interview answers, the impugned order, the relief and the stay sought, the answers and
@@ -153,7 +205,8 @@ export const runSection: RunSection = async (input, deps) => {
     facts,
     advocateTexts,
     knownTokens,
-    existingIds: new Set(previous.map((p) => p.id)),
+    existingIds: new Set([...previous.map((p) => p.id),
+      ...(changeSteps?.flatMap((step) => (step.kind === 'added' ? [step.id] : [])) ?? [])]),
     now: at,
     newId: deps.newId,
   });
@@ -185,16 +238,38 @@ export const runSection: RunSection = async (input, deps) => {
   const savedParagraphs = core.unmaskDeep(paragraphs.filter((p) => hasWording(p.text)), map)
     .map((p) => ({ ...p, text: settlePartyMarks(p.text, map) }));
   const questions = core.unmaskDeep([...grounded.questions, ...citeQuestions], map);
+  // Piece C2: put the change-only answer together — untouched paragraphs exact, kept replacements new, a rejected
+  // replacement leaving the original words in force, and a rejected addition left out.
+  const savedById = new Map(savedParagraphs.map((p) => [p.id, p]));
+  const finalParagraphs: M.Paragraph[] = changeSteps === null ? savedParagraphs
+    : changeSteps.flatMap((step) => {
+      if (step.kind === 'keep') return [step.paragraph];
+      const replacement = savedById.get(step.id);
+      if (replacement === undefined) return step.kind === 'changed' ? [step.original] : [];
+      return [{ id: replacement.id, text: replacement.text, factIds: [...replacement.factIds], basis: null }];
+    });
+
+  // A change-only answer whose every replacement and addition was rejected leaves the section exactly as it was: no
+  // revision is written, so an approved or stale state is kept and a duplicate never fills the revision cap.
+  const sameRecord = (a: M.Paragraph, b: M.Paragraph): boolean =>
+    a.id === b.id && a.text === b.text && a.basis === b.basis && a.editedBy === b.editedBy
+    && a.editedAt === b.editedAt && a.factIds.length === b.factIds.length
+    && a.factIds.every((id) => b.factIds.includes(id));
+  const unchanged = changeSteps !== null && finalParagraphs.length === previousParagraphs.length
+    && finalParagraphs.every((p, i) => {
+      const before = previousParagraphs[i];
+      return before !== undefined && sameRecord(p, before);
+    });
 
   // No paragraph survived the checks: nothing is drafted, and an empty revision must never become the one in force.
   // The questions that say why it came to nothing are kept, so the advocate can answer them.
-  if (savedParagraphs.length === 0) {
+  if (finalParagraphs.length === 0 || unchanged) {
     return { ok: true, matter: { ...matter, questions: [...matter.questions, ...questions] },
       usage: answer.data.usage, addedQuestions: questions.length };
   }
 
   const next = core.appendRevision({ ...matter, questions: [...matter.questions, ...questions] }, sectionId,
-    savedParagraphs, {
+    finalParagraphs, {
       instruction,
       model: answer.data.usage.model || null,
       promptVersion: answer.data.usage.promptVersion || null,

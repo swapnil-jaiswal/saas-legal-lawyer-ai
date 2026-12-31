@@ -116,7 +116,7 @@ A failed save keeps your text in the field and shows the reason.
 
 ## Reference papers switch
 
-The reference papers feature is behind a build switch that is off by default. Without it the advocate sees nothing of reference papers. Where the app is built with the switch on, the side panel for an advocate has a part headed "Reference papers". It sits above the part headed "Extra for this month". It says in words whether reference papers are on or off for this advocate: "Reference papers are on for this advocate." or "Reference papers are off for this advocate.". The button reads "Turn on" while it is off and "Turn off" while it is on.
+The reference papers feature is behind a build switch that is off by default. Without it the advocate sees nothing of reference papers. Where the app is built with the switch on, the side panel for an advocate has a part headed "Reference papers". It sits above the part headed "This advocate's own limits". It says in words whether reference papers are on or off for this advocate: "Reference papers are on for this advocate." or "Reference papers are off for this advocate.". The button reads "Turn on" while it is off and "Turn off" while it is on.
 
 If the advocate has not signed in yet, the line "Unavailable: this advocate has not signed in yet." shows and the button can't be pressed. The setting belongs to the advocate's Google account, so it can't be turned on before the first sign-in.
 
@@ -202,9 +202,11 @@ Pick one, then press "Reset counter". A box asks to set that counter of that adv
 
 The reset sets that one counter back to zero. "Dollars on one document" sets every document of that advocate back to zero. Money already spent stays counted in the allowance and in the month. The other counters are not changed.
 
-### Extra for this month
+### This advocate's own limits
 
-The side panel also has a part headed "Extra for this month" (it was headed Limits before). It holds the advocate's own extra drafting allowance for the month: the drafts a month, the reviews a month and the Indian Kanoon spend a month. It is not the "Safety limits" form. A line under the heading gives how many times the base limit an extra may be and how many advocates may hold one.
+The side panel also has a part headed "This advocate's own limits" (it was headed Extra for this month before, and Limits before that). It holds the advocate's own extra drafting allowance for the month: the drafts a month, the reviews a month and the Indian Kanoon spend a month. It is not the "Safety limits" form. A line under the heading gives how many times the base limit an extra may be and how many advocates may hold one. An override lasts until it is changed, not only for this month.
+
+While the daily limit rule is off, under "Drafts in one day (India time)" in the safety limits form there is a line: "Only counted for now. This limit stops nobody. New drafts stop at the monthly limit, which is 10." When the advocate has a bonus this month, a second line says "That includes 3 extra for this month." A button reads "Raise the monthly limit to 40" when three things are true. The daily value typed or saved is above the monthly limit. The daily box is not above the most the monthly limit can be raised to. The advocate has signed in. Pressing it opens a box that says "Drafts a month: 10 → 40" and "The monthly limit stays at 40 every month until you change it."; with a bonus it also gives the new total for this month. Press "Yes, raise it" to send only that change, or "Cancel" to stop. The daily box is not saved by this button. When the daily value is above the most the monthly limit can be raised to, no button shows and a line says "The monthly limit can be raised to at most 40.". While the daily limit rule is on, beside "Drafts a month" a note says "Not used to stop new drafts while allowances are on.".
 
 ## Spending
 

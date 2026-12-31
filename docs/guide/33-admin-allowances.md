@@ -42,6 +42,8 @@ New in 1.17.0: a limit you have typed stays as typed if the saved figures arrive
 
 A document limit above the hour limit, or an hour limit above the day limit, shows a warning. The lines are "Dollars for one document is above dollars in one hour. You can still save." and "Dollars in one hour is above dollars in one day (India time). You can still save.". A dollar limit so low that even one long call could be refused shows "At this limit even one long call can be refused. You can still save.". When the largest call can't be worked out, the form shows this note: Largest call unknown, so the low-limit warning can't be checked. A change to 0 is named in the box before saving, for example "Dollars in one hour will have no limit.".
 
+While the daily limit rule is off, the form shows under "Drafts in one day (India time)" the line "Only counted for now. This limit stops nobody. New drafts stop at the monthly limit, which is 10." and, where the daily value is above the monthly limit, a button "Raise the monthly limit to 40" that raises the monthly limit with one change of its own. The button and its box are described under "This advocate's own limits" in [the admin page](31-admin-page.md). While the rule is on, no such line or button shows.
+
 ## Reset a counter
 
 The side panel has a form headed "Reset a counter". Under "Choose the counter to reset" it lists the counters: "Dollars in one hour", "Dollars in one day", "Drafts in one day" and "Dollars on one document". When there are none, it says "No counters to reset.".

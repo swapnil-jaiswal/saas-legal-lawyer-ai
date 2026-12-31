@@ -12,4 +12,9 @@ export const design6MWords: UiCatalogue = {
   'stagesix_parties.edit': { en: 'Edit', hi: 'संपादित करें' },
   'stagesix_parties.close': { en: 'Close', hi: 'बंद करें' },
   'stagesix_parties.new_party': { en: 'New party', hi: 'नया पक्षकार' },
+  // The same words as parties.register.particulars_hint, in one short line above the open details.
+  'stagesix_parties.deponent_prints_particulars': {
+    en: "Age, parentage and address print in the deponent's affidavit line.",
+    hi: 'आयु, माता-पिता का नाम और पता शपथकर्ता की शपथपत्र वाली पंक्ति में छपते हैं।',
+  },
 }

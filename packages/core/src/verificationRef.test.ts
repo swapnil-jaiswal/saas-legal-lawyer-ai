@@ -3,8 +3,9 @@
 // and a note before the download says the verification is one clause without numbers so the sentence should be
 // reworded. An old draft keeps 50aecd18's gate: the link only warns as a reference of its section.
 import { describe, expect, it } from 'vitest'
-import { buildCaseDocument } from './buildDocument'
+import { buildCaseDocument, verificationRefIdsFor } from './buildDocument'
 import { exportGate } from './exportGate'
+import { resolveCrossRefLabels } from './numbering'
 import { paragraphLabels } from './paragraphLabels'
 import { buildPart, BLANK_DETAIL } from './parts'
 import { buildIndexPlan } from './indexPlan'
@@ -77,7 +78,19 @@ describe('a reference to the verification paragraph', () => {
       // The hearing sheet prints the words the paper prints.
       const labels = paragraphLabels(m, 'counter_affidavit', tpl().numbering)
       expect(resolveExportRefs(reply, labels, []).text, reply).toContain(BLANK_DETAIL)
+      // And the screen shows the same blank, never its unresolved mark.
+      const screen = resolveCrossRefLabels(reply, labels, verificationRefIdsFor(m, 'counter_affidavit', labels)).text
+      expect(screen, reply).toContain(BLANK_DETAIL)
+      expect(screen, reply).not.toContain('[?]')
     }
+  })
+
+  it('keeps the screen mark for a link to a paragraph that is not in the document', () => {
+    const m = matter('See {{para:gone}} and paragraph {{para:v1}} of the verification.')
+    const labels = paragraphLabels(m, 'counter_affidavit', tpl().numbering)
+    const screen = resolveCrossRefLabels('See {{para:gone}} and {{para:v1}}.', labels,
+      verificationRefIdsFor(m, 'counter_affidavit', labels)).text
+    expect(screen).toBe(`See [?] and ${BLANK_DETAIL}.`)
   })
 
   it('blocks the download, names the paragraph and gives the note before the download', () => {
@@ -133,6 +146,14 @@ describe('a reference to the verification paragraph', () => {
     })
     const text = textsOf(build(m, 'petition'), 'verification').join('\n')
     expect(text).toContain(BLANK_DETAIL)
+    // The screen shows the blank the old paper prints, and the note before the download says the same.
+    const labels = paragraphLabels(m, 'petition', tpl().numbering)
+    const link = 'I verify that the statement at {{para:v1}} is true.'
+    const screen = resolveCrossRefLabels(link, labels, verificationRefIdsFor(m, 'petition', labels)).text
+    expect(screen).toContain(BLANK_DETAIL)
+    expect(screen).not.toContain('[?]')
+    const notes = notesBeforeDownload({ matter: m, document: 'petition', template: tpl() })
+    expect(notes.find((one) => one.kind === 'verification_reference')?.place).toBe('Verification, paragraph 2')
     const g = gate(m, 'petition')
     const item = g.items.find((one) => one.id === 'refs_missing')
     expect(item?.status).toBe('warn')

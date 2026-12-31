@@ -291,6 +291,12 @@ export interface VerificationClausePart {
   labelOf: (paragraph: Paragraph, position: number) => string | null
   /** The draft-wide basis of the matter this part comes from; absent means none. */
   oneBasis?: Basis | null
+  // Parts with different group ids never share a run of consecutive paragraphs: the petition verification numbers
+  // the facts and the affidavit each from 1, so a run may not cross from one section into the other. Absent on
+  // every part, as for a closing verification, the whole scope is one continuous run. A qualifier follows the number
+  // or range, such as paragraph 1 of the facts, when a section's numbers need naming.
+  group?: number
+  qualifier?: string
 }
 export interface VerificationClauseOptions {
   language?: 'en' | 'hi'
@@ -301,13 +307,14 @@ export const affidavitVerificationClauseOf = (sections: readonly VerificationCla
   // Each printed paragraph keeps its own position in the stored section, so a blank paragraph skipped here never
   // shifts the number a label is asked for. A missing label stops the clause instead of guessing one.
   interface Entry { labelOf: (paragraph: Paragraph, position: number) => string | null; p: Paragraph; position: number
-    basis: Basis | null; printedAt: number }
+    basis: Basis | null; printedAt: number; group: number; qualifier: string }
   const entries: Entry[] = []
   for (const section of sections) {
     section.paragraphs.forEach((p, position) => {
       if (!paragraphPrints(p)) return
       const basis = basisOf({ oneBasis: section.oneBasis ?? undefined }, p)
-      entries.push({ labelOf: section.labelOf, p, position, basis, printedAt: entries.length })
+      entries.push({ labelOf: section.labelOf, p, position, basis, printedAt: entries.length,
+        group: section.group ?? 0, qualifier: section.qualifier ?? '' })
     })
   }
   interface Run { basis: Basis; first: Entry; last: Entry }
@@ -316,7 +323,8 @@ export const affidavitVerificationClauseOf = (sections: readonly VerificationCla
     if (entry.basis === null) continue
     const basis = entry.basis
     const last = runs[runs.length - 1]
-    if (last !== undefined && last.basis === basis && last.last.printedAt === entry.printedAt - 1) last.last = entry
+    if (last !== undefined && last.basis === basis && last.last.printedAt === entry.printedAt - 1
+      && last.last.group === entry.group) last.last = entry
     else runs.push({ basis, first: entry, last: entry })
   }
   if (runs.length === 0) return null
@@ -329,11 +337,11 @@ export const affidavitVerificationClauseOf = (sections: readonly VerificationCla
     const from = run.first.labelOf(run.first.p, run.first.position)
     if (from === null) return null
     if (run.first === run.last) {
-      return hindi ? fixed('verification.paragraphs_one', { from }) : `paragraph ${from}`
+      return hindi ? fixed('verification.paragraphs_one', { from }) + run.first.qualifier : `paragraph ${from}${run.first.qualifier}`
     }
     const to = run.last.labelOf(run.last.p, run.last.position)
     if (to === null) return null
-    return hindi ? fixed('verification.paragraphs_range', { from, to }) : `paragraphs ${from} to ${to}`
+    return hindi ? fixed('verification.paragraphs_range', { from, to }) + run.first.qualifier : `paragraphs ${from} to ${to}${run.first.qualifier}`
   }
   const join = (parts: readonly string[]): string => {
     if (parts.length <= 1) return parts.join('')
@@ -386,6 +394,8 @@ export const appendRevision: AppendRevisionFn = (m, sectionId, paragraphs, meta)
       id: p.id, text: p.text, factIds: [...p.factIds], basis: p.basis,
       // An explicit "not set" (basisNotSet) is part of the paragraph and is kept with its words.
       ...(p.basisNotSet === true ? { basisNotSet: true as const } : {}),
+      ...(p.editedBy === undefined ? {} : { editedBy: p.editedBy }),
+      ...(p.editedAt === undefined ? {} : { editedAt: p.editedAt }),
     })),
     instruction: meta.instruction, model: meta.model, promptVersion: meta.promptVersion,
   }

@@ -54,7 +54,10 @@ export interface ExtractRequest extends ModelReqBase, TodayChoice { task: 'extra
 export interface DraftSectionRequest extends ModelReqBase, LanguageChoice, TodayChoice { task: 'draft_section'; sectionId: ModelSectionId; matter: PromptMatter;
   context: PromptSection[]; authorities: PromptAuthority[] }
 export interface ReviseSectionRequest extends ModelReqBase, LanguageChoice, TodayChoice { task: 'revise_section'; sectionId: ModelSectionId; matter: PromptMatter;
-  context: PromptSection[]; authorities: PromptAuthority[]; current: PromptSection; instruction: string }
+  context: PromptSection[]; authorities: PromptAuthority[]; current: PromptSection; instruction: string;
+  // Piece C2: a change-only revision asks for changed, added and removed paragraphs by id instead of the whole
+  // section. Only version 2 exists; a request without the field is version 1 and keeps its rule, so an old tab works.
+  reviseVersion?: 2 }
 export interface SupportCheckRequest extends ModelReqBase { task: 'support_check'; proposition: string; passage: string }
 export type ModelRequest = ExtractRequest | DraftSectionRequest | ReviseSectionRequest | SupportCheckRequest;
 export interface ModelUsage { model: string; promptVersion: string; inputTokens: number; outputTokens: number; costMicroUsd: number }

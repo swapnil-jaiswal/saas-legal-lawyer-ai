@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { FC } from 'react'
+import { useRef, type FC, type ReactNode } from 'react'
 import { emptyMatter } from '@arzi/core/matterOps'
 import type { CaseDocument } from '@arzi/core/document'
 import { useExport } from '../../app/useExport'
@@ -73,5 +73,47 @@ describe('Download pressed twice', () => {
     screen.getByLabelText('Other').focus()
     rerender(view(false))
     expect(document.activeElement).toBe(screen.getByLabelText('Other'))
+  })
+
+  it('does not take the keyboard when the advocate focused another control in between and then left it', () => {
+    const view = (busy: boolean) => <><DownloadAction canExport busy={busy} onExport={() => undefined} /><input aria-label="Other" /></>
+    cleanup()
+    const { rerender } = render(view(false))
+    const button = screen.getByRole('button')
+    const other = screen.getByLabelText('Other')
+    button.focus()
+    fireEvent.click(button, { detail: 0 })
+    rerender(view(true))
+    button.blur()
+    other.focus()
+    other.blur()
+    expect(document.activeElement).toBe(document.body)
+    rerender(view(false))
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  // The Check stage keeps the element of the last time it was shown while it is away, so the file can finish while
+  // the stage is hidden and the button's own props only catch up when the stage comes back.
+  const Stage: FC<{ shown: boolean; busy: boolean }> = ({ shown, busy }) => {
+    const kept = useRef<ReactNode>(null)
+    const children = <DownloadAction canExport busy={busy} onExport={() => undefined} />
+    if (shown) kept.current = children
+    return <div hidden={!shown}>{kept.current}</div>
+  }
+
+  it('does not take the keyboard when the Check stage was hidden while the file was made', async () => {
+    cleanup()
+    const { rerender } = render(<Stage shown busy={false} />)
+    const button = screen.getByRole('button')
+    button.focus()
+    fireEvent.click(button, { detail: 0 })
+    rerender(<Stage shown busy />)
+    button.blur()
+    expect(document.activeElement).toBe(document.body)
+    rerender(<Stage shown={false} busy />)
+    await Promise.resolve()
+    rerender(<Stage shown={false} busy={false} />)
+    rerender(<Stage shown busy={false} />)
+    expect(document.activeElement).toBe(document.body)
   })
 })

@@ -85,7 +85,7 @@ const TEXT_ONLY_PROMPTS: ReadonlySet<string> = new Set(['system.common', 'system
 const PROMPT_READERS: Readonly<Record<ModelTaskName, (name: string) => boolean>> = {
   extract: (name) => name === 'extract',
   support_check: (name) => name === 'support_check',
-  revise_section: (name) => name === 'revise',
+  revise_section: (name) => name === 'revise' || name === 'revise.changes',
   draft_section: (name) => name.startsWith('section.') || name.startsWith('doc.'),
   reading_summary: (name) => name === 'reading.summary',
   reading_review: (name) => name === 'reading.review',

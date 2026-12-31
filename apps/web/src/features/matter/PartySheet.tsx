@@ -11,6 +11,7 @@ import { Fold } from '../../ui/Fold';
 import { SideSheet } from '../../ui/SideSheet';
 import { BoxDictation } from '../dictation/BoxDictation';
 import { readDraftTools } from '../../app/DraftTools';
+import { hasVisibleText } from '@arzi/core/visibleText';
 import { definitionFor, printsDeponentSignature } from '@arzi/core/buildDocument';
 import { causeSideLabelsFor, hasApplicantSideLabels } from '@arzi/core/causeLabels';
 import { sameEnglishLabel } from '@arzi/core/hindiPrint';
@@ -239,6 +240,10 @@ export interface PartySheetProps {
   paper?: string;
   /** True when the open draft carries the side-words answer; false or absent: the old words, as an old draft prints them. */
   newNames?: boolean;
+  /** True for a new draft (paperLayout 2). An old draft leaves the details fold closed as before. */
+  newDraft?: boolean;
+  /** True when the paper prints the deponent's age, parentage and address in its affidavit opening line. */
+  printsDeponentParticulars?: boolean;
   open: boolean;
   party: Party | null;
   // False while the party's role is not chosen yet (Party.roleChosen false): the select starts unselected and asks for
@@ -267,8 +272,9 @@ const maskCodeStyle: CSSProperties = { margin: '0 0 12px', fontSize: 14, color: 
 
 const sheetActionsStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 16 };
 
-export const PartySheet = ({ paper, newNames, open, party, roleChosen, onPatch, onClose, maskCode, canMoveUp = false,
-  canMoveDown = false, onMove, onRemove, adding = false, focusField = null }: PartySheetProps) => {
+export const PartySheet = ({ paper, newNames, newDraft = false, printsDeponentParticulars = false, open, party, roleChosen,
+  onPatch, onClose, maskCode, canMoveUp = false, canMoveDown = false, onMove, onRemove, adding = false,
+  focusField = null }: PartySheetProps) => {
   const t = useT();
   const nameVisibleId = useId();
   const nameLabelId = useId();
@@ -321,14 +327,36 @@ export const PartySheet = ({ paper, newNames, open, party, roleChosen, onPatch, 
   const [focusTick, setFocusTick] = useState(0);
   const handledFocus = useRef<number | null>(null);
   const pendingFocus = useRef<string | null>(null);
+  // A deponent's three particulars, in a new draft whose paper prints them: while one is blank the details fold opens
+  // by itself, with one short line saying the affidavit prints them. Other parties stay folded and an old draft never
+  // opens by itself: an old draft's fold stays as the advocate left it, on opening, on changing party and on a role
+  // change. The open state and the line are read only when the sheet, its party or its role changes, so typing in
+  // the boxes never closes the fold, moves the keyboard or moves the scroll place.
+  const deponentNeedsParticulars = party !== null && party.role === 'deponent'
+    && PARTICULARS.some(({ field }) => !hasVisibleText(party[field]));
+  const detailsStartOpen = newDraft && printsDeponentParticulars && deponentNeedsParticulars;
+  const detailsStartOpenRef = useRef(detailsStartOpen);
+  detailsStartOpenRef.current = detailsStartOpen;
+  const [deponentLineShown, setDeponentLineShown] = useState(false);
   useEffect(() => {
     if (!open) {
       pendingFocus.current = null;
       setDetailsOpen(false);
+      setDeponentLineShown(false);
     } else if (partyId !== null) {
-      setDetailsOpen(defaultDetailsOpen);
+      setDetailsOpen(defaultDetailsOpen || detailsStartOpenRef.current);
+      setDeponentLineShown(detailsStartOpenRef.current);
     }
   }, [open, partyId, defaultDetailsOpen]);
+  const partyRole = party?.role ?? null;
+  const lastRole = useRef(partyRole);
+  useEffect(() => {
+    if (lastRole.current === partyRole) return;
+    lastRole.current = partyRole;
+    if (!open || partyId === null || !newDraft || !printsDeponentParticulars) return;
+    setDetailsOpen(detailsStartOpenRef.current);
+    setDeponentLineShown(detailsStartOpenRef.current);
+  }, [partyRole, open, partyId, newDraft, printsDeponentParticulars]);
   useEffect(() => {
     if (!open || partyId === null || focusField === null) return;
     if (handledFocus.current === focusField.nonce) return;
@@ -470,7 +498,8 @@ export const PartySheet = ({ paper, newNames, open, party, roleChosen, onPatch, 
           </span>
         )}
 
-        <Fold title={t('stagesix_parties.address_details')} level={3} open={detailsOpen} onToggle={setDetailsOpen}>
+        <Fold title={t('stagesix_parties.address_details')} level={3} open={detailsOpen} onToggle={setDetailsOpen}
+          summary={deponentLineShown && !detailsOpen ? t('stagesix_parties.deponent_prints_particulars') : undefined}>
           <div style={fieldStyle}>
             <label style={labelStyle} htmlFor={`${roleId}-description`}>
               {descriptionLabel}

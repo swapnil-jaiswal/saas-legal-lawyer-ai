@@ -6,7 +6,7 @@
 //     always { Vary: 'Origin' }; adds Access-Control-Allow-Origin: <origin> only when origin is in
 //     the comma-separated allowedOrigins list.
 import { describe, expect, it } from 'vitest'
-import { allowedOrigin, corsHeaders, errorResponse, readTextLimited } from './http'
+import { allowedOrigin, corsHeaders, errorResponse, isJsonContentType, readTextLimited } from './http'
 
 const ALLOWED = 'https://app.example, https://staging.example'
 
@@ -100,5 +100,28 @@ describe('readTextLimited', () => {
       },
     })
     expect(await readTextLimited(post(body, true), 64)).toEqual({ kind: 'unreadable' })
+  })
+})
+
+describe('isJsonContentType', () => {
+  it('accepts application/json with or without parameters, in any casing', () => {
+    for (const contentType of ['application/json', 'application/json; charset=utf-8', 'APPLICATION/JSON;charset=UTF-8']) {
+      const req = new Request('https://relay.example/v1/model', { method: 'POST', headers: { 'Content-Type': contentType }, body: '{}' })
+      expect(isJsonContentType(req)).toBe(true)
+    }
+  })
+
+  it('refuses a request whose Content-Type header is absent', () => {
+    // A string body makes the Request add text/plain;charset=UTF-8, so a byte body keeps the header truly absent.
+    const req = new Request('https://relay.example/v1/model', { method: 'POST', body: new Uint8Array([123, 125]) })
+    expect(req.headers.get('content-type')).toBeNull()
+    expect(isJsonContentType(req)).toBe(false)
+  })
+
+  it('refuses text/plain and a form body', () => {
+    for (const contentType of ['text/plain', 'application/x-www-form-urlencoded', 'text/json', 'application/json-seq']) {
+      const req = new Request('https://relay.example/v1/model', { method: 'POST', headers: { 'Content-Type': contentType }, body: '{}' })
+      expect(isJsonContentType(req), contentType).toBe(false)
+    }
   })
 })

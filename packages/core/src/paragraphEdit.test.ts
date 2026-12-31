@@ -592,6 +592,18 @@ describe('hasAdvocateEdits', () => {
   });
 });
 
+describe('appendRevision carries the marks of a paragraph it is given', () => {
+  it('keeps the basis and the hand-edit marks of an untouched paragraph passed through', () => {
+    const mine = para('p1', 'Mine.', { basis: 'records', editedBy: 'advocate', editedAt: AT });
+    const after = appendRevision(matter({ facts: section('facts', [para('p0', 'Old.')]) }), 'facts', [mine],
+      { at: LATER, instruction: null, model: null, promptVersion: null });
+    const [saved] = inForce(after, 'facts');
+    expect(saved?.basis).toBe('records');
+    expect(saved?.editedBy).toBe('advocate');
+    expect(saved?.editedAt).toBe(AT);
+  });
+});
+
 describe('a stored draft', () => {
   it('keeps the mark when it is read back, and reads a draft that has none exactly as before', () => {
     const m = matter({ facts: section('facts', [para('p1', 'One.', { editedBy: 'advocate', editedAt: AT })]) });

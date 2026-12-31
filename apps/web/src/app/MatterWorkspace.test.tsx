@@ -1576,6 +1576,18 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
     expect(relayCalls(f)).toHaveLength(0);
   });
 
+  it('shows a typed document-type answer in the Export document-details list', async () => {
+    await open(matter({
+      docTypeId: 'writ_rejoinder_affidavit',
+      docAnswers: { new_facts: 'Invented new fact raised in the counter affidavit' },
+    }));
+    await goTab('Check and download');
+    const details = screen.getAllByRole('region', { name: 'Document type' })
+      .find((one) => one.tagName === 'SECTION' && within(one).queryByText('Does the counter affidavit raise any new fact that must be answered?') !== null);
+    expect(details).toBeDefined();
+    expect(within(details as HTMLElement).getByText('Invented new fact raised in the counter affidavit')).toBeInTheDocument();
+  });
+
   it('typed text survives a visit to the Export tab, in the facts and in the paste box', async () => {
     await open(exportable());
     fireEvent.change(bareFacts(), { target: { value: 'Typed, not yet saved.' } });

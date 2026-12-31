@@ -16,4 +16,5 @@ export const isDocRequest: IsDocRequestFn = (req): req is DocDraftRequest | DocR
 
 /** A draft asks for `doc.<docType>.<sectionId>`; a revision keeps the one shared revise prompt. */
 export const docPromptName: DocPromptNameFn = (req) =>
-  req.task === 'draft_section' ? `doc.${req.docType}.${req.sectionId}` : 'revise'
+  req.task === 'draft_section' ? `doc.${req.docType}.${req.sectionId}`
+    : req.reviseVersion === 2 ? 'revise.changes' : 'revise'

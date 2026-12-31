@@ -6,7 +6,7 @@ import type { DocTypeId } from '@arzi/core/doctype';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import { isImpugnedAnnexure, suggestedAnnexuresFor, suggestedApplicationsFor } from '@arzi/core/doctypes/appeals';
 import { useT } from '../../i18n/language';
-import { docTypeName } from './docTypeName';
+import { docTypeName, annexureName } from './docTypeName';
 
 export interface DocSuggestionsProps {
   docTypeId: string;
@@ -43,7 +43,7 @@ export const DocSuggestions = ({ docTypeId, matter, onStartPaper }: DocSuggestio
           </li>
         ))}
         {annexures.map((one) => (
-          <li key={one.description}>{t('doctype.suggestions.annexure', { description: one.description })}</li>
+          <li key={one.description}>{t('doctype.suggestions.annexure', { description: annexureName(one.description, t) })}</li>
         ))}
       </ul>
     </section>

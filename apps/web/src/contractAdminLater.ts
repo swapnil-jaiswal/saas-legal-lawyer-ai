@@ -105,7 +105,17 @@ export interface OverrideFormProps {
   onSave(req: AdminSetOverrideRequest): Promise<AdminCall<AdminSetOverrideResponse>>;
   /** Called after an applied or repeat answer. */
   onSaved(): void;
+  /** Called with the applied answer's `after` snapshot just before onSaved, so the drawer can show it at once. */
+  onWrote?(after: import('@arzi/core/apiAdminLater').LimitOverride): void;
   newId?(): string;
+  /** The shared sender (busy lock and kept id) when the drawer also raises the monthly limit from CapsForm. */
+  sender?: import('./admin/OverrideForm').OverrideSender;
+  /** True while the daily limit rule is on: beside "Drafts a month" a note says it stops nothing. */
+  ruleOn?: boolean;
+  /** True while another question in the drawer is open: this form's controls are inert. */
+  locked?: boolean;
+  /** Tells the drawer while this form's own confirmation is open. */
+  onModalChange?(open: boolean): void;
 }
 /** (12) On the admin page: one text field (maxLength ANNOUNCEMENT_MAX_CHARS), an optional date field "Show until"
  *  (type date, an IST calendar day; empty = shown until removed), Set and Clear. The text is checked with

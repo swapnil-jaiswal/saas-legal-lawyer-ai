@@ -74,6 +74,8 @@ export const exportPanelWords: UiCatalogue = {
   // translator: check
   'export_panel.check.cheque_demand_unclear': { en: 'Demand for payment within 15 days (check)', hi: '15 दिन के भीतर भुगतान की माँग (जाँचें)' },
   'export_panel.check.cheque_demand_amount': { en: 'Amount demanded equals the cheque amount', hi: 'माँगी गई राशि चेक की राशि के बराबर' },
+  // translator: check
+  'export_panel.check.notice_side_words': { en: 'Words for the two sides of the notice', hi: 'नोटिस के दोनों पक्षों के शब्द' },
   'export_panel.message.enter_cheque_amount': { en: 'Enter the cheque amount', hi: 'चेक की राशि भरें' }, // translator: check
   // translator: check
   'export_panel.message.cheque_demand_unclear': { en: 'Check that the notice demands the cheque amount within 15 days of its receipt', hi: 'जाँचें कि नोटिस में चेक की राशि की माँग उसकी प्राप्ति के 15 दिन के भीतर की गई है' }, // translator: check
@@ -190,6 +192,8 @@ export const exportPanelWords: UiCatalogue = {
   },
   // The line under a placeholder check: the place the check names, then what to do there. The English sentences are the
   // check's own, word for word (exportGate.ts PLACEHOLDER_TEXT).
+  'export_panel.detail.sender_address': { en: 'Sender address', hi: 'प्रेषक का पता' }, // translator: check
+  'export_panel.detail.addressee_address': { en: 'Addressee address', hi: 'प्रेषिती का पता' }, // translator: check
   'export_panel.detail.citation_removed': {
     en: '{place}: a citation was taken out here. Write the sentence without it, or add the judgment.',
     hi: '{place}: यहाँ से एक उद्धरण हटाया गया है। वाक्य उसके बिना लिखें, या निर्णय जोड़ें।', // translator: check

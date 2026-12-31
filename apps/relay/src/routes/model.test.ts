@@ -29,7 +29,8 @@ const env = { ARZI_KV: { put: vi.fn() }, ARZI_PROMPTS: { put: vi.fn() }, USAGE_L
 const record = (ids: string[] = []): UsageRecord => ({ month: MONTH, draftMatterIds: ids, summaryReview: 0, ikSpendMicroUsd: 0 })
 const prompt = (text: string, tier: PromptRecord['tier']): PromptRecord => ({ version: 'pv-' + text, text, tier, maxOutputTokens: 800, toolDescription: 'TD-' + text })
 const PROMPTS: Partial<Record<PromptName, PromptRecord>> = { 'system.common': prompt('COMMON', 'light'), extract: prompt('EXTRACT', 'light'),
-  'section.grounds': prompt('GROUNDS', 'drafting'), revise: prompt('REVISE', 'drafting'), support_check: prompt('SUPPORT', 'light') }
+  'section.grounds': prompt('GROUNDS', 'drafting'), revise: prompt('REVISE', 'drafting'),
+  'revise.changes': prompt('CHANGES', 'drafting'), support_check: prompt('SUPPORT', 'light') }
 
 const matter = { parties: [], facts: [{ id: 'f1', text: INPUT }], chronology: [], annexures: [], interview: [], impugnedOrder: null,
   reliefSought: '', stay: { sought: false, interimRelief: '' }, answers: [] }
@@ -62,7 +63,7 @@ function setup(o: { outcome?: AnthropicOutcome; claim?: ClaimResult | Error; set
     prompts: { get: vi.fn(async (n: PromptName) => PROMPTS[n] ?? null) },
     callAnthropic: vi.fn(async () => o.outcome ?? success),
     toolFor: vi.fn((_t, description: string) => ({ name: 'emit', description, inputSchema: { type: 'object' } })),
-    promptNameFor: vi.fn((r: ModelRequest): PromptName => r.task === 'draft_section' ? `section.${r.sectionId}` : r.task === 'revise_section' ? 'revise' : r.task),
+    promptNameFor: vi.fn((r: ModelRequest): PromptName => r.task === 'draft_section' ? `section.${r.sectionId}` : r.task === 'revise_section' ? (r.reviseVersion === 2 ? 'revise.changes' : 'revise') : r.task),
     prices, config, estimate: vi.fn(() => 5000), cost: vi.fn(() => 1234), fetchImpl: vi.fn() as unknown as typeof fetch, ...o.deps,
   }
   return { deps, ledger, authorize }
@@ -203,6 +204,14 @@ describe('handleModel: claim and call', () => {
     expect(call?.user).toContain(INPUT)
     expect(s.deps.toolFor).toHaveBeenCalledWith('draft_section', 'TD-GROUNDS')
     expect(d).toMatchObject({ apiKey: KEY, version: 'v-test', timeoutMs: 30000, messagesUrl: config.messagesUrl, outputMode: 'json_schema', fetchImpl: s.deps.fetchImpl })
+  })
+
+  it('a version 2 revision names the change prompt and asks for the change-only tool schema', async () => {
+    const s = setup(); const r = await run(s, { ...bodies.revise_section, reviseVersion: 2 })
+    expect(r.status).toBe(200)
+    const [call] = vi.mocked(s.deps.callAnthropic).mock.calls[0] ?? []
+    expect(call?.system).toContain('CHANGES')
+    expect(s.deps.toolFor).toHaveBeenCalledWith('revise_section', 'TD-CHANGES', 2)
   })
 
   it('answers the output, usage and the draft counter from claim.record', async () => {
