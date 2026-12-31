@@ -34,7 +34,7 @@ export const turnPlane = (plane: GreyPlane, turn: QuarterTurn): GreyPlane => {
   return { width, height, data: out }
 }
 
-/** Clockwise about the middle, bilinear. The corners the turn uncovers are white, as paper is. */
+/** Clockwise about the middle, bilinear. The corners the turn uncovers take the paper beside them, as paper is. */
 export const straightenPlane = (plane: GreyPlane, degrees: number): GreyPlane => {
   const angle = clamp(degrees, -TILT_MAX, TILT_MAX)
   if (angle === 0) return plane
@@ -44,15 +44,22 @@ export const straightenPlane = (plane: GreyPlane, degrees: number): GreyPlane =>
   const sin = Math.sin(rad)
   const cx = (width - 1) / 2
   const cy = (height - 1) / 2
-  const out = new Uint8Array(width * height).fill(paperTone(data))
+  let brightest = 0
+  for (let i = 0; i < data.length; i += 1) if (data[i]! > brightest) brightest = data[i]!
+  const out = new Uint8Array(width * height)
+  if (brightest === 0) out.fill(255)
   for (let y = 0; y < height; y += 1) {
     const dy = y - cy
     for (let x = 0; x < width; x += 1) {
       const dx = x - cx
       // Where this pixel came from: the turn backwards, about the middle.
-      const sx = cx + dx * cos + dy * sin
-      const sy = cy - dx * sin + dy * cos
-      if (sx < 0 || sy < 0 || sx > width - 1 || sy > height - 1) continue
+      let sx = cx + dx * cos + dy * sin
+      let sy = cy - dx * sin + dy * cos
+      if (sx < 0 || sy < 0 || sx > width - 1 || sy > height - 1) {
+        if (brightest === 0) continue
+        sx = Math.min(width - 1, Math.max(0, sx))
+        sy = Math.min(height - 1, Math.max(0, sy))
+      }
       const x0 = Math.floor(sx)
       const y0 = Math.floor(sy)
       const x1 = Math.min(x0 + 1, width - 1)
@@ -127,16 +134,6 @@ const BORDER_SHARE = 0.2
 const BORDER_SPREAD = 24
 /** No paper anywhere on the page: an all-dark page stays dark. */
 export const PAPERLESS_BELOW = 100
-
-/** The tone the page's paper holds over at least a tenth of it, brightest such first. A page with no paper is
- * filled with white. */
-const paperTone = (data: Uint8Array): number => {
-  const counts = new Uint32Array(256)
-  for (let i = 0; i < data.length; i += 1) counts[data[i]!]! += 1
-  const need = Math.max(1, Math.round(data.length / 10))
-  for (let v = 255; v >= 0; v -= 1) if (counts[v]! >= need) return v < PAPERLESS_BELOW ? 255 : v
-  return 255
-}
 
 type Side = 'x' | 'y'
 
