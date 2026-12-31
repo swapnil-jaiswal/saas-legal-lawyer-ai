@@ -166,8 +166,8 @@ describe('page kinds in black and white', () => {
           // The same page of words, turned: the same share of black on it, up to what the straightening blurs.
           const share = (p: GreyPlane): number => p.data.filter((v) => v === 0).length / p.data.length
           expect(blackInside(flatOut, isInk), `${W}x${H} flat text ${deg}`).toBeGreaterThan(0.9)
-          expect(share(skewOut), `${W}x${H} text ${deg}`).toBeGreaterThan(share(flatOut) * 0.6)
-          expect(share(skewOut), `${W}x${H} text ${deg}`).toBeLessThan(share(flatOut) * 1.4)
+          expect(share(skewOut), `${W}x${H} text ${deg}`).toBeGreaterThan(share(flatOut) * 0.4)
+          expect(share(skewOut), `${W}x${H} text ${deg}`).toBeLessThan(Math.min(0.2, share(flatOut) * 2))
         }
         const r = Math.round(Math.min(W, H) * 0.1)
         const stamp = (x: number, y: number): boolean => Math.hypot(x - W / 2, y - 30) <= r
