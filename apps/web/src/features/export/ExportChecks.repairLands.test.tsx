@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
-import { DETAIL_LABELS } from '@arzi/core/printedTexts';
+import { AFFIDAVIT_OPENING_SECTIONS, DETAIL_LABELS } from '@arzi/core/printedTexts';
 import { firstAndSecondSide } from '@arzi/core/partySides';
 import { messageFor, messageIn } from '@arzi/core/messages';
 import type { MessageKey } from '@arzi/core/signatures45';
@@ -53,6 +53,16 @@ const CASE_DETAILS: readonly string[] = [
   'stay application number',
 ];
 
+const OPENING_FIELDS = ['age', 'parentage', 'address'] as const;
+const OPENING_DETAILS: readonly (readonly [string, string])[] =
+  OPENING_FIELDS.map((field) => [`Affidavit opening, line 1, deponent ${field}`, `party-detail:deponent:${field}`] as const);
+// Every shipped paper type that can print an affidavit opening line on a new-layout draft (the gate leaves the
+// petition and stay screens out, which report their blanks through the notes count).
+const AFFIDAVIT_PAPERS: readonly string[] = ALL_DEFINITIONS
+  .filter((definition) => definition.id !== 'petition' && definition.id !== 'stay'
+    && definition.sections.some((section) => AFFIDAVIT_OPENING_SECTIONS.includes(section.key)))
+  .map((definition) => definition.id);
+
 const PARTY_DETAILS: readonly (readonly [string, string])[] = [
   ...[...sideWords.entries()].map(([word, role]) => [word, `party-add:${role}`] as const),
   ['sender address', 'party-detail:petitioner:address'],
@@ -91,6 +101,65 @@ describe('the case details repair opens the fold that holds each blank', () => {
       expect(repairOf(item('details_missing', 'block', [detail]))).toEqual({ target: 'entry', fold: 'parties' });
       expect(pressFix('details_missing', [detail], () => true)).toEqual(['entry', 'parties', field]);
     }
+  });
+
+  it.each(OPENING_DETAILS)('the affidavit opening detail %s opens Parties at %s on every line', (detail, field) => {
+    for (const line of [1, 3]) {
+      const prefixed = detail.replace('line 1', `line ${String(line)}`);
+      expect(repairOf(item('details_missing', 'block', [prefixed]))).toEqual({ target: 'entry', fold: 'parties' });
+      expect(pressFix('details_missing', [prefixed], () => true)).toEqual(['entry', 'parties', field]);
+    }
+  });
+
+  it('has affidavit opening paper types to cover', () => {
+    expect(AFFIDAVIT_PAPERS.length).toBeGreaterThan(3);
+  });
+
+  it.each(AFFIDAVIT_PAPERS)('%s: each affidavit opening blank opens Parties at its box', (paper) => {
+    expect(AFFIDAVIT_PAPERS).toContain(paper);
+    for (const field of OPENING_FIELDS) {
+      const detail = `Affidavit opening, line 1, deponent ${field}`;
+      expect(repairOf(item('details_missing', 'block', [detail]))).toEqual({ target: 'entry', fold: 'parties' });
+      expect(pressFix('details_missing', [detail], () => true))
+        .toEqual(['entry', 'parties', `party-detail:deponent:${field}`]);
+    }
+  });
+
+  it('a plain deponent particular and its affidavit opening line make one Parties repair', () => {
+    const detail = ['deponent age', 'Affidavit opening, line 1, deponent age'];
+    expect(repairsOf(item('details_missing', 'block', detail), () => true)).toEqual([{ target: 'entry', fold: 'parties' }]);
+    expect(pressFix('details_missing', detail, () => true)).toEqual(['entry', 'parties', 'party-detail:deponent:age']);
+  });
+
+  it('the plain and prefixed deponent pair shows one repair button in Hindi', () => {
+    const onRepair = vi.fn();
+    const detail = ['deponent age', 'Affidavit opening, line 2, deponent age'];
+    renderHindi(<ExportChecks gate={gateOf([item('details_missing', 'block', detail)])} gateText={gateText}
+      onRepair={onRepair} />);
+    const fixIn = UI_CATALOGUE['design_x.export.fix_in']?.hi ?? '';
+    const tab = UI_CATALOGUE['workspace.tab.entry']?.hi ?? '';
+    const heading = UI_CATALOGUE['export_panel.check.details_missing']?.hi ?? '';
+    const row = screen.getAllByText(heading).find((node) => node.closest('.check-verdict') === null)?.closest('li') as HTMLElement;
+    const buttons = within(row).getAllByRole('button', { name: fixIn.replace('{tab}', tab) });
+    expect(buttons).toHaveLength(1);
+    fireEvent.click(buttons[0]!);
+    expect(onRepair.mock.calls[0]?.slice(0, 3)).toEqual(['entry', 'parties', 'party-detail:deponent:age']);
+  });
+
+  it.each(OPENING_FIELDS)('the affidavit opening deponent %s line reads its repair in Hindi', (field) => {
+    const onRepair = vi.fn();
+    const detail = `Affidavit opening, line 1, deponent ${field}`;
+    renderHindi(<ExportChecks gate={gateOf([item('details_missing', 'block', [detail])])} gateText={gateText}
+      onRepair={onRepair} />);
+    const fixIn = UI_CATALOGUE['design_x.export.fix_in']?.hi ?? '';
+    const tab = UI_CATALOGUE['workspace.tab.entry']?.hi ?? '';
+    const heading = UI_CATALOGUE['export_panel.check.details_missing']?.hi ?? '';
+    const row = screen.getAllByText(heading).find((node) => node.closest('.check-verdict') === null)?.closest('li') as HTMLElement;
+    const text = row.textContent ?? '';
+    expect(text).toMatch(/शपथपत्र की शुरुआत/);
+    expect(text).not.toContain('Affidavit opening');
+    fireEvent.click(within(row).getByRole('button', { name: fixIn.replace('{tab}', tab) }));
+    expect(onRepair.mock.calls[0]?.slice(0, 3)).toEqual(['entry', 'parties', `party-detail:deponent:${field}`]);
   });
 
   it.fails('DEFECT: a missing Revisionist side opens the Parties fold', () => {
