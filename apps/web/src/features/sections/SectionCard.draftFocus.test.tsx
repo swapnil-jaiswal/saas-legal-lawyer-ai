@@ -25,4 +25,15 @@ describe('the drafting line while a section draft runs', () => {
     expect(line).toHaveTextContent(/^Drafting now\./);
     expect(line).toHaveAttribute('aria-live', 'polite');
   });
+
+  it('keeps the status container mounted while idle and fills it when the wait begins', () => {
+    const { rerender } = render(<SectionsScreen {...baseProps({ busy: null })} />);
+    const line = card().getByRole('status');
+    expect(line).toHaveTextContent('');
+
+    rerender(<SectionsScreen {...baseProps({ busy: 'grounds' })} />);
+
+    expect(card().getByRole('status')).toBe(line);
+    expect(line).toHaveTextContent(/^Drafting now\./);
+  });
 });
