@@ -38,8 +38,10 @@
 
 import { createHash } from 'node:crypto'
 import {
-  existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, statSync, writeFileSync,
+  existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, rmdirSync, statSync, symlinkSync,
+  writeFileSync,
 } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -655,9 +657,151 @@ function diffParts(stored, current, storedDigests = {}, currentDigests = {}) {
 }
 
 /**
+ * The files a module reads when it is imported: its own file and every file a relative import names, followed
+ * recursively, so a change in a helper is a change in the module that imports it.
+ *
+ * @param {string} entry absolute path
+ * @returns {Set<string>}
+ */
+function moduleFiles(entry) {
+  /** @type {Set<string>} */
+  const seen = new Set()
+  /** @type {string[]} */
+  const queue = [entry]
+  while (queue.length > 0) {
+    const file = queue.pop()
+    if (file === undefined || seen.has(file)) continue
+    seen.add(file)
+    let source
+    try {
+      source = readFileSync(file, 'utf8')
+    } catch {
+      continue
+    }
+    /** @type {RegExpExecArray | null} */
+    let match
+    const patterns = [
+      /\b(?:import|export)\s+(?:[^'"`;]*?\bfrom\s+)?['"]([^'"]+)['"]/g,
+      /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
+    ]
+    for (const pattern of patterns) {
+      while ((match = pattern.exec(source)) !== null) {
+        const specifier = match[1]
+        if (specifier === undefined) continue
+        const target = resolveDependency(file, specifier)
+        if (target !== null && !seen.has(target)) queue.push(target)
+      }
+    }
+  }
+  return seen
+}
+
+/**
+ * Resolve a relative or absolute import specifier to a file, trying the extensions Node and TypeScript use.
+ *
+ * @param {string} fromFile
+ * @param {string} specifier
+ * @returns {string | null}
+ */
+function resolveDependency(fromFile, specifier) {
+  if (!specifier.startsWith('.') && !specifier.startsWith('/') && !specifier.startsWith('file:')) return null
+  const target = specifier.startsWith('file:') ? fileURLToPath(specifier) : resolve(dirname(fromFile), specifier)
+  const candidates = [
+    target, `${target}.mjs`, `${target}.js`, `${target}.cjs`, `${target}.ts`, `${target}.json`,
+    join(target, 'index.mjs'), join(target, 'index.js'), join(target, 'index.ts'),
+  ]
+  return candidates.find((candidate) => existsSync(candidate)) ?? null
+}
+
+/**
+ * One digest over the contents of every file in the set; a change of one file changes the digest.
+ *
+ * @param {Set<string>} files
+ * @returns {string}
+ */
+function moduleDigest(files) {
+  const hash = createHash('sha256')
+  for (const file of [...files].sort()) {
+    hash.update(file)
+    hash.update('\0')
+    try {
+      hash.update(readFileSync(file))
+    } catch {
+      hash.update('(missing)')
+    }
+    hash.update('\0')
+  }
+  return hash.digest('hex')
+}
+
+/**
+ * Rewrite every relative import that names a file in the graph to the copy's file URL, so the copied graph reloads
+ * every changed dependency under a URL Node has not cached.
+ *
+ * @param {string} source
+ * @param {string} fromFile
+ * @param {Map<string, string>} copies original path to copied path
+ * @returns {string}
+ */
+function rewriteGraphImports(source, fromFile, copies) {
+  const pattern = /\b((?:import|export)\s+(?:[^'"`;]*?\bfrom\s+)?|import\s*\(\s*)['"]([^'"]+)['"]/g
+  return source.replace(pattern, (whole, prefix, specifier) => {
+    const dependency = resolveDependency(fromFile, specifier)
+    const copy = dependency === null ? undefined : copies.get(dependency)
+    if (copy === undefined) return whole
+    return `${prefix}${JSON.stringify(pathToFileURL(copy).href)}`
+  })
+}
+
+/**
+ * Import a fresh copy of the module graph under a fresh URL. A plain module with no relative imports is imported
+ * directly with a new query, so its own path (and any `import.meta.url` it reads) stays the real file. A graph with
+ * relative imports is copied to a temporary folder with each relative import pointed at its copy, because Node caches
+ * an imported file under its own URL and would otherwise hand back the old helper.
+ *
+ * @param {string} absolute
+ * @param {Set<string>} files
+ * @param {number} count
+ * @returns {Promise<Record<string, unknown>>}
+ */
+async function importFresh(absolute, files, count) {
+  if (files.size <= 1) {
+    return /** @type {Promise<Record<string, unknown>>} */ (import(`${pathToFileURL(absolute).href}?release-check=${count}`))
+  }
+  const dir = mkdtempSync(join(tmpdir(), 'arzi-release-check-'))
+  try {
+    const modules = join(repoRoot, 'node_modules')
+    if (existsSync(modules)) {
+      try {
+        symlinkSync(modules, join(dir, 'node_modules'), 'dir')
+      } catch {
+        // A missing link only matters for a bare import; the copied graph still loads node builtins.
+      }
+    }
+    /** @type {Map<string, string>} */
+    const copies = new Map()
+    let index = 0
+    for (const file of [...files].sort()) {
+      index += 1
+      copies.set(file, join(dir, `${index}${file.endsWith('.json') ? '.json' : '.mjs'}`))
+    }
+    for (const [file, copy] of copies) {
+      const source = readFileSync(file, 'utf8')
+      writeFileSync(copy, file.endsWith('.json') ? source : rewriteGraphImports(source, file, copies))
+    }
+    const entryCopy = copies.get(absolute)
+    if (entryCopy === undefined) throw new Error(`release-check: could not copy ${absolute}`)
+    const loaded = await import(pathToFileURL(entryCopy).href)
+    return /** @type {Record<string, unknown>} */ (loaded)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+/**
  * Import the injected build module once for the same contents, so repeated checks reuse the module and its own
- * caches. A module rewritten on disk has new contents and is imported again, so a test that rewrites it sees the new
- * functions.
+ * caches. The contents are the module file and every file it imports, so a rewritten module or a rewritten helper is
+ * imported again and a check never compares against stale output.
  *
  * @param {string} path
  */
@@ -665,12 +809,12 @@ let importCount = 0
 const buildImports = new Map()
 async function importBuild(path) {
   const absolute = resolve(path)
-  const digest = createHash('sha256').update(readFileSync(absolute)).digest('hex')
+  const files = moduleFiles(absolute)
+  const digest = moduleDigest(files)
   const cached = buildImports.get(absolute)
   if (cached !== undefined && cached.digest === digest) return cached.module
   importCount += 1
-  const url = `${pathToFileURL(absolute).href}?release-check=${importCount}`
-  const module = import(url)
+  const module = importFresh(absolute, files, importCount)
   const entry = { digest, module }
   buildImports.set(absolute, entry)
   try {
