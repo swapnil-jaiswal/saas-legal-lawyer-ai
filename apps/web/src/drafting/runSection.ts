@@ -236,8 +236,18 @@ export const runSection: RunSection = async (input, deps) => {
   // other word stays as written. A paragraph the clean-up left with
   // no words — its marker taken out, or its citation replaced by the placeholder and nothing else — is dropped, so an
   // empty revision is never written; the questions that took its words away are kept below.
+  // A paragraph whose words come back exactly as they stood keeps the advocate's own marks on it: its basis (or
+  // explicit not set), and an edited mark. A changed word clears them, as an edit of a paragraph does.
+  const previousById = new Map(previous.map((p) => [p.id, p]));
   const savedParagraphs = core.unmaskDeep(paragraphs.filter((p) => hasWording(p.text)), map)
-    .map((p) => ({ ...p, text: settlePartyMarks(p.text, map) }));
+    .map((p) => {
+      const text = settlePartyMarks(p.text, map);
+      const held = previousById.get(p.id);
+      if (held === undefined || held.text !== text) return { ...p, text };
+      return { ...p, text, basis: held.basis,
+        ...(held.editedBy === undefined ? {} : { editedBy: held.editedBy }),
+        ...(held.editedAt === undefined ? {} : { editedAt: held.editedAt }) };
+    });
   const questions = core.unmaskDeep([...grounded.questions, ...citeQuestions], map);
   // Piece C2: put the change-only answer together — untouched paragraphs exact, kept replacements new, a rejected
   // replacement leaving the original words in force, and a rejected addition left out.
