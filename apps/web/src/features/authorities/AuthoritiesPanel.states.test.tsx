@@ -42,6 +42,7 @@ describe('the states of a judgment search', () => {
     let release: ((answer: CallResult<IkSearchResponse>) => void) | undefined;
     const onSearch = vi.fn(() => new Promise<CallResult<IkSearchResponse>>((resolve) => { release = resolve; }));
     const { container } = render(<AuthoritiesPanel {...panel(onSearch)} />);
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search Indian Kanoon' }), { target: { value: 'transfer' } });
     fireEvent.submit(screen.getByRole('searchbox', { name: 'Search Indian Kanoon' }).closest('form') as HTMLFormElement);
     const status = container.querySelector('[data-search-results-status]');
     await waitFor(() => expect(status?.textContent).toBe('Searching…'));
