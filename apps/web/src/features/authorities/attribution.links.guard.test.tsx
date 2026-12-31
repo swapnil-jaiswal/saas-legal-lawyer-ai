@@ -55,6 +55,16 @@ describe('JudgmentViewer attribution link', () => {
       unmount();
     }
   });
+
+  it('shows the attribution words as text when the address is missing or not a string', () => {
+    for (const url of [undefined, null, 7]) {
+      const { container, unmount } = viewer({ attribution: { text: 'Text from a test source', url: url as unknown as string } });
+      expect(screen.queryByRole('link')).toBeNull();
+      expect(container.querySelector('a')).toBeNull();
+      expect(screen.getByText('Text from a test source')).toBeInTheDocument();
+      unmount();
+    }
+  });
 });
 
 describe('AuthoritiesPanel attribution link', () => {
