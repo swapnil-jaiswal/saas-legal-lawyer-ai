@@ -207,8 +207,7 @@ const FAULT_KINDS: readonly FaultKind[] = [
 
 export const FAULT_CASES: readonly FaultCase[] = FAULT_KINDS.map((kind, index) => {
   const type = PAPER_TYPES[index % PAPER_TYPES.length]!
-  const canHindi = kind !== 'name' && kind !== 'other'
-  const lang: PaperLang = canHindi && index % 3 === 0 ? 'hi' : 'en'
+  const lang: PaperLang = index % 3 === 0 ? 'hi' : 'en'
   const wordAmount = kind === 'amount' && index % 2 === 1
   const paper = makePaper(index, type, lang, wordAmount)
   const lines = [...paper.lines]
@@ -242,6 +241,9 @@ export const FAULT_CASES: readonly FaultCase[] = FAULT_KINDS.map((kind, index) =
       ? replaceOnce(lines[8]!, 'रद्द', 'निरस्त')
       : replaceOnce(lines[8]!, 'quashed', 'refused')
     expectedLine = lines[8]!
+  } else if (lang === 'hi') {
+    lines[10] = replaceOnce(lines[10]!, 'रखा', 'धरा')
+    expectedLine = lines[10]!
   } else {
     lines[10] = replaceOnce(lines[10]!, 'kept', 'held')
     expectedLine = lines[10]!

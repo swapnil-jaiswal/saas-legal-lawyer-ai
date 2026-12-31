@@ -42,14 +42,17 @@ describe('compareFinalWord: the 60 faults', () => {
     expect(check).toBeGreaterThanOrEqual(55)
   })
 
-  it('lists every Hindi fault in check as well', () => {
+  it('lists every Hindi fault in its expected group as well', () => {
     const hindi = FAULT_CASES.filter((one) => one.lang === 'hi')
     expect(hindi.length).toBeGreaterThan(0)
+    expect(hindi.some((one) => one.kind === 'name')).toBe(true)
+    expect(hindi.some((one) => one.kind === 'other')).toBe(true)
     for (const one of hindi) {
       const report = compareFinalWord(one.produced, one.word, one.facts)
       if ('noDraft' in report) throw new Error(`${one.id}: unexpected noDraft`)
       expect(report.differences.length, one.id).toBe(1)
-      expect(report.differences[0]!.group, one.id).toBe('check')
+      expect(report.differences[0]!.group, one.id).toBe(one.expectedGroup)
+      expect(report.differences[0]!.reason, one.id).toBe(one.expectedReason)
       expect(report.differences[0]!.line, one.id).toBe(one.expectedLine)
     }
   })
@@ -196,4 +199,33 @@ describe('compareFinalWord: large texts stay inside memory', () => {
     expect(gone).toHaveLength(4500)
     expect(added).toHaveLength(4500)
   }, 30000)
+})
+
+
+describe('compareFinalWord: Hindi name and ordinary word faults', () => {
+  it('puts a changed Hindi name in check as a name', () => {
+    const report = compareFinalWord(
+      '1. याचिकाकर्ता मीरा कुलकर्णी की दुकान बाज़ार में है।',
+      '1. याचिकाकर्ता राधिका मेनन की दुकान बाज़ार में है।',
+      { facts: [] },
+    )
+    if ('noDraft' in report) throw new Error('unexpected noDraft')
+    expect(report.differences).toHaveLength(1)
+    expect(report.differences[0]).toMatchObject({
+      change: 'changed', group: 'check', reason: 'name', gone: 'मीरा कुलकर्णी', added: 'राधिका मेनन',
+    })
+    expect(report.check).toBe(1)
+    expect(report.other).toBe(0)
+  })
+
+  it('keeps a changed Hindi ordinary word folded as other', () => {
+    const report = compareFinalWord(
+      '1. शुल्क खजाने में रखा गया।',
+      '1. शुल्क खजाने में धरा गया।',
+      { facts: [] },
+    )
+    if ('noDraft' in report) throw new Error('unexpected noDraft')
+    expect(report.differences).toHaveLength(1)
+    expect(report.differences[0]).toMatchObject({ change: 'changed', group: 'other', reason: 'other' })
+  })
 })
