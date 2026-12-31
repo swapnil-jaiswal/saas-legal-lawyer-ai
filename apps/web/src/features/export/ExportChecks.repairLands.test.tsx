@@ -92,7 +92,7 @@ describe('the case details repair opens the fold that holds each blank', () => {
     expect(pressFix('details_missing', pair, () => true)).toEqual(['entry', 'parties', 'party-detail:petitioner:address']);
   });
 
-  it.fails('DEFECT: each affidavit opening line blank in the case details opens Parties at its box', () => {
+  it('each affidavit opening line blank in the case details opens Parties at its box', () => {
     for (const [detail, field] of [
       ['Affidavit opening, line 1, deponent age', 'party-detail:deponent:age'],
       ['Affidavit opening, line 1, deponent parentage', 'party-detail:deponent:parentage'],

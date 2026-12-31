@@ -473,6 +473,9 @@ const PLACE_REPAIRS: readonly (readonly [RegExp, Repair])[] = [
 const PARTY_NAME_WORDS: ReadonlySet<string> = new Set(['petitioner', 'respondent', 'appellant', 'applicant',
   'plaintiff', 'defendant', 'sender', 'addressee', 'opposite party']);
 
+/** An affidavit opening line's deponent particular as the gate names it for a blank in the case details. */
+const AFFIDAVIT_OPENING_PARTICULAR = /^Affidavit opening, line \d+, deponent (age|parentage|address)$/;
+
 /**
  * A case-detail line that belongs to the party register, not the Case details step: a missing side name or its
  * address, a deponent's name or particulars, or a party whose role the title does not print.
@@ -480,11 +483,14 @@ const PARTY_NAME_WORDS: ReadonlySet<string> = new Set(['petitioner', 'respondent
 const partyDetail = (detail: string): boolean =>
   PARTY_NAME_WORDS.has(detail) || detail === 'sender address' || detail === 'addressee address'
   || detail === 'deponent' || detail.startsWith('deponent ')
+  || AFFIDAVIT_OPENING_PARTICULAR.test(detail)
   || /^\d+ part(?:y|ies) whose role is not printed$/.test(detail);
 
 /** The party box a party detail of the case-details check names: a deponent box, a side's address box, or the side to
  *  add (the same party-add token the missing-side buttons use). */
 const partyDetailField = (detail: string): string | undefined => {
+  const opening = AFFIDAVIT_OPENING_PARTICULAR.exec(detail);
+  if (opening !== null) return `party-detail:deponent:${opening[1] ?? ''}`;
   if (detail === 'deponent') return 'party-detail:deponent:name';
   if (detail === 'deponent age' || detail === 'deponent parentage' || detail === 'deponent address') {
     return `party-detail:deponent:${detail.slice('deponent '.length)}`;
