@@ -369,7 +369,7 @@ describe('buildDocxParts: required attributes and child order (ECMA-376)', () =>
     'w:szCs': ['w:val'], 'w:color': ['w:val'], 'w:settings': [], 'w:updateFields': ['w:val'], 'w:compat': [], 'w:doNotExpandShiftReturn': [],
     'w:compatSetting': ['w:name', 'w:uri', 'w:val'], 'w:keepLines': [], 'w:widowControl': [],
     'w:hdr': [], 'w:ftr': [], 'w:lang': ['w:bidi'],
-    'w:pBdr': [], 'w:bottom': ['w:val', 'w:sz', 'w:space', 'w:color'],
+    'w:outlineLvl': ['w:val'], 'w:pBdr': [], 'w:bottom': ['w:val', 'w:sz', 'w:space', 'w:color'],
     'w:tblBorders': [], 'w:top': ['w:val', 'w:sz', 'w:space', 'w:color'], 'w:left': ['w:val', 'w:sz', 'w:space', 'w:color'],
     'w:right': ['w:val', 'w:sz', 'w:space', 'w:color'], 'w:insideH': ['w:val', 'w:sz', 'w:space', 'w:color'],
     'w:insideV': ['w:val', 'w:sz', 'w:space', 'w:color'],
@@ -441,7 +441,7 @@ describe('buildDocxParts: emphasis and styles', () => {
 
   it('the heading style adds no bold when the template does not allow it, and the heading prints plain', () => {
     const noBold = template({ emphasis: { bold: ['index'], italic: ['extract'], neverItalic: [] } });
-    const b = els(styleOf(noBold, 'Heading'), 'w:b');
+    const b = els(styleOf(noBold, 'Heading1'), 'w:b');
     expect(b.length, 'the style states its bold value').toBe(1);
     expect(['0', 'false']).toContain(at(b, 0).getAttribute('w:val'));
     const h = els(part(buildDocxParts(doc(), noBold), 'word/document.xml'), 'w:r').find((r) => text(r) === 'FACTS');
@@ -451,32 +451,36 @@ describe('buildDocxParts: emphasis and styles', () => {
 
   it('the heading style is bold exactly when the template allows bold headings', () => {
     const yes = template({ emphasis: { bold: ['heading', 'index'], italic: ['extract'], neverItalic: [] } });
-    const b = els(styleOf(yes, 'Heading'), 'w:b');
+    const b = els(styleOf(yes, 'Heading1'), 'w:b');
     expect(b.length).toBe(1);
     expect([null, '1', 'true']).toContain(at(b, 0).getAttribute('w:val'));
   });
 
   it('every style we use is defined here and in full: fonts, size, colour and an explicit bold and italic', () => {
     const s = part(buildDocxParts(doc(), template()), 'word/styles.xml');
-    for (const id of ['Body', 'Heading', 'Cell', 'HeaderFooter']) {
+    const expectedName: Record<string, string> = { Heading1: 'heading 1' };
+    for (const id of ['Body', 'Heading1', 'Cell', 'HeaderFooter']) {
       const st = at(els(s, 'w:style').filter((x) => x.getAttribute('w:styleId') === id), 0);
       expect(st.getAttribute('w:type'), id).toBe('paragraph');
-      expect(at(els(st, 'w:name'), 0).getAttribute('w:val'), id).toBe(id);
+      expect(at(els(st, 'w:name'), 0).getAttribute('w:val'), id).toBe(expectedName[id] ?? id);
       const rPr = at(els(st, 'w:rPr'), 0);
       for (const tag of ['w:rFonts', 'w:sz', 'w:szCs', 'w:color', 'w:b', 'w:i']) {
         expect(els(rPr, tag).length, `${id} ${tag}`).toBe(1);
       }
     }
-    // No Word built-in heading style is defined or named, so the built-in look cannot leak in.
+    // The heading is the built-in heading 1 style with its outline level, but its look is stated in full above:
+    // no other built-in style is defined or named, so no other built-in look can leak in.
     const ids = els(s, 'w:style').map((x) => String(x.getAttribute('w:styleId')));
-    expect(ids.filter((i) => /^Heading[1-9]$/.test(i))).toEqual([]);
+    expect(ids.filter((i) => /^Heading[1-9]$/.test(i))).toEqual(['Heading1']);
     expect(ids.filter((i) => i === 'Title' || i === 'Subtitle')).toEqual([]);
     const names = els(s, 'w:name').map((x) => String(x.getAttribute('w:val')).toLowerCase());
-    expect(names.filter((n) => /^heading \d/.test(n))).toEqual([]);
+    expect(names.filter((n) => /^heading \d/.test(n))).toEqual(['heading 1']);
+    const headingStyle = at(els(s, 'w:style').filter((x) => x.getAttribute('w:styleId') === 'Heading1'), 0);
+    expect(at(els(at(els(headingStyle, 'w:pPr'), 0), 'w:outlineLvl'), 0).getAttribute('w:val')).toBe('0');
   });
 
   it('the heading style does not carry a first-line indent from the body style it is based on', () => {
-    const st = styleOf(template(), 'Heading');
+    const st = styleOf(template(), 'Heading1');
     const pPr = at(els(st, 'w:pPr'), 0);
     const ind = els(pPr, 'w:ind');
     expect(ind.length, 'the heading states its own indent').toBe(1);

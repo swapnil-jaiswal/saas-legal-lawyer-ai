@@ -190,7 +190,15 @@ describe('the Word file of a new writ petition as an advocate edits it', () => {
     const doc = parts.get('word/document.xml') as Document;
     const styles = parts.get('word/styles.xml') as Document;
     const defined = new Map(els(styles, 'w:style').map((s) => [val(s, 'w:styleId'), s]));
-    const heading = els(doc, 'w:p').find((p) => textOf(p).trim() === 'FACTS');
+    const inTable = (p: Element): boolean => {
+      let node: Element | null = p.parentElement;
+      while (node !== null) {
+        if (node.tagName === 'w:tc') return true;
+        node = node.parentElement;
+      }
+      return false;
+    };
+    const heading = els(doc, 'w:p').find((p) => textOf(p).trim() === 'FACTS' && !inTable(p));
     expect(heading, 'the FACTS heading prints').toBeDefined();
     const styleId = val(els(heading as Element, 'w:pStyle')[0], 'w:val');
     expect(styleId, 'the heading uses the built-in heading 1 style').toBe('Heading1');
@@ -220,7 +228,7 @@ describe('the Word file of a new writ petition as an advocate edits it', () => {
       expect(breaks, 'the document has structural page breaks').toBeGreaterThan(0);
       const paras = els(doc, 'w:p');
       const isHeading = (p: Element, words: string): boolean => textOf(p).trim() === words
-        && els(p, 'w:pStyle').some((s) => val(s, 'w:val') === 'Heading');
+        && els(p, 'w:pStyle').some((s) => val(s, 'w:val') === 'Heading1');
       const nextAt = paras.findIndex((p) => isHeading(p, 'AFFIDAVIT'));
       expect(nextAt, 'the AFFIDAVIT heading prints').toBeGreaterThan(0);
       const beforeAt = paras.findIndex((p) => textOf(p).includes('prayer one.'));

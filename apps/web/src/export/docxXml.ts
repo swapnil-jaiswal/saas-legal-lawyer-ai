@@ -49,7 +49,8 @@ const APP_REL = `${DOC_REL}/extended-properties`;
 
 // Style ids this writer uses; the values they carry come from the template.
 const STYLE_BODY = 'Body';
-const STYLE_HEADING = 'Heading';
+const STYLE_HEADING = 'Heading1';
+const STYLE_HEADING_NAME = 'heading 1';
 const STYLE_CELL = 'Cell';
 // A header, a footer and the page number are lines of their own: centred by default, at the margin and single-spaced,
 // never part of a justified body paragraph and never carrying its first-line indent.
@@ -739,10 +740,10 @@ function stylesXml(t: CourtTemplateV1, language: DraftLanguageSettings | null): 
     + `${runProps(bodySize, false, false)}</w:style>`;
   // A heading takes the body indent only if the template asks for one: basedOn alone would carry it in.
   const heading = `<w:style${attr('w:type', 'paragraph')}${attr('w:styleId', STYLE_HEADING)}>`
-    + `<w:name${attr('w:val', STYLE_HEADING)}/><w:basedOn${attr('w:val', STYLE_BODY)}/>`
+    + `<w:name${attr('w:val', STYLE_HEADING_NAME)}/><w:basedOn${attr('w:val', STYLE_BODY)}/>`
     + `<w:next${attr('w:val', STYLE_BODY)}/><w:qFormat/><w:pPr><w:keepNext/>`
     + `<w:ind${attr('w:firstLine', 0)}/>`
-    + `<w:jc${attr('w:val', just(t.headings.align))}/></w:pPr>`
+    + `<w:jc${attr('w:val', just(t.headings.align))}/><w:outlineLvl${attr('w:val', 0)}/></w:pPr>`
     + `${runProps(headingSize, boldHeading, italicHeading)}</w:style>`;
   // A table cell is never spaced out like the body: it stays single-spaced with no space after it, whatever the page
   // set asks for the body. This is what keeps a row of the index on one line.

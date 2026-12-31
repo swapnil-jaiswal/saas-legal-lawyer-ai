@@ -502,7 +502,7 @@ async function checkDocument(document: DocTypeDefinition['id'], pageSet: PageSet
       continue;
     }
     // A body paragraph: exactly the indent the set names, stated once, and the set's spacing and font.
-    const heading = para.styleId === 'Heading';
+    const heading = para.styleId === 'Heading1';
     const pageLine = para.styleId === 'HeaderFooter';
     const signature = hasFlag(para.p, 'w:keepLines');
     if (!heading) {

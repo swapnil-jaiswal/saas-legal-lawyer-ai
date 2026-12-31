@@ -16,7 +16,7 @@ const doc: CaseDocument = {
   ] }],
 } as unknown as CaseDocument;
 
-const headingStyle = (t: CourtTemplateV1): string => /<w:style [^>]*w:styleId="Heading".*?<\/w:style>/u
+const headingStyle = (t: CourtTemplateV1): string => /<w:style [^>]*w:styleId="Heading1".*?<\/w:style>/u
   .exec(buildDocxParts(doc, t).get('word/styles.xml') ?? '')?.[0] ?? '';
 
 describe('a heading made bold or slanted by its style', () => {
