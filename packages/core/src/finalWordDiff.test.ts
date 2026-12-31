@@ -136,3 +136,48 @@ describe('compareFinalWord: short numeric lines are content, not page numbers', 
     expect(report.differences).toEqual([])
   })
 })
+
+
+describe('compareFinalWord: duplicated and new repeated paragraphs are listed', () => {
+  it('lists a new paragraph typed twice', () => {
+    const produced = '1. The order was passed.\n2. The fee was kept.'
+    const word = `${produced}\nPrayer for costs.\nPrayer for costs.`
+    const report = compareFinalWord(produced, word, { facts: [] })
+    if ('noDraft' in report) throw new Error('unexpected noDraft')
+    expect(report.differences.length).toBeGreaterThanOrEqual(1)
+    expect(report.differences[0]).toMatchObject({ change: 'added', group: 'check', reason: 'name' })
+    expect(report.differences[0]!.added).toContain('Prayer for costs.')
+  })
+
+  it('lists a duplicated paragraph in the Word file', () => {
+    const produced = 'The fee was kept.\nThe order was passed.'
+    const word = 'The fee was kept.\nThe fee was kept.\nThe order was passed.'
+    const report = compareFinalWord(produced, word, { facts: [] })
+    if ('noDraft' in report) throw new Error('unexpected noDraft')
+    expect(report.differences).toHaveLength(1)
+    expect(report.differences[0]).toMatchObject({ change: 'added', added: 'The fee was kept.', group: 'check' })
+  })
+
+  it('lists a repeated first-line word added next to itself', () => {
+    const report = compareFinalWord('Alpha\nBeta', 'Alpha\nAlpha\nBeta', { facts: [] })
+    if ('noDraft' in report) throw new Error('unexpected noDraft')
+    expect(report.differences).toHaveLength(1)
+    expect(report.differences[0]).toMatchObject({ change: 'added', added: 'Alpha' })
+  })
+
+  it('still drops a running header repeated elsewhere in the Word file', () => {
+    const produced = 'IN THE HIGH COURT\n1. The order was passed.\n2. The fee was kept.\n3. Costs were awarded.\n4. The copy is filed.'
+    const word = [
+      'IN THE HIGH COURT',
+      '1. The order was passed.',
+      'IN THE HIGH COURT',
+      '2. The fee was kept.',
+      '3. Costs were awarded.',
+      'IN THE HIGH COURT',
+      '4. The copy is filed.',
+    ].join('\n')
+    const report = compareFinalWord(produced, word, { facts: [] })
+    if ('noDraft' in report) throw new Error('unexpected noDraft')
+    expect(report.differences).toEqual([])
+  })
+})
