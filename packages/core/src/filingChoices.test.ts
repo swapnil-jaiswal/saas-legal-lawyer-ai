@@ -152,3 +152,26 @@ describe('deponentOnRegisterFor', () => {
     expect(deponentOnRegisterFor(m, stayVacation)?.name).toBe('Zorvan Quillfeather')
   })
 })
+
+describe('earlierPetitionChoice: a written answer on a new draft', () => {
+  const asked = (answer: string): MatterBodyV1 => matter({ paperLayout: 2, interview: written(answer) })
+
+  it.each([
+    ['No', 'none_filed'],
+    ['No.', 'none_filed'],
+    ['No, an earlier petition is pending', null],
+    ['No — it was filed and dismissed', null],
+  ])('reads a new draft\'s written %j as %j', (answer, wanted) => {
+    expect(earlierPetitionChoice(asked(answer))).toBe(wanted)
+  })
+
+  it('states none_filed for a new draft with a written no answer, and prints the answer', () => {
+    expect(earlierPetitionStatement(asked('No'))).toBe('none_filed')
+    expect(earlierPetitionAnswerPrinted(asked('No'))).toBe(true)
+  })
+
+  it('leaves an old draft with the same written no answer as no choice', () => {
+    expect(earlierPetitionChoice(matter({ interview: written('No') }))).toBeNull()
+    expect(earlierPetitionStatement(matter({ interview: written('No') }))).toBe('unset')
+  })
+})

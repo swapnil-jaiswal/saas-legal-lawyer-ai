@@ -26,7 +26,9 @@ describe('SendPreview: Confirm and send at the top from the second section on', 
   it('offers it at the top too from the second section on, both with one handler, only the top in the tab order', () => {
     cleanup();
     const { onConfirm } = setup(true);
-    const buttons = screen.getAllByRole<HTMLButtonElement>('button', { name: 'Confirm and send' });
+    // A screen reader hears the action once: the bottom copy is hidden from it and stays for the mouse.
+    expect(screen.getAllByRole('button', { name: 'Confirm and send' })).toHaveLength(1);
+    const buttons = screen.getAllByRole<HTMLButtonElement>('button', { name: 'Confirm and send', hidden: true });
     expect(buttons).toHaveLength(2);
     // The top one comes before the body text; the bottom one stays after it.
     const all = Array.from(document.querySelectorAll('button'));

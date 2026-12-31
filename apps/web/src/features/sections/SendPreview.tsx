@@ -136,7 +136,8 @@ export interface SendPreviewProps extends HideNamePartProps {
   onCancel(): void;
   onRefresh(): void;
   /** From the second section of a draft on: "Confirm and send" sits at the top too, so the advocate need not scroll
-   *  to the end of a long sheet. One handler for both; only the top one is in the tab order (gf77 point 4). */
+   *  to the end of a long sheet. One handler for both; only the top one is in the tab order and
+   *  read by a screen reader, so the same action is not named twice. */
   topConfirm?: boolean;
 }
 
@@ -303,7 +304,7 @@ export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, b
       <div style={barStyle}>
         <button type="button" className="btn-primary" style={actionStyle} onClick={onConfirm}
           disabled={outOfDate || busy || checked.waits}
-          {...(topConfirm ? { tabIndex: -1 } : {})}>
+          {...(topConfirm ? { tabIndex: -1, 'aria-hidden': true } : {})}>
           <Icon name="check" size={18} />
           {t('sections.preview.confirm')}
         </button>

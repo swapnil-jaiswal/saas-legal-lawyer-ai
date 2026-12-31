@@ -4,7 +4,7 @@
 // text both files share (here the case details) still blocks each file that prints it, and a marker in a printed
 // text the check does not read is never let through. The Authorities tab keeps its view of the whole matter.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { Basis, MatterBodyV1, Paragraph, Party, SectionDraft, SectionId } from '@arzi/core/matter';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
 import { emptyMatter } from '@arzi/core/matterOps';
