@@ -394,7 +394,9 @@ const toDifferences = (
       : gone.length > 0 ? 'removed' : 'added'
     const line = (change === 'removed' ? gone[0]! : (added[0] ?? gone[0]!)).line
     const { reason, group } = classify(gone, added, line, nearby.get(lineKey(line)) ?? line)
-    const notInFacts = change === 'removed' ? true : !factsHave(factTokens, addedText)
+    const notInFacts = change === 'removed'
+      ? !factsHave(factTokens, goneText)
+      : !factsHave(factTokens, addedText)
     differences.push({ change, group, reason, gone: goneText, added: addedText, line, notInFacts })
   }
   return differences
