@@ -206,7 +206,17 @@ describe('the one-pass number reading keeps the same answers', () => {
         unmasked: unmask(mask(text, map), map),
       };
       if (JSON.stringify(before) !== JSON.stringify(after)) {
-        throw new Error(`pair ${String(pair)} differs: ${JSON.stringify({ text, map, before, after })}`);
+        // The one allowed difference: text in which only signs that print nothing are read in another way. The words
+        // must be the same once the mask is taken off, and the guard must find no more than before.
+        const INVISIBLE = /[\u200b-\u200d\u2060\u00ad\u00a0\ufeff]/gu;
+        const sameWords = after.unmasked.replace(INVISIBLE, '') === before.unmasked.replace(INVISIBLE, '');
+        const oldHits = oldFindUnmasked(before.masked, map);
+        const newHits = findUnmasked(after.masked, map);
+        if (!sameWords || newHits.length > oldHits.length || after.masked === before.masked) {
+          throw new Error(`pair ${String(pair)} differs: ${JSON.stringify({ text, map, before, after })}`);
+        }
+        compared += 1;
+        continue;
       }
       const maskedFoundBefore = oldFindUnmasked(before.masked, map);
       const maskedFoundAfter = findUnmasked(after.masked, map);

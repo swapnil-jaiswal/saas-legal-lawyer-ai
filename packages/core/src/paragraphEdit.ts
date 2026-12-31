@@ -21,6 +21,7 @@ import type { IsoDateTime } from './types';
 import { revisionInForce } from './sections';
 import { namesParty, PARTY_NAME_REASON, withReason } from './staleReasons';
 import { definitionFor, VERIFICATION_SOURCE_CHANGED_REASON, verificationRuleNeedsReview } from './buildDocument';
+import { foldPastedPunctuation } from './pastedText';
 
 /** The words of a paragraph as they were before an edit, and the mark that stood on them: one step of undo. */
 export interface ParagraphSnapshot {
@@ -92,7 +93,7 @@ const marksToSpaces = (text: string): string => {
 // a letter, digit or combining mark gone, listed marks not between digits turned to space, runs of whitespace
 // one space, trimmed. Compared character by character.
 const normalisedForBasis = (text: string): string => {
-  const visible = text.normalize('NFC').replace(/\p{Cf}/gu, '');
+  const visible = foldPastedPunctuation(text).normalize('NFC').replace(/\p{Cf}/gu, '');
   const spaced = dropSpacesBesideOther(marksToSpaces(visible)).replace(/\s+/gu, ' ');
   // A space that only stood between a letter and its combining mark is not a word break.
   return spaced.replace(/ (?=\p{M})/gu, '').normalize('NFC').trim();

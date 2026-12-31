@@ -15,7 +15,7 @@ import { formatPaperDate, labelsByCount, paperChoicesOf } from './paperChoices';
 import { caseNumberFor } from './caseNumber';
 import { draftNumerals } from './draftLanguage';
 import { realParties } from './hiddenWords';
-import { hasVisibleText } from './visibleText';
+import { hasDraftText, hasVisibleText } from './visibleText';
 import { hindiHeading, hindiPartyLabel, hindiRoleLabel, printLanguageOf, sameEnglishLabel } from './hindiPrint';
 import { translate } from './i18n';
 import { ALL_DEFINITIONS } from './doctypes';
@@ -65,7 +65,7 @@ const FIRM_OR_BODY = /\b(?:Sons|Brothers|Bros?\.?|Co\.?|Company|Pvt\.?|Private|L
 const BODY_HEAD = /^(?:Ministry|Department|Government|State|Union|Board|Council|Commission|Corporation|Bank|University|Institute)\b/i;
 const countInRow = (name: string): number => {
   const text = name.trim();
-  if (text === '') return 0;
+  if (!hasVisibleText(name)) return 0;
   if (NAMES_SEVERAL.test(text) || NAMES_SEVERAL_HINDI.test(text)) return 2;
   const joined = /\s+and\s+/i.exec(text);
   if (joined === null || BODY_HEAD.test(text) || FIRM_OR_BODY.test(text)) return 1;
@@ -120,8 +120,8 @@ function registerOrder(m: MatterBodyV1): Register {
     otherPerson: of('other_person') };
 }
 
-const names = (parties: readonly Party[]): string =>
-  parties.map((p) => p.name).filter((name) => name.trim() !== '').join(LIST_SEPARATOR);
+const names = (matter: MatterBodyV1, parties: readonly Party[]): string =>
+  parties.map((p) => p.name).filter((name) => hasDraftText(matter, name)).join(LIST_SEPARATOR);
 
 /** The particulars the memo of parties prints under a party's name: the address and the description entered. */
 const particularsLines = (p: Party): string[] =>
@@ -132,7 +132,7 @@ const particularsLines = (p: Party): string[] =>
  * says so before the download; the paper prints nothing about it, and every party keeps a blank line to fill in.
  */
 export const memoParticularsMissing = (m: MatterBodyV1): boolean => {
-  const named = realParties(m.parties).filter((p) => p.name.trim() !== '');
+  const named = realParties(m.parties).filter((p) => hasDraftText(m, p.name));
   return named.length > 0 && named.every((p) => particularsLines(p).length === 0);
 };
 
@@ -165,7 +165,7 @@ function placeholderValues(c: PartContext, r: Register): Record<string, string |
     return typed === '' ? BLANK_DETAIL : typed;
   };
   // Both sides in one line, for a line that mentions the parties without being a list line of its own.
-  const all = names([...r.petitioners, ...onTheOtherSide(r)]);
+  const all = names(c.matter, [...r.petitioners, ...onTheOtherSide(r)]);
   return {
     court: or(d.court, null),
     bench: or(d.bench, null),
@@ -183,8 +183,8 @@ function placeholderValues(c: PartContext, r: Register): Record<string, string |
     // is never rewritten.
     date: formatPaperDate(or(d.date, v.date), paperChoicesOf(c.matter).dateStyle, c.matter.draftLanguage,
       draftNumerals(c.matter)),
-    petitioners: names(r.petitioners),
-    respondents: names(onTheOtherSide(r)),
+    petitioners: names(c.matter, r.petitioners),
+    respondents: names(c.matter, onTheOtherSide(r)),
     parties: all,
   };
 }
@@ -332,7 +332,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
     if (given === undefined) return fallback;
     return fallback === '' || !sameEnglishLabel(given, fallback) ? given : fallback;
   };
-  const namedParties = (parties: readonly Party[]): boolean => parties.some((p) => p.name.trim() !== '');
+  const namedParties = (parties: readonly Party[]): boolean => parties.some((p) => hasDraftText(ctx.matter, p.name));
   const presentRoles = ([
     namedParties(register.petitioners) ? 'petitioner' : null,
     namedParties(register.respondents) ? 'respondent' : null,
@@ -360,7 +360,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
     && languageRoles.every((role) => (hindiSides.get(role) ?? null) !== null);
   const sideLabel = (role: SideRole): string => {
     if (role === 'otherPerson') {
-      const more = register.otherPerson.filter((p) => p.name.trim() !== '').length > 1
+      const more = register.otherPerson.filter((p) => hasDraftText(ctx.matter, p.name)).length > 1
       const word = translate(hindiDraft ? 'hi' : 'en',
         more ? 'doctype.side.other_person_plural' : 'doctype.side.other_person')
       return `\u2026${word}`
@@ -409,7 +409,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
       let n = from;
       for (const p of parties) {
         const name = p.name.trim();
-        if (name === '') continue;
+        if (!hasDraftText(ctx.matter, name)) continue;
         n += 1;
         out.push(paragraph(`${layout.number.replace(PARTY_NUMBER, String(n))} ${name}`, layout.partyAlign,
           null, particulars ? 'party' : undefined));
@@ -428,7 +428,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
     const petitioned = which === 'respondents' ? [] : register.petitioners;
     const answered = which === 'petitioners' ? [] : onTheOtherSide(register);
     const showOtherPerson = which === 'both' && hasOtherPersonSide;
-    const other = [...answered, ...(showOtherPerson ? register.otherPerson : [])].filter((p) => p.name.trim() !== '');
+    const other = [...answered, ...(showOtherPerson ? register.otherPerson : [])].filter((p) => hasDraftText(ctx.matter, p.name));
     const label = (role: SideRole): string => sideLabel(role);
     const last = side(petitioned, label('petitioner'), 0);
     if (which === 'both' && last > 0 && other.length > 0 && t.causeTitle.versus.trim() !== '') {
@@ -452,7 +452,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
       // No party layout: the flat list, one name to a paragraph, both sides for {{parties}}.
       const flat = which === 'petitioners' ? register.petitioners : which === 'respondents' ? onTheOtherSide(register)
         : [...register.petitioners, ...onTheOtherSide(register)];
-      return flat.filter((p) => p.name.trim() !== '').map((p) => paragraph(p.name, align, use));
+      return flat.filter((p) => hasDraftText(ctx.matter, p.name)).map((p) => paragraph(p.name, align, use));
     }
     const text = fillLine(raw, values, missing);
     return hasVisibleText(text) ? [paragraph(text, align, use)] : [];
@@ -529,11 +529,11 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
         return done(blocks);
       }
       const group = (parties: readonly Party[], role: SideRole): void => {
-        const named = parties.filter((p) => p.name.trim() !== '').length;
+        const named = parties.filter((p) => hasDraftText(ctx.matter, p.name)).length;
         const chosen = givenLabel(role) !== undefined && !hindiDraft ? givenLabel(role) as string : sideLabel(role);
         const label = byCount ? partyLabel(chosen, named) : chosen;
         for (const p of parties) {
-          if (p.name.trim() === '') continue;
+          if (!hasDraftText(ctx.matter, p.name)) continue;
           blocks.push(paragraph(label.trim() === '' ? p.name : `${label}: ${p.name}`, c.align));
         }
       };

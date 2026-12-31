@@ -38,6 +38,13 @@ describe('the sides of a paper', () => {
     expect(out).toEqual({ missing: [], asks: [] })
   })
 
+  it('reads a party name of only invisible marks as no named party', () => {
+    const out = partySideReport(body([party('p1', 'petitioner', '\u200B'), party('p2', 'respondent', 'Kestrel Vindane')]),
+      definitionFor('petition'))
+    expect(out.missing.map((one) => one.line)).toEqual(['No petitioner is named yet'])
+    expect(out.asks).toEqual([])
+  })
+
   it('asks about a person filed as Other person, against the first empty side', () => {
     const out = partySideReport(body([party('p1', 'other_person', 'Ram Prasad')]), definitionFor('petition'))
     expect(out.asks.map((one) => one.line)).toEqual(['Ram Prasad is filed as Other person. Is this the petitioner?'])
