@@ -251,7 +251,22 @@ export const readGround = (plane: GreyPlane): Ground => {
  * are joined when they touch in the ground, so a seal in a shadow is one area.
  */
 const largeAreas = (ground: Ground): boolean => {
-  const { cols, rows, paper, under, width, height, block } = ground
+  const { cols, rows, paper, under, width, height, block, small } = ground
+  // A thin band or stripe across the page, darker than SOLID_SHARE of its paper but not scanner black, is a mark on
+  // the page and not writing: the closing erases it because it is thinner than a stroke. Keep the page grey.
+  for (let y = 0; y < height; y += 1) {
+    const by = Math.min(rows - 1, (y / block) | 0)
+    let run = 0
+    for (let x = 0; x < width; x += 1) {
+      const bx = Math.min(cols - 1, (x / block) | 0)
+      const p = paper[by * cols + bx]!
+      const v = small[y * width + x]!
+      if (v >= p * BORDER_SHARE && v < p * SOLID_SHARE) {
+        run += 1
+        if (run * 2 >= width) return true
+      } else run = 0
+    }
+  }
   const patch = new Uint8Array(cols * rows)
   const mid = new Uint8Array(cols * rows)
   for (let at = 0; at < patch.length; at += 1) {
