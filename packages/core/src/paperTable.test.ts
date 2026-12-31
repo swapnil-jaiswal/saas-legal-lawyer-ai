@@ -233,18 +233,18 @@ const sideFormsFor = (one: Built): { allowed: Set<string>; required: Map<string,
   const required = new Map<string, string[]>();
   const pairHindi = one.row.lang === 'hi' && Object.values(english).every((word) => hindiPartyLabel(word) !== null);
   for (const [role, label] of Object.entries(english)) {
-    const forms = new Set<string>([normalizeSide(label)]);
+    const englishForm = normalizeSide(label);
     const hindi = hindiPartyLabel(label);
-    if (hindi !== null) forms.add(normalizeSide(hindi));
-    for (const form of forms) allowed.add(form);
     if (one.row.lang === 'hi') {
-      const expected = pairHindi ? normalizeSide(hindiPartyLabel(label) as string)
-        : given !== undefined ? normalizeSide(label) : normalizeSide(hindiPartyLabel(label) ?? label);
+      const expected = pairHindi ? normalizeSide(hindi as string)
+        : given !== undefined ? englishForm : normalizeSide(hindi ?? label);
       const list = new Set([expected]);
-      if (!pairHindi && given !== undefined) list.add(normalizeSide(label));
+      if (!pairHindi && given !== undefined) list.add(englishForm);
       required.set(role, [...list]);
+      for (const form of list) allowed.add(form);
     } else {
-      required.set(role, [normalizeSide(label)]);
+      required.set(role, [englishForm]);
+      allowed.add(englishForm);
     }
   }
   return { allowed, required };
