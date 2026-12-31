@@ -868,6 +868,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   }, [loadLimits])
 
   const readFile = useCallback(async (file: File): Promise<ReadOutcome> => {
+    if (file.size > MAX_DOCUMENT_BYTES) return { ok: false, reason: 'too_large' }
     const bytes = new Uint8Array(await file.arrayBuffer())
     return readDocument({ name: file.name, type: file.type, bytes }, { maxPages, maxBytes: MAX_DOCUMENT_BYTES })
   }, [readDocument, maxPages])
