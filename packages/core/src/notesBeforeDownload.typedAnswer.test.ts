@@ -3,6 +3,9 @@ import { describe, expect, it } from 'vitest'
 import { notesBeforeDownload, readLeftNotes, setLeftNote } from './notesBeforeDownload'
 import type { DownloadNote } from './notesBeforeDownload'
 import { emptyMatter } from './matterOps'
+import { formatSuitCourtAnswer } from './civilCourts'
+import { COURT_TEMPLATE_DATA } from './templateData'
+import type { CourtTemplateV1 } from './courtFormat'
 import type { MatterBodyV1, SectionDraft, SectionId } from './matter'
 
 const AT = '2099-01-01T00:00:00Z'
@@ -148,6 +151,50 @@ describe('notesBeforeDownload: a typed answer missing from the paper', () => {
     const damaged = { ...m, notesLeftBeforeDownload: [`${tooLong}\u001f0123456789abcdef`] }
     expect(readLeftNotes(damaged)).toEqual([])
     expect(typedNotes(damaged).length).toBe(1)
+  })
+
+  it('stays quiet when the cause title prints a chosen court answer', () => {
+    const m = paper({
+      docTypeId: 'injunction_application',
+      sections: {
+        brief_facts: section('brief_facts', 'The invented facts are stated.'),
+        prima_facie_case: section('prima_facie_case', 'The invented prima facie case is stated.'),
+        balance_of_convenience: section('balance_of_convenience', 'The invented balance is stated.'),
+        irreparable_injury: section('irreparable_injury', 'The invented injury is stated.'),
+        injunction_prayer: section('injunction_prayer', 'The invented relief is sought.'),
+        application_affidavit: section('application_affidavit', 'The invented oath is stated.'),
+      },
+      docAnswers: { court: formatSuitCourtAnswer('family_court') },
+    })
+    const notes = notesBeforeDownload({ matter: m, document: 'injunction_application',
+      template: structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1, left: [] })
+      .filter((note) => note.kind === 'typed_answer_unprinted')
+    expect(notes).toEqual([])
+  })
+
+  it('never shows the stored court marker in a note detail', () => {
+    const m = paper({
+      draftLanguage: 'hi',
+      docTypeId: 'injunction_application',
+      sections: {
+        brief_facts: section('brief_facts', 'The invented facts are stated.'),
+        prima_facie_case: section('prima_facie_case', 'The invented prima facie case is stated.'),
+        balance_of_convenience: section('balance_of_convenience', 'The invented balance is stated.'),
+        irreparable_injury: section('irreparable_injury', 'The invented injury is stated.'),
+        injunction_prayer: section('injunction_prayer', 'The invented relief is sought.'),
+        application_affidavit: section('application_affidavit', 'The invented oath is stated.'),
+      },
+      docAnswers: { court: formatSuitCourtAnswer('district_judge', '', 'Invented Town') },
+    })
+    const notes = notesBeforeDownload({ matter: m, document: 'injunction_application',
+      template: structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1, left: [] })
+      .filter((note) => note.kind === 'typed_answer_unprinted')
+    for (const note of notes) expect(note.detail).not.toContain('suit-court:')
+  })
+
+  it('leaves out a yes or no answer the paper need not print', () => {
+    const m = paper({ docAnswers: { appeal_late: 'Yes' } })
+    expect(typedNotes(m)).toEqual([])
   })
 
   it('finds whole numbers and whole words only: day 7 is not found in day 17', () => {
