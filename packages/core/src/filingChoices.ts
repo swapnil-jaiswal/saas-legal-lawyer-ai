@@ -27,7 +27,7 @@ const PLAIN_NO_ANSWER = new RegExp(
     '(?:(?:was|were|has\\s+been|have\\s+been)\\s+)?(?:not\\s+)?' +
     '(?:filed|instituted|challenged|moved|preferred|presented|appealed)' +
   '|' +
-    'इस\\s+आदेश\\s+को\\s+किसी\\s+पूर्व\\s+(?:कार्यवाही|याचिका)\\s+में\\s+चुनौती\\s+नहीं\\s+दी\\s+गई(?:\\s+है)?' +
+    '(?:इस\\s+)?आदेश\\s+को\\s+किसी\\s+पूर्व\\s+(?:कार्यवाही|याचिका)\\s+में\\s+चुनौती\\s+नहीं\\s+दी\\s+गई(?:\\s+है)?' +
   '|' +
     '(?:कोई\\s+)?नहीं(?:\\s+दी(?:\\s+गई)?)?' +
   '|' +
