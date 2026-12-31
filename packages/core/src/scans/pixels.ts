@@ -273,7 +273,7 @@ const largeAreas = (ground: Ground): boolean => {
         if (v < p * SOLID_SHARE) {
           run += 1
           if (v >= p * BORDER_SHARE) mid = 1
-          if (run * 2 >= across) marks[line] = 1
+          if (run * 5 >= across * 2) marks[line] = 1
         } else {
           run = 0
           mid = 0
