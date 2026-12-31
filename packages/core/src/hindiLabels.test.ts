@@ -405,8 +405,11 @@ describe('Hindi buildDocument', () => {
     // only the document object holds the mark the Word file reads to keep its old text rule for an old draft.
     // Retaken at the 1580b join: both the join's paper and L1's pasted-text rule are in the merged build.
     const EXPECTED: Readonly<Record<string, string>> = {
+      // petition: L1's paperLayout mark (4b21c5a1e) only; printed text unchanged from ours parent.
       petition: 'ad04005f4cd6d46fbbd9d7b5c979f1493152ad8ad18ae35f54eb559caaa0af76',
+      // stay: L1's paperLayout mark (4b21c5a1e) only; printed text unchanged from ours parent.
       stay: 'e04423de5fccf3f5035229aaf8505900b88f7159c30eb0e9e0447e9d3dc8f119',
+      // misc_application: L1's paperLayout mark (4b21c5a1e) only; printed text unchanged from ours parent.
       misc_application: '1fb3f263bcd9cdc790561dbbcc4f6361315e423b2dd249259cf2524a8c29ba6c',
       // The six general applications print their own title heading (187a831c) and, except interim relief, name their
       // sides Applicant and Opposite party (96bacaf1, fd04bf36): the later change in each is the title heading.
@@ -422,6 +425,7 @@ describe('Hindi buildDocument', () => {
       // bench line, as the English draft of the injunction application.
       // Retaken at the join: the paragraph numbering full stop from the next line (definition numbering) now prints
       // on the new-layout English draft; the court heading stays the stripped typed court.
+      // injunction_application: L1's paperLayout mark (4b21c5a1e) only; printed text unchanged from ours parent.
       injunction_application: 'eec11aea2f6acf6a731f5909de5e24d4c5db095228f58534a7fac9f5b71d495d',
       // The notice prints one date line, the Dated line at the head of its opening block; the signature Date line
       // of the advocate's block at the foot is no longer printed (decision on the date-line rule).
@@ -432,18 +436,26 @@ describe('Hindi buildDocument', () => {
       // verification paragraph prints the blank and blocks the download (verification references).
       // Retaken at the join: next's side label counts (…Plaintiff(s)), numbered paragraph full stop and deponent
       // opening print in the new-layout replication as well as release's court heading.
+      // replication: L1's paperLayout mark (4b21c5a1e) only; printed text unchanged from ours parent.
       replication: '7f51e3e40ca18c3f24fd68f4b85447cfec803043a43624f62f8c308efed02462',
+      // rejoinder: L1's paperLayout mark (4b21c5a1e) only; printed text unchanged from ours parent.
       rejoinder: 'f871b8ddb7f5c184c1dd5cec5be8c3f4f04daa5b9a84ab5ff9c220da2af0b9cb',
+      // evidence_affidavit: L1's paperLayout mark (4b21c5a1e) only; printed text unchanged from ours parent.
       evidence_affidavit: '8d9e348c951a2ca7e126bd3803bd3bf7f5fe8708f75bb99847eee0b2bd4264ee',
       // Retaken at the join: next's appeal grounds heading and letter numbering and release's copy dates combine.
+      // first_appeal: L1's paperLayout mark (4b21c5a1e) only; printed text unchanged from ours parent.
       first_appeal: '5295ca1b8e0c9c177e3b956a369cd6ac270061e51adc7c93203a8e5ddeb7fb9d',
+      // second_appeal: L1's paperLayout mark (4b21c5a1e) only; printed text unchanged from ours parent.
       second_appeal: 'e7fcfca2b7001d4351a89ae15a6d4181fe485c39d6f5550678341dffc386373b',
       // Retaken at the join: next's appeal grounds heading and letter numbering and release's copy dates combine.
+      // fafo: L1's paperLayout mark (4b21c5a1e) only; printed text unchanged from ours parent.
       fafo: 'd57bf21abbe2ed5317d50134a446738d9925c6ccf7425542617fff3a256e80c1',
+      // special_appeal: L1's paperLayout mark (4b21c5a1e) only; printed text unchanged from ours parent.
       special_appeal: '2dd1b2172611686679f16599fe8c05c8801450d9e05665a4c11d1907837e7b36',
       // Decision (counter-oath): the counter affidavit's deponent opening stands above the first reply section, as
       // the rejoinder's does. Retaken at the join: next's full stop on reply numbering with release's unnumbered
       // verification clause.
+      // counter_affidavit: L1's paperLayout mark (4b21c5a1e) only; printed text unchanged from ours parent.
       counter_affidavit: '7802cf3218b41a3d989053746f1a1397ec4f68554f0074beda81e519a3748490',
       // Decision (rj-oath): the deponent's opening stands above the first section that prints, its heading included.
       writ_rejoinder_affidavit: '351cea89e885584f2f2b573d1d1a4f3ae7956b7b34a37e6a898fda412b89a2e4',
