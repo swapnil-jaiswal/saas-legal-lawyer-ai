@@ -229,6 +229,10 @@ for (const lang of ['en', 'hi'] as const) {
 
     await page.locator('.draft-header__more > button').click();
     await page.keyboard.press('Escape');
+    // The menu gives the focus back to its button as it closes, and the browser brings that button on screen a few
+    // frames later by itself (no code of the app scrolls); the page is scrolled down once that is over.
+    await expect(page.locator('.draft-header__more > button')).toBeFocused();
+    await page.evaluate(`new Promise((done) => { let n = 0; const next = () => { n += 1; if (n < 12) requestAnimationFrame(next); else done(null); }; next(); })`);
     await page.evaluate('window.scrollTo(0, document.documentElement.scrollHeight)');
     await expect.poll(() => page.evaluate<number>('window.scrollY')).toBeGreaterThan(120);
 
