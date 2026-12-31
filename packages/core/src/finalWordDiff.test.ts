@@ -182,3 +182,18 @@ describe('compareFinalWord: duplicated and new repeated paragraphs are listed', 
     expect(report.differences).toEqual([])
   })
 })
+
+
+describe('compareFinalWord: large texts stay inside memory', () => {
+  it('compares two 4,500-word texts that differ throughout', () => {
+    const produced = Array.from({ length: 4500 }, (_, i) => `word${i}`).join(' ')
+    const word = Array.from({ length: 4500 }, (_, i) => `other${i}`).join(' ')
+    const report = compareFinalWord(produced, word, { facts: [] })
+    if ('noDraft' in report) throw new Error('unexpected noDraft')
+    expect(report.differences.length).toBeGreaterThan(0)
+    const gone = report.differences.flatMap((one) => one.gone.split(' ').filter((part) => part !== ''))
+    const added = report.differences.flatMap((one) => one.added.split(' ').filter((part) => part !== ''))
+    expect(gone).toHaveLength(4500)
+    expect(added).toHaveLength(4500)
+  }, 30000)
+})
