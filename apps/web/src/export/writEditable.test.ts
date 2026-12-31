@@ -25,7 +25,7 @@ const sectionOf = (sectionId: string, texts: string[]): object => ({
 });
 
 const matterOf = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
-  ...emptyMatter(), docTypeId: 'petition', paperLayout: 2, draftLanguage: 'en',
+  ...emptyMatter(), docTypeId: 'petition', paperLayout: 2, draftLanguage: 'en', groundsNumbering: 'roman',
   parties: [
     { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
     { id: 'r1', role: 'respondent', order: 1, name: 'Mirel Tandakar', aliases: [], description: '' },
@@ -134,6 +134,17 @@ describe('the Word file of a new writ petition as an advocate edits it', () => {
     expect(ground, 'the ground paragraph prints').toBeDefined();
     expect(textOf(ground as Element), 'the ground number is not typed into the text').toBe('Invented ground one.');
     expect(els(ground as Element, 'w:numPr').length, 'the ground paragraph is numbered by Word').toBe(1);
+    const definitionOf = (p: Element): { format: string; lvlText: string } => {
+      const numId = val(els(p, 'w:numPr')[0] && els(els(p, 'w:numPr')[0] as Element, 'w:numId')[0], 'w:val');
+      const num = els(numbering as Document, 'w:num').find((n) => val(n, 'w:numId') === numId) as Element;
+      const abstractId = val(els(num, 'w:abstractNumId')[0], 'w:val');
+      const abstract = els(numbering as Document, 'w:abstractNum')
+        .find((a) => val(a, 'w:abstractNumId') === abstractId) as Element;
+      return { format: val(els(abstract, 'w:numFmt')[0], 'w:val'), lvlText: val(els(abstract, 'w:lvlText')[0], 'w:val') };
+    };
+    expect(definitionOf(fact as Element), 'the facts print decimal numbers').toEqual({ format: 'decimal', lvlText: '%1.' });
+    expect(definitionOf(ground as Element), 'the grounds print lower roman numbers in brackets')
+      .toEqual({ format: 'lowerRoman', lvlText: '(%1)' });
   });
 
   it('gives lettered paragraphs past 26 the same label the app prints', async () => {
@@ -251,6 +262,29 @@ describe('the Word file of a new writ petition as an advocate edits it', () => {
     const all = instrs(doc);
     expect(all.some((i) => i.startsWith('PAGEREF ')), 'the index has a PAGEREF field').toBe(true);
     expect(instrs(footer).some((i) => i === 'PAGE' || i.startsWith('PAGE ')), 'the footer has a PAGE field').toBe(true);
+    // A field never carries a typed page number as its stored result: Word fills it in later.
+    for (const field of [...els(doc, 'w:fldSimple'), ...els(footer, 'w:fldSimple')]) {
+      if (val(field, 'w:instr').trim() === 'PAGE' || val(field, 'w:instr').trim().startsWith('PAGE ')) {
+        expect(textOf(field).trim(), 'a page field has a blank stored result').toBe('');
+      }
+    }
+    // Every page cell of the index table is a PAGEREF field (or blank), never a typed number.
+    const tables = els(doc, 'w:tbl');
+    const indexTable = tables.find((t) => els(t, 'w:tr').some((r) => els(r, 'w:tc')
+      .some((c) => textOf(c).includes('FACTS'))));
+    expect(indexTable, 'the index table prints').toBeDefined();
+    const rows = els(indexTable as Element, 'w:tr').filter((r) => !els(r, 'w:tc').some((c) => textOf(c).trim() === 'Page'));
+    expect(rows.length, 'the index table has data rows').toBeGreaterThan(0);
+    for (const row of rows) {
+      const cells = els(row, 'w:tc');
+      const last = cells[cells.length - 1] as Element;
+      const field = els(last, 'w:fldSimple').find((f) => val(f, 'w:instr').trim().startsWith('PAGEREF '));
+      const printed = textOf(last).trim();
+      if (!/^Annexure/i.test(textOf(row)) && printed !== '') {
+        expect(field, 'a non-annexure index row page cell is a PAGEREF field').toBeDefined();
+      }
+      expect(/^\d+$/.test(printed), 'no typed page number stands in a page cell').toBe(false);
+    }
     for (const [name, d] of parts) {
       expect(els(d, 'w:txbxContent').length, `${name} has no text box content`).toBe(0);
       expect(els(d, 'w:textbox').length + els(d, 'v:textbox').length, `${name} has no text box`).toBe(0);
