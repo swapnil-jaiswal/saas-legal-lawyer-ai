@@ -155,7 +155,7 @@ const safeLogoSrc = (url: string | null | undefined): string | null => {
   const asked = (url ?? '').trim();
   if (asked === '') return null;
   if (WEB_ADDRESS.test(asked)) return asked;
-  return asked.startsWith('/') && !asked.startsWith('//') ? asked : null;
+  return asked.startsWith('/') && !asked.startsWith('//') && !asked.startsWith('/\\') ? asked : null;
 };
 
 /**
