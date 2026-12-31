@@ -317,6 +317,44 @@ describe('black and white', () => {
     expect(blackInside(out, (x, y) => y % 24 >= 3)).toBeLessThan(0.002)
   })
 
+  it.each([0, 90, 180, 270] as const)('keeps the page grey with a thin mid-dark band across it at %i degrees', (deg) => {
+    const W = 600
+    const H = 900
+    const word = (x: number, y: number): boolean => y >= 402 && y < 408 && x % 30 < 8
+    const p = made(W, H, (x, y) => (y >= 400 && y < 410 ? (word(x, y) ? 40 : 100) : 245))
+    const doubt = { unsure: false }
+    toBlackWhite(turnPlane(p, deg), doubt)
+    expect(doubt.unsure, `turn ${deg}`).toBe(true)
+  })
+
+  it('keeps the page grey with a thin mid-dark band carrying dense Hindi print, turned', () => {
+    const W = 600
+    const H = 900
+    const word = (x: number, y: number): boolean => y >= 402 && y < 408 && (x % 18 < 4 || (x % 18 > 8 && x % 18 < 12 && y >= 404))
+    const p = made(W, H, (x, y) => (y >= 400 && y < 410 ? (word(x, y) ? 40 : 100) : 245))
+    const doubt = { unsure: false }
+    toBlackWhite(turnPlane(p, 90), doubt)
+    expect(doubt.unsure).toBe(true)
+  })
+
+  it('keeps the page grey with a thin near-black band across the page', () => {
+    const W = 600
+    const H = 900
+    const p = made(W, H, (x, y) => (y >= 400 && y < 410 ? 30 : 245))
+    const doubt = { unsure: false }
+    toBlackWhite(p, doubt)
+    expect(doubt.unsure).toBe(true)
+  })
+
+  it('keeps the page grey with a thin mid-dark band over 40% of the page width', () => {
+    const W = 600
+    const H = 900
+    const p = made(W, H, (x, y) => (y >= 400 && y < 410 && x >= 100 && x < 340 ? 100 : 245))
+    const doubt = { unsure: false }
+    toBlackWhite(p, doubt)
+    expect(doubt.unsure).toBe(true)
+  })
+
 })
 
 describe('black and white on real papers and marks', () => {
