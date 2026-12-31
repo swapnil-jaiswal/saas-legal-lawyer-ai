@@ -2,7 +2,7 @@ import { configDefaults, defineConfig } from 'vitest/config'
 
 // The timed speed tests measure one keystroke of work on a large draft, so they run one file at a time in their own
 // project: a second file running beside them would take the time another worker is using and fail a tight limit.
-const speedTests = 'packages/core/src/**/*.speed.test.ts'
+const speedTests = ['packages/core/src/**/*.speed.test.ts', 'packages/core/src/caseNameForms.test.ts', 'packages/core/src/caseNameForms.spellings.test.ts']
 
 export default defineConfig({
   test: {
@@ -15,14 +15,14 @@ export default defineConfig({
           name: 'core',
           environment: 'node',
           include: ['packages/core/src/**/*.test.ts'],
-          exclude: [...configDefaults.exclude, speedTests],
+          exclude: [...configDefaults.exclude, ...speedTests],
         },
       },
       {
         test: {
           name: 'core-speed',
           environment: 'node',
-          include: [speedTests],
+          include: speedTests,
           fileParallelism: false,
         },
       },
