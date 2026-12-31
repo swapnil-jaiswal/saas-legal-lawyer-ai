@@ -162,7 +162,7 @@ describe('the case details repair opens the fold that holds each blank', () => {
     expect(onRepair.mock.calls[0]?.slice(0, 3)).toEqual(['entry', 'parties', `party-detail:deponent:${field}`]);
   });
 
-  it.fails('the Revisionist detail opens the Parties fold at the petitioner side', () => {
+  it('the Revisionist detail opens the Parties fold at the petitioner side', () => {
     expect(repairOf(item('details_missing', 'block', ['revisionist']))).toEqual({ target: 'entry', fold: 'parties' });
   });
 

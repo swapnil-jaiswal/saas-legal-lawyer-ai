@@ -81,6 +81,7 @@ const OTHER_WORD_KEY: Readonly<Record<string, string>> = {
   'stay application number': 'parties.case.application_number',
   plaintiff: 'parties.side.plaintiff',
   defendant: 'parties.side.defendant',
+  revisionist: 'parties.shown.revisionist',
   'sender address': 'export_panel.detail.sender_address',
   'addressee address': 'export_panel.detail.addressee_address',
   'Filed under': 'doctype.question.filed_under',
@@ -471,7 +472,7 @@ const PLACE_REPAIRS: readonly (readonly [RegExp, Repair])[] = [
 
 /** The side words a missing party name is reported under: each type's own label for its two sides, in lower case. */
 const PARTY_NAME_WORDS: ReadonlySet<string> = new Set(['petitioner', 'respondent', 'appellant', 'applicant',
-  'plaintiff', 'defendant', 'sender', 'addressee', 'opposite party']);
+  'plaintiff', 'defendant', 'sender', 'addressee', 'opposite party', 'revisionist']);
 
 /** An affidavit opening line's deponent particular as the gate names it for a blank in the case details. */
 const AFFIDAVIT_OPENING_PARTICULAR = /^Affidavit opening, line \d+, deponent (age|parentage|address)$/;

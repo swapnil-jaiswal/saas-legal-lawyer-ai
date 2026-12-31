@@ -82,12 +82,14 @@ export const partySideReport = (m: MatterBodyV1, definition: DocTypeDefinition |
 
 // The side word each definition's first side uses (petitioner, plaintiff, applicant, appellant, sender). A side word
 // carries its own role from the paper's definition, never by guessing that only "petitioner" is the first side.
-const FIRST_SIDE_WORDS: ReadonlySet<string> = new Set(
-  ALL_DEFINITIONS.flatMap((definition) => {
+const FIRST_SIDE_WORDS: ReadonlySet<string> = new Set([
+  ...ALL_DEFINITIONS.flatMap((definition) => {
     const pair = firstAndSecondSide(definition)
     return pair === null ? [] : [pair.first.side]
   }),
-)
+  // A revision's typed first-side label, the petitioner side (causeLabels.ts).
+  'revisionist',
+])
 
 /** The kind and role a detail line of the party sides item stands for, or null for any other line. */
 export const sideOfDetail = (line: string, definition?: DocTypeDefinition | null):
