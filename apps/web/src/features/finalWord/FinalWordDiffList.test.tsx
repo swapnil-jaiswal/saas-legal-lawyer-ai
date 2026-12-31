@@ -54,3 +54,34 @@ describe('FinalWordDiffList', () => {
       .toBeInTheDocument();
   });
 });
+
+
+describe('FinalWordDiffList: report with noDraft false', () => {
+  it('shows the empty list instead of the no-draft message', () => {
+    render(<FinalWordDiffList report={{ noDraft: false, differences: [], check: 0, other: 0 }} />);
+    expect(screen.getByText('No difference between the draft and the Word file was found.'))
+      .toBeInTheDocument();
+    expect(screen.queryByText(/was not made by the app/)).toBeNull();
+  });
+
+  it('lists the differences when noDraft is false', () => {
+    render(
+      <FinalWordDiffList
+        report={{
+          noDraft: false,
+          differences: [
+            {
+              change: 'changed', group: 'check', reason: 'name',
+              gone: 'Meera Kulkarni', added: 'Radhika Menon',
+              line: '1. The petitioner Radhika Menon runs a shop.', notInFacts: false,
+            },
+          ],
+          check: 1,
+          other: 0,
+        }}
+      />,
+    );
+    expect(screen.getByText(/Radhika Menon/)).toBeInTheDocument();
+    expect(screen.queryByText(/was not made by the app/)).toBeNull();
+  });
+});
