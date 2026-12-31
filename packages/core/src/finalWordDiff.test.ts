@@ -272,3 +272,20 @@ describe('compareFinalWord: removed items and notInFacts', () => {
     })
   })
 })
+
+
+describe('compareFinalWord: defensive fact input and Hindi मत', () => {
+  it('skips a non-string fact entry instead of throwing', () => {
+    const report = compareFinalWord('A b', 'A c', { facts: [undefined as unknown as string] })
+    if ('noDraft' in report) throw new Error('unexpected noDraft')
+    expect(report.differences).toHaveLength(1)
+    expect(report.differences[0]).toMatchObject({ change: 'changed', gone: 'b', added: 'c' })
+  })
+
+  it('treats a changed Hindi opinion word as an ordinary change', () => {
+    const report = compareFinalWord('1. मेरा मत यह है।', '1. मेरा विचार यह है।', { facts: [] })
+    if ('noDraft' in report) throw new Error('unexpected noDraft')
+    expect(report.differences).toHaveLength(1)
+    expect(report.differences[0]).toMatchObject({ change: 'changed', group: 'other', reason: 'other' })
+  })
+})
