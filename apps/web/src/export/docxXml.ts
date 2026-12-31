@@ -627,7 +627,7 @@ function linesXml(lines: readonly string[], align: BlockAlign): string {
 function pageFieldXml(place: PageNumberPlace): string {
   return `<w:p><w:pPr><w:pStyle${attr('w:val', STYLE_PAGE)}/>` +
     `<w:jc${attr('w:val', placeAlign(place))}/></w:pPr>` +
-    '<w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>';
+    '<w:fldSimple w:instr=" PAGE "><w:r><w:t xml:space="preserve"> </w:t></w:r></w:fldSimple></w:p>';
 }
 
 function partXml(root: 'w:hdr' | 'w:ftr', content: string): string {

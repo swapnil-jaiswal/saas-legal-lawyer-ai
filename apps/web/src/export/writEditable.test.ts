@@ -273,7 +273,11 @@ describe('the Word file of a new writ petition as an advocate edits it', () => {
     const indexTable = tables.find((t) => els(t, 'w:tr').some((r) => els(r, 'w:tc')
       .some((c) => textOf(c).includes('FACTS'))));
     expect(indexTable, 'the index table prints').toBeDefined();
-    const rows = els(indexTable as Element, 'w:tr').filter((r) => !els(r, 'w:tc').some((c) => textOf(c).trim() === 'Page'));
+    const rows = els(indexTable as Element, 'w:tr').filter((r) => {
+      const cells = els(r, 'w:tc');
+      const lastText = textOf(cells[cells.length - 1] as Element).trim();
+      return !/^(page|पृष्ठ)/iu.test(lastText);
+    });
     expect(rows.length, 'the index table has data rows').toBeGreaterThan(0);
     for (const row of rows) {
       const cells = els(row, 'w:tc');
