@@ -43,13 +43,16 @@ const foldMarks = (text: string): string =>
     .replace(/[\u2010-\u2015\u2212]/g, '-')
     .replace(/[\u00A0\u2007\u202F]/g, ' ')
 
-const PAGE_LINE = new RegExp(
-  '^(?:[-–—]\\s*)?(?:(?:page|पृष्ठ|पृ\\.?)\\s*(?:no\\.?\\s*)?)?' +
-  '(?:\\d{1,3}|[ivxlcdm]{1,6})' +
-  '(?:\\s*(?:of|\\/|to|-|–)\\s*(?:\\d{1,3}|[ivxlcdm]{1,6}))?' +
-  '\\s*(?:[-–—])?\\.?$', 'iu')
-
-const isPageLine = (line: string): boolean => PAGE_LINE.test(asciiDigits(foldMarks(line)).trim())
+const PAGE_NUM = '(?:\\d{1,3}|[ivxlcdm]{1,6})'
+const EXPLICIT_PAGE_LINE = new RegExp(
+  '^(?:' +
+    '(?:page|पृष्ठ|पृ\\.?)\\s*(?:no\\.?\\s*)?' + PAGE_NUM +
+      '(?:\\s*(?:of|\\/|to|-|–)\\s*' + PAGE_NUM + ')?' +
+    '|[-–—]\\s*' + PAGE_NUM + '(?:\\s*[-–—])?' +
+    '|' + PAGE_NUM + '\\s*[-–—]' +
+    '|' + PAGE_NUM + '\\s*(?:of|\\/)\\s*' + PAGE_NUM +
+  ')\\.?$', 'iu')
+const BARE_PAGE_LINE = new RegExp('^' + PAGE_NUM + '\\.?$', 'iu')
 
 const DATE_START = /^\s*[0-9\u0966-\u096F]{1,2}[./-][0-9\u0966-\u096F]{1,2}[./-][0-9\u0966-\u096F]{2,4}(?![0-9\u0966-\u096F])/u
 const PARA_PREFIX = /^\s*(?:\(?[0-9\u0966-\u096F]{1,4}[.)]|[0-9\u0966-\u096F]{1,4}(?:\.[0-9\u0966-\u096F]{1,4})+[.)]?)\s+/u
@@ -61,14 +64,30 @@ const stripParagraphNumber = (line: string): string => {
 
 const lineKey = (line: string): string => foldMarks(line).replace(/\s+/g, ' ').trim()
 
-const splitClean = (text: string): string[] =>
-  text
+const splitClean = (text: string): string[] => {
+  const lines = text
     .split(/\r?\n/)
     .map((line) => line
       .replace(new RegExp(`${PAGE_MARK_OPEN}[^${PAGE_MARK_CLOSE}]*${PAGE_MARK_CLOSE}`, 'g'), ' ')
       .replace(new RegExp(`[${PAGE_MARK_OPEN}${PAGE_MARK_CLOSE}]`, 'g'), '')
       .trim())
-    .filter((line) => line !== '' && !isPageLine(line))
+  const explicit = lines.map((line) =>
+    line !== '' && EXPLICIT_PAGE_LINE.test(asciiDigits(foldMarks(line)).trim()))
+  const out: string[] = []
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index]!
+    if (line === '' || explicit[index]) continue
+    if (BARE_PAGE_LINE.test(asciiDigits(foldMarks(line)).trim())) {
+      let prev = index - 1
+      while (prev >= 0 && lines[prev] === '') prev -= 1
+      let next = index + 1
+      while (next < lines.length && lines[next] === '') next += 1
+      if ((prev >= 0 && explicit[prev]) || (next < lines.length && explicit[next])) continue
+    }
+    out.push(line)
+  }
+  return out
+}
 
 interface Token {
   text: string
@@ -207,7 +226,7 @@ const NUMBER_WORDS = new Set([
 
 const SECTION_MARK = /\b(?:section|sec\.?|article|regulation|rule)\b|धारा|अनुच्छेद|नियम/iu
 const CASE_MARK = /\b(?:case|petition|appeal|application|no\.?|number|fir)\b|संख्या|क्रमांक/iu
-const AMOUNT_MARK = /(?:₹|\brs\b\.?|rupees?|रुपये|रुपए|रु\.?|lakhs?|lacs?|crores?|thousand|hundred|लाख|करोड़|करोड|हज़ार|हजार|सौ)/iu
+const AMOUNT_MARK = /(?:₹|\brs\b\.?|rupees?|रुपये|रुपए|रु\.?|lakhs?|lacs?|crores?|thousand|hundred|लाख|करोड़|करोड|हज़ार|हजार|सौ|\bfees?\b|\bcosts?\b|शुल्क|खर्च)/iu
 
 const DATE_NUM = /(?<!\d)\d{1,2}[./-]\d{1,2}[./-]\d{2,4}(?!\d)/
 const MONTHS = '(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*'
@@ -225,11 +244,13 @@ const classify = (
   gone: readonly Token[],
   added: readonly Token[],
   line: string,
+  nearby: string,
 ): { reason: FinalWordDiffReason; group: FinalWordDiffGroup } => {
   const goneText = gone.map((token) => token.text).join(' ')
   const addedText = added.map((token) => token.text).join(' ')
   const both = asciiDigits(foldMarks(`${goneText} ${addedText}`))
   const plainLine = asciiDigits(foldMarks(line))
+  const plainNearby = asciiDigits(foldMarks(nearby))
   const rawTokens = [...gone, ...added].map((token) => cleanToken(token.text)).filter((token) => token !== '')
   const lowTokens = rawTokens.map((token) => token.toLowerCase())
   const hasDigit = /\d/.test(both)
@@ -237,7 +258,7 @@ const classify = (
   if (isDateText(goneText) || isDateText(addedText)) return { reason: 'date', group: 'check' }
   if (numberToken && SECTION_MARK.test(plainLine)) return { reason: 'section', group: 'check' }
   if (hasDigit && CASE_MARK.test(plainLine) && !AMOUNT_MARK.test(plainLine)) return { reason: 'case', group: 'check' }
-  if (numberToken && (AMOUNT_MARK.test(plainLine) || AMOUNT_MARK.test(both))) return { reason: 'amount', group: 'check' }
+  if (numberToken && (AMOUNT_MARK.test(plainLine) || AMOUNT_MARK.test(plainNearby) || AMOUNT_MARK.test(both))) return { reason: 'amount', group: 'check' }
   if (lowTokens.some((token) => NOT_WORDS.has(token))) return { reason: 'not', group: 'check' }
   if (lowTokens.some((token) => SIDE_WORDS.has(token))) return { reason: 'side', group: 'check' }
   if (lowTokens.some((token) => RELIEF_WORDS.has(token))) return { reason: 'relief', group: 'check' }
@@ -264,7 +285,27 @@ const factsHave = (factTokens: Set<string>, value: string): boolean => {
   return parts.every((part) => factTokens.has(part))
 }
 
-const toDifferences = (ops: readonly WordToken[], facts: ConfirmedFacts): FinalWordDifference[] => {
+const nearbyByLine = (producedLines: readonly string[], wordLines: readonly string[]): Map<string, string> => {
+  const map = new Map<string, string>()
+  const add = (lines: readonly string[]): void => {
+    for (let index = 0; index < lines.length; index += 1) {
+      const key = lineKey(lines[index]!)
+      const near = [lines[index - 1], lines[index], lines[index + 1]]
+        .filter((one): one is string => typeof one === 'string')
+        .join(' ')
+      map.set(key, `${map.get(key) ?? ''} ${near}`)
+    }
+  }
+  add(producedLines)
+  add(wordLines)
+  return map
+}
+
+const toDifferences = (
+  ops: readonly WordToken[],
+  facts: ConfirmedFacts,
+  nearby: ReadonlyMap<string, string>,
+): FinalWordDifference[] => {
   const factTokens = factTokensOf(facts)
   const differences: FinalWordDifference[] = []
   let index = 0
@@ -286,7 +327,7 @@ const toDifferences = (ops: readonly WordToken[], facts: ConfirmedFacts): FinalW
     const change: FinalWordDiffChange = gone.length > 0 && added.length > 0 ? 'changed'
       : gone.length > 0 ? 'removed' : 'added'
     const line = (change === 'removed' ? gone[0]! : (added[0] ?? gone[0]!)).line
-    const { reason, group } = classify(gone, added, line)
+    const { reason, group } = classify(gone, added, line, nearby.get(lineKey(line)) ?? line)
     const notInFacts = change === 'removed' ? true : !factsHave(factTokens, addedText)
     differences.push({ change, group, reason, gone: goneText, added: addedText, line, notInFacts })
   }
@@ -296,7 +337,6 @@ const toDifferences = (ops: readonly WordToken[], facts: ConfirmedFacts): FinalW
 export const compareFinalWord = (produced: string, word: string, facts: ConfirmedFacts): FinalWordDiffResult => {
   if (typeof produced !== 'string' || produced.trim() === '') return { noDraft: true }
   const producedLines = splitClean(produced)
-  if (producedLines.length === 0) return { noDraft: true }
   const producedCounts = new Map<string, number>()
   for (const line of producedLines) {
     const key = lineKey(line)
@@ -321,7 +361,7 @@ export const compareFinalWord = (produced: string, word: string, facts: Confirme
     wordLines.push(line)
   }
   const ops = diffTokens(toTokens(producedLines), toTokens(wordLines))
-  const differences = toDifferences(ops, facts)
+  const differences = toDifferences(ops, facts, nearbyByLine(producedLines, wordLines))
   const check = differences.filter((one) => one.group === 'check').length
   const other = differences.filter((one) => one.group === 'other').length
   return { differences, check, other }
