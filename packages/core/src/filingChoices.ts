@@ -16,16 +16,31 @@ const byRegisterOrder = (a: Party, b: Party): number => a.order - b.order || (a.
 // The whole answer to the earlier-proceedings question is a plain no: a no word on its own, or one fixed
 // negative sentence with no further words added, in English or Hindi. Any answer with more words (a pending
 // earlier petition, a case number, another assertion) is not read as a declaration and stays for the advocate.
+const NEG_STEP = '(?:filed|instituted|challenged|moved|preferred|presented|appealed)';
+const NEG_SUBJECT = '(?:(?:(?:the|this|that)\\s+)?(?:earlier\\s+)?(?:proceeding|petition|case|application|order|matter)s?|it|they)';
 const PLAIN_NO_ANSWER = new RegExp(
   '^\\s*(?:' +
     '(?:no|none|नहीं|नही)(?:[\\s,.;:।!]*(?:no|none|नहीं|नही))*' +
   '|' +
-    '(?:the\\s+order\\s+)?(?:has\\s+|have\\s+)?not\\s+(?:been\\s+)?challenged' +
-    '(?:\\s+in\\s+any\\s+earlier\\s+(?:proceeding|petition|case|application)s?)?' +
-  '|' +
-    'no\\s+earlier\\s+(?:proceeding|petition|case|application)s?\\s+' +
-    '(?:(?:was|were|has\\s+been|have\\s+been)\\s+)?(?:not\\s+)?' +
-    '(?:filed|instituted|challenged|moved|preferred|presented|appealed)' +
+    '(?:no[\\s,.;:।!—-]*)?(?:' +
+      '(?:' + NEG_SUBJECT + '\\s+)?' +
+      '(?:(?:has|have|had|is|are|was|were)\\s+)?' +
+      '(?:not|never)(?:\\s+ever)?(?:\\s+been)?\\s+' + NEG_STEP +
+      '(?:\\s+by\\s+(?:the\\s+)?(?:petitioner|applicant|appellant|respondent)s?)?' +
+      '(?:\\s+in\\s+any\\s+earlier\\s+(?:proceeding|petition|case|application)s?)?' +
+    '|' +
+      '(?:none|nothing)(?:\\s+of\\s+(?:it|them|these|those))?\\s+' +
+      '(?:was|were|is|are|has\\s+been|have\\s+been|had\\s+been)\\s+' +
+      '(?:ever\\s+)?' + NEG_STEP +
+    '|' +
+      'no\\s+earlier\\s+(?:proceeding|petition|case|application)s?' +
+      '(?:\\s+(?:was|were|is|are|has|have|had)\\s+(?:ever\\s+)?(?:been\\s+)?)?' +
+      '(?:not\\s+)?' +
+      '(?:' + NEG_STEP +
+        '(?:\\s+by\\s+(?:the\\s+)?(?:petitioner|applicant|appellant|respondent)s?)?' +
+        '(?:\\s+in\\s+any\\s+earlier\\s+(?:proceeding|petition|case|application)s?)?' +
+      ')?' +
+    ')' +
   '|' +
     '(?:इस\\s+)?आदेश\\s+को\\s+किसी\\s+पूर्व\\s+(?:कार्यवाही|याचिका)\\s+में\\s+चुनौती\\s+नहीं\\s+दी\\s+गई(?:\\s+है)?' +
   '|' +
@@ -40,7 +55,7 @@ const PLAIN_NO_ANSWER = new RegExp(
 // on a dash, a colon, a sentence end and the common joiners so "No —" cannot hide the step that follows.
 const CLAUSE_SPLIT = /[;,\n।:—–.!?]+|\b(?:and|but|however|while|whereas)\b|और|किंतु|लेकिन|परंतु|परन्तु/iu;
 const AFFIRMATIVE_CLAUSE = /\b(?:filed|filing|pending|challenged|challenge|dismissed|moved|preferred|instituted|presented|appealed|appeal|assailed)\b|चुनौती|दाखिल|दायर|अपील|लंबित/iu;
-const NEGATED_BEFORE = /(?:\b(?:not|never|no|neither|nor|without|cannot|can't|didn't|doesn't|wasn't|isn't|hasn't|haven't|hadn't|won't)\b|नहीं|नही|बिना)(?:\s+[\p{L}\p{M}\d.]+){0,3}\s*$/iu;
+const NEGATED_BEFORE = /(?:\b(?:not|never|no|none|nothing|neither|nor|without|cannot|can't|didn't|doesn't|wasn't|isn't|hasn't|haven't|hadn't|won't)\b|नहीं|नही|बिना)(?:\s+[\p{L}\p{M}\d.]+){0,5}\s*$/iu;
 const NEGATED_AFTER = /^\s*(?:नहीं|नही)/u;
 const assertsAffirmative = (text: string): boolean => {
   for (const clause of text.split(CLAUSE_SPLIT)) {
