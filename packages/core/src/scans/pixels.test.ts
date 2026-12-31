@@ -394,6 +394,26 @@ describe('black and white', () => {
     expect(blackInside(out, (x, y) => block(x, y) && !word(x, y))).toBeLessThan(0.05)
   })
 
+  it('keeps the page grey with a pale rectangular date stamp of 2:1 or 3:1 inside the page', () => {
+    const W = 600
+    const H = 900
+    for (const [x0, x1, y0, y1] of [[200, 320, 400, 460], [150, 330, 300, 360]] as const) {
+      const stamp = (x: number, y: number): boolean => x >= x0 && x < x1 && y >= y0 && y < y1
+      const doubt = { unsure: false }
+      toBlackWhite(made(W, H, (x, y) => (stamp(x, y) ? 230 : 245)), doubt)
+      expect(doubt.unsure, `${x0}..${x1}`).toBe(true)
+    }
+  })
+
+  it('keeps the page grey with a pale hollow rectangular stamp inside the page', () => {
+    const W = 600
+    const H = 900
+    const stamp = (x: number, y: number): boolean => x >= 200 && x < 340 && y >= 400 && y < 500 && !(x >= 212 && x < 328 && y >= 412 && y < 488)
+    const doubt = { unsure: false }
+    toBlackWhite(made(W, H, (x, y) => (stamp(x, y) ? 230 : 245)), doubt)
+    expect(doubt.unsure).toBe(true)
+  })
+
 })
 
 describe('black and white on real papers and marks', () => {
