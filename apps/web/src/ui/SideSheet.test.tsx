@@ -318,7 +318,7 @@ describe('SideSheet', () => {
 });
 
 // The sheet's looks that the brief fixes: fixed to the inline-end edge on --card with a --line border, full width
-// under 1024 px, and a 120-160 ms slide that is switched off under prefers-reduced-motion.
+// under 1024 px, and a 120-160 ms opening that is switched off under prefers-reduced-motion.
 describe('sideSheet.css', () => {
   it('keeps the edge, colours, breakpoint and reduced motion the brief names', async () => {
     const fs = await import(/* @vite-ignore */ ['node', 'fs'].join(':')) as { readFileSync(path: string): Uint8Array };
@@ -327,7 +327,9 @@ describe('sideSheet.css', () => {
     expect(css).toMatch(/\.side-sheet\s*\{[^}]*inset-inline-end:\s*0/);
     expect(css).toMatch(/\.side-sheet\s*\{[^}]*background:\s*var\(--card\)/);
     expect(css).toMatch(/\.side-sheet\s*\{[^}]*border-inline-start:\s*1px solid var\(--line\)/);
-    expect(css).toMatch(/animation:\s*side-sheet-slide-in 140ms/);
+    expect(css).toMatch(/animation:\s*side-sheet-uncover 140ms/);
+    // Nothing of the sheet moves while it opens, so a press in the first moments stays on its button.
+    expect(css.replace(/\/\*[\s\S]*?\*\//g, '')).not.toMatch(/translate|transform/);
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*?\.side-sheet\s*\{\s*animation:\s*none;/);
     expect(css).toMatch(/@media \(max-width: 1023\.98px\)\s*\{[\s\S]*?\.side-sheet/);
     // The Close button keeps a 44 px target.

@@ -15,12 +15,15 @@
   max-width: 100vw;
   background: var(--card);
   border-inline-start: 1px solid var(--line);
-  animation: side-sheet-slide-in 140ms ease-out both;
+  /* It is uncovered from the edge where it stands. Sliding in moved its buttons under the pointer: a press in the first moments began
+     on one button and ended on the next, and was lost. */
+  animation: side-sheet-uncover 140ms ease-out backwards;
 }
 
-@keyframes side-sheet-slide-in {
-  from { transform: translateX(100%); }
-  to { transform: translateX(0); }
+/* The last step leaves room on the left for the sheet's shadow. */
+@keyframes side-sheet-uncover {
+  from { clip-path: inset(0 0 0 100%); }
+  to { clip-path: inset(0 0 0 -40px); }
 }
 
 @media (prefers-reduced-motion: reduce) {

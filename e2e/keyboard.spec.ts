@@ -638,6 +638,31 @@ test('an error from the relay is announced', async ({ page }) => {
   await expect(page.getByRole('alert').first()).not.toBeEmpty();
 });
 
+// A press in the first moments of an opening sheet lands on the button it began on: the sheet does not move.
+test('the buttons of a sheet stand still from its first frame', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await fakeWorld(page);
+  await page.goto('/');
+  await signIn(page);
+  await createDraftWithMatter(page, 'Invented steady sheet writ');
+  await openStep(page, 'The order and the facts');
+  // Where the button stands in every frame of the opening, read in the page itself so that no frame is missed.
+  await page.evaluate(`(() => {
+    window.__places = [];
+    const look = () => {
+      const button = document.querySelector('.side-sheet [data-send-actions] .btn-primary');
+      if (button !== null) window.__places.push(Math.round(button.getBoundingClientRect().left));
+      if (window.__places.length < 20) requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  })()`);
+  await page.getByRole('button', { name: 'Check what will be sent' }).click();
+  await expect.poll(() => page.evaluate<number>('window.__places.length')).toBe(20);
+  const places = await page.evaluate<number[]>('window.__places');
+  expect(new Set(places).size, places.join(' ')).toBe(1);
+});
+
 // D3: after an extraction or a drafted section a visible status line says in plain words what came, with the counts
 // taken from the answer, also when nothing new came; the next action takes it away.
 test('the result of an extraction is announced', async ({ page }) => {
