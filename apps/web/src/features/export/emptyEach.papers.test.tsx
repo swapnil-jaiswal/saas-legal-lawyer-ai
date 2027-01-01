@@ -300,11 +300,10 @@ async function checkFirstMessage(
 
 const expectedRepair = (row: Row, status: string): unknown[] => {
   if (row.kind === 'storedBench') return ['entry', 'case']
-  const party = row.field === 'deponent' || row.kind === 'opening'
+  const party = row.kind === 'opening'
   const fold = party ? 'parties' : 'case'
   if (status === 'block' && party) {
-    if (row.kind === 'opening') return ['entry', 'parties', `party-detail:deponent:${row.field.slice('deponent '.length)}`]
-    if (row.field === 'deponent') return ['entry', 'parties', 'party-detail:deponent:name']
+    return ['entry', 'parties', `party-detail:deponent:${row.field.slice('deponent '.length)}`]
   }
   return ['entry', fold]
 }
@@ -702,7 +701,7 @@ describe('T8 pressing Fix in the real Brief opens the fold that holds the emptie
       try {
         closeBriefFolds()
         await pressFix(row, lang)
-        const t = (key: string): string => translate(lang, key)
+        const t = (key: string, params?: Record<string, string | number>): string => translate(lang, key, params)
         const label = t('parties.case.deponent')
         const visible = (): HTMLElement | undefined => screen.queryAllByLabelText(label, { exact: true })
           .find((one) => one.closest('[hidden]') === null)

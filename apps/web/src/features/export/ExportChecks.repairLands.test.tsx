@@ -49,7 +49,7 @@ for (const definition of ALL_DEFINITIONS) {
 }
 
 const CASE_DETAILS: readonly string[] = [
-  ...DETAIL_LABELS.map((one) => one.label).filter((label) => label !== 'deponent'),
+  ...DETAIL_LABELS.map((one) => one.label),
   'stay application number',
 ];
 
@@ -67,7 +67,6 @@ const PARTY_DETAILS: readonly (readonly [string, string])[] = [
   ...[...sideWords.entries()].map(([word, role]) => [word, `party-add:${role}`] as const),
   ['sender address', 'party-detail:petitioner:address'],
   ['addressee address', 'party-detail:respondent:address'],
-  ['deponent', 'party-detail:deponent:name'],
   ['deponent age', 'party-detail:deponent:age'],
   ['deponent parentage', 'party-detail:deponent:parentage'],
   ['deponent address', 'party-detail:deponent:address'],
