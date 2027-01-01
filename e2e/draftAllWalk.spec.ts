@@ -5,6 +5,8 @@ import type { Page } from '@playwright/test';
 import { translate } from '../packages/core/src/i18n';
 import { expectNoHorizontalScroll, fakeWorld, signIn } from './fixtures/flow';
 
+test.skip((process.env.VITE_DRAFT_ALL ?? '').trim().toLowerCase() !== 'on', 'Draft all is switched off in this build');
+
 const FACT = 'The suit was filed in the invented year 2091 and is pending.';
 
 const KEYS: Record<string, string> = {

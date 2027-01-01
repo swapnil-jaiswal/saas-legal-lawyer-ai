@@ -225,9 +225,13 @@ const clearDemandOfParagraph = (paragraph: string): { blank: boolean } | null =>
   return null
 }
 
-/** True when the body holds a recognized demand whose sum place is still blank. */
+// A blank that can be seen: two or more underscores, three or more dots, or [amount], right after a currency mark that
+// stands as a word of its own. The letters "rs" at the end of an ordinary word are no currency mark.
+const SEEN_BLANK = /(?:(?<![\p{L}\p{M}])(?:rs|inr|rupees?|रु|रुपये|रुपए)\.?|₹)[^\S\r\n]*(?:_{2,}|\.{3,}|…|\[\s*amount\s*\])/iu
+
+/** True when the body holds a recognized demand and the blank for its sum can be seen in that paragraph. */
 export const demandAmountBlank = (texts: readonly string[]): boolean =>
-  texts.some((text) => clearDemandOfParagraph(text)?.blank === true);
+  texts.some((text) => SEEN_BLANK.test(text) && clearDemandOfParagraph(text)?.blank === true);
 
 /** Clear, unclear or none, judged over the whole body. */
 export const demandState = (texts: readonly string[]): DemandState => {

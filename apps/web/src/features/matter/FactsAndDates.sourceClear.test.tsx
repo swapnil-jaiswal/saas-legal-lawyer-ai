@@ -49,4 +49,24 @@ describe('clearing the Date as written', () => {
     typeWritten('');
     expect(dateBox().value).toBe('2021-01-05');
   });
+
+  it('clears the same day after the draft is opened again, also when the words go letter by letter', () => {
+    render(<Screen start={row('2026-05-12', '12 May 2026')} />);
+    typeWritten('12 May 202');
+    expect(dateBox().value).toBe('2026-05-12');
+    typeWritten('1');
+    typeWritten('');
+    expect(dateBox().value).toBe('');
+  });
+
+  it('keeps another day the advocate chose after the draft is opened again', () => {
+    render(<Screen start={row('2021-01-05', '12 May 2026')} />);
+    typeWritten('');
+    expect(dateBox().value).toBe('2021-01-05');
+    cleanup();
+    render(<Screen start={row('2026-05-12', '12 May 2026')} />);
+    fireEvent.change(dateBox(), { target: { value: '2021-01-05' } });
+    typeWritten('');
+    expect(dateBox().value).toBe('2021-01-05');
+  });
 });

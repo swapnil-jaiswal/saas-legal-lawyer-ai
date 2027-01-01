@@ -127,6 +127,21 @@ describe('the section 138 notice amount: one marked figure, the app blank paragr
     expect(gate(blankBody).blockedBy).toContain('cheque_demand_amount')
   })
 
+  it('never takes the end of an ordinary word for a blank sum', () => {
+    for (const words of ['manufacturers of textiles', 'suppliers of spare parts', 'partners and dealers in yarn']) {
+      const m = withAnswers(paras([`You are hereby called upon to pay ₹50,000 for goods supplied by my clients, who are ${words}, within 15 days of receipt of this notice.`]),
+        { cheque_amount: '50,000', filed_under: 'Section 138 of the Negotiable Instruments Act' })
+      expect(gate(m).blockedBy, words).not.toContain('cheque_demand_amount')
+    }
+  })
+  it('blocks every blank that can be seen after the currency mark', () => {
+    for (const sum of ['₹____', '₹ __________', 'Rs. ____', 'Rs. [amount]', 'INR ____']) {
+      const m = withAnswers(paras([`You are hereby called upon to pay ${sum} within 15 days of receipt of this notice.`]),
+        { cheque_amount: '50,000', filed_under: 'Section 138 of the Negotiable Instruments Act' })
+      expect(gate(m).blockedBy, sum).toContain('cheque_demand_amount')
+    }
+  })
+
   // Reviewer input: a new notice whose strict demand still holds a blank sum blocks; the filled demand passes.
   it('blocks a new notice whose demand leaves its sum blank, whatever the wording', () => {
     const answers = { cheque_amount: '1,25,000', filed_under: 'Section 138 of the Negotiable Instruments Act' }

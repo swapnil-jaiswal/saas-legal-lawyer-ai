@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { SectionSpec } from '@arzi/core/matter';
@@ -20,9 +20,21 @@ function setup(over: Partial<SectionsScreenProps> = {}) {
   return props;
 }
 
-afterEach(() => { cleanup(); resetDraftAllStore(); });
+beforeEach(() => { vi.stubEnv('VITE_DRAFT_ALL', 'on'); });
+afterEach(() => { cleanup(); resetDraftAllStore(); vi.unstubAllEnvs(); });
 
 describe('SectionsScreen Draft all', () => {
+  it('shows neither the button nor the panel while the switch is off or missing', () => {
+    for (const value of ['', 'off', undefined]) {
+      vi.stubEnv('VITE_DRAFT_ALL', value);
+      setup();
+      act(() => { setDraftAll({ ...IDLE_DRAFT_ALL, phase: 'preview', total: 1 }); });
+      expect(screen.queryByRole('button', { name: 'Draft all' })).toBeNull();
+      expect(screen.queryByText('Draft all sections')).toBeNull();
+      cleanup();
+    }
+  });
+
   it('offers Draft all disabled while a call runs, and asks the registered hook to start', async () => {
     const control = { start: vi.fn(), stop: vi.fn(), goOn: vi.fn(), cancel: vi.fn(), confirm: vi.fn(),
       previewSection: vi.fn(() => true), addJudgments: vi.fn(), withoutJudgments: vi.fn() };

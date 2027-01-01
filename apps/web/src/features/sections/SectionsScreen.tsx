@@ -15,6 +15,7 @@ import { SectionCard } from './SectionCard';
 import type { SectionNotice } from './SectionCard';
 import { StayTitleEditor } from './StayTitleEditor';
 import { DraftAllPanel } from './DraftAllPanel';
+import { readDraftAllSetting } from './draftAllSetting';
 import { draftAllActions } from '../../app/draftAllStore';
 
 /** How much of a draft the check for contradictions reads. */
@@ -184,6 +185,7 @@ export const SectionsScreen = ({
   & SectionsScreenFocusProps & SectionsScreenEditorProps & SectionsScreenStayTitleProps
   & { documents?: readonly (DocumentChoice | NamedDocumentChoice)[]; lineIsMain?: boolean }) => {
   const t = useT();
+  const draftAllOn = readDraftAllSetting().enabled;
   const draftBasisId = useId();
   const oneBasis = oneBasisOfSections(sections);
   // Catalogue order is the order on the page: filter, never sort. The same section key appears in many definitions,
@@ -418,12 +420,14 @@ export const SectionsScreen = ({
         {contradictionsFound !== null && contradictionsFound > 0 && onOpenQuestions !== undefined ? (
           <button type="button" onClick={onOpenQuestions}>{t('sections.contradictions_open')}</button>
         ) : null}
-        <button type="button" onClick={() => draftAllActions.start()} disabled={busy !== null}>
-          {t('sections.draft_all.button')}
-        </button>
+        {draftAllOn ? (
+          <button type="button" onClick={() => draftAllActions.start()} disabled={busy !== null}>
+            {t('sections.draft_all.button')}
+          </button>
+        ) : null}
       </div>
 
-      <DraftAllPanel />
+      {draftAllOn ? <DraftAllPanel /> : null}
 
       {error !== null ? (
         <p role="alert" className="callout callout--danger" style={errorStyle}>

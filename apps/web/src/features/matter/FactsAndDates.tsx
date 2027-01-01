@@ -234,8 +234,20 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
   const [filledDates, setFilledDates] = useState<Record<string, string>>({});
   // A row whose auto-filled date the advocate undid: a later edit of its written date does not fill it again.
   const [noAuto, setNoAuto] = useState<Record<string, true>>({});
+  // A row opened again with a date that says the same day as its written words, by row id, or null for a row opened in
+  // any other way: looked at once, at the first edit of its words. Emptying those words empties that date too, so the
+  // paper never prints a day whose words the advocate took out; while words stand there the date stays.
+  const openedSame = useRef<Record<string, string | null>>({});
   const editWritten = (entry: ChronologyEntry, next: string): void => {
     const read = readWrittenDate(next);
+    if (openedSame.current[entry.id] === undefined) {
+      openedSame.current[entry.id] = filledDates[entry.id] === undefined && entry.date !== null && entry.date !== ''
+        && readWrittenDate(entry.dateText) === entry.date ? entry.date : null;
+    }
+    if (next.trim() === '' && entry.date !== null && openedSame.current[entry.id] === entry.date) {
+      editEntry(entry.id, { dateText: next, date: null });
+      return;
+    }
     const auto = filledDates[entry.id] !== undefined && filledDates[entry.id] === entry.date;
     if ((entry.date === null || entry.date === '') && read !== null && noAuto[entry.id] !== true) {
       setFilledDates((prev) => ({ ...prev, [entry.id]: read }));
