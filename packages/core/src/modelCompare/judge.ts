@@ -4,14 +4,14 @@
 import type { K2Case, K5Answer, K5Question, K5Request, K5Verdict, Side } from './keyTypes';
 
 // The fixed question list: the same questions for English and Hindi cases.
-export const K5_QUESTIONS: K5Question[] = [
+export const K5_QUESTIONS: readonly K5Question[] = Object.freeze([
   { id: 'q1-facts', text: 'Which draft keeps the facts of the case more faithfully?' },
   { id: 'q2-dates', text: 'Which draft gives the dates and amounts as they appear in the record?' },
   { id: 'q3-parties', text: 'Which draft keeps the names and descriptions of the parties right?' },
   { id: 'q4-law', text: 'Which draft uses only the provisions and authorities supplied to it?' },
   { id: 'q5-complete', text: 'Which draft leaves fewer required parts of the paper incomplete?' },
   { id: 'q6-clarity', text: 'Which draft states its reasoning more clearly and in a better order?' },
-];
+]);
 
 export type K5Order = K5Request['order'];
 
