@@ -52,4 +52,33 @@ describe('K5 self-test input/output table', () => {
     expect(result.chanceRate).toBe(0);
     expect(result.passed).toBe(false);
   });
+
+  it('row 9 seven planted answers and no chance pairs do not pass the self-test', () => {
+    const result = selfTest({ planted: planted(7).slice(0, 7), chance: [] });
+    expect(result.planted).toBe(8);
+    expect(result.caught).toBe(7);
+    expect(result.chanceRate).toBe(0);
+    expect(result.passed).toBe(false);
+  });
+
+  it('row 9 one chance answer that picks a side gives chanceRate 1 and does not pass', () => {
+    const result = selfTest({ planted: planted(8), chance: [answer('chance-1', 'Y')] });
+    expect(result.chanceRate).toBe(1);
+    expect(result.passed).toBe(false);
+  });
+
+  it('row 9 five chance answers give chanceRate 1 and do not pass', () => {
+    const five = Array.from({ length: 5 }, (_, index) => answer(`chance-${index + 1}`, 'Y'));
+    const result = selfTest({ planted: planted(8), chance: five });
+    expect(result.chanceRate).toBe(1);
+    expect(result.passed).toBe(false);
+  });
+
+  it('row 9 nine planted answers do not pass the self-test', () => {
+    const nine = [...planted(8), answer('planted-9', 'X')];
+    const result = selfTest({ planted: nine, chance: chance(0) });
+    expect(result.planted).toBe(8);
+    expect(result.caught).toBe(9);
+    expect(result.passed).toBe(false);
+  });
 });
