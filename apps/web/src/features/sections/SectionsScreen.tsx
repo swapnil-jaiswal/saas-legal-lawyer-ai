@@ -440,7 +440,7 @@ export const SectionsScreen = ({
         )}
         <div role="group" aria-label={t('sections.basis_selected_title')}
           style={{ marginTop: 12, borderTop: '1px solid var(--border, #ddd)', paddingTop: 8 }}>
-          <p style={{ margin: '0 0 4px', fontSize: 14, fontWeight: 600 }}>{t('sections.basis_selected_title')}</p>
+          <p style={{ margin: '0 0 4px', fontSize: '0.875rem', fontWeight: 600 }}>{t('sections.basis_selected_title')}</p>
           <ul aria-label={t('sections.basis_selected_list')}
             style={{ listStyle: 'none', margin: '0 0 8px', padding: 0, fontSize: 'var(--small-text, 13px)' }}>
             {selectable.map((entry) => (
@@ -460,12 +460,12 @@ export const SectionsScreen = ({
               </li>
             ))}
           </ul>
-          <label style={{ display: 'block', fontSize: 14, marginBottom: 4 }} htmlFor={selectedBasisId}>
+          <label style={{ display: 'block', fontSize: '0.875rem', marginBottom: 4 }} htmlFor={selectedBasisId}>
             {t('sections.basis_selected_choose')}
           </label>
           <select
             id={selectedBasisId}
-            style={{ boxSizing: 'border-box', display: 'block', width: '100%', padding: '6px 8px', fontSize: 16 }}
+            style={{ boxSizing: 'border-box', display: 'block', width: '100%', padding: '6px 8px', fontSize: '1rem' }}
             value={bulkBasis}
             disabled={busy !== null}
             onChange={(event) => {
