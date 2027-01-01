@@ -170,6 +170,9 @@ test('a slow heading face leaves the Hindi heading readable in the fallback face
   expect(early.status, 'the delayed face has not loaded yet').not.toBe('loaded');
   expect(early.check, 'the delayed face is not available yet').toBe(false);
 
+  // The face is font-display: optional, so on a slow page the browser may keep the fallback and never fetch it. Ask for
+  // it here, so that the arrival of the face is checked every time and not only when the browser chose to fetch it.
+  await page.evaluate(`(() => { void document.fonts.load('600 16px "Arzi Serif Devanagari"', 'देय'); })()`);
   await expect
     .poll(async () => (await readHeading()).status, { message: 'the Arzi Serif Devanagari face reaches loaded' })
     .toBe('loaded');
