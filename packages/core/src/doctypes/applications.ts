@@ -2,7 +2,7 @@
 // interim relief (piece N-3-doctype-applications, extended by n21/q2-interim-abatement). Data only.
 // Neutral unconfirmed placeholders: no statutory period, no rule number, no court format value and no sample wording.
 // The app shows the date fields and the limitation notice where one is marked; it never computes a period from them.
-import type { DateFieldDef, DocQuestion, DocTypeDefinition } from '../doctype'
+import type { DateFieldDef, DocAnswersTable, DocQuestion, DocTypeDefinition } from '../doctype'
 import { withRequiredSectionsHoldingText } from './pleadings'
 
 // Every application prints its one model section, then its sworn affidavit, then the standard closing parts.
@@ -54,12 +54,39 @@ const AMENDMENT_QUESTIONS: readonly DocQuestion[] = [FILED_UNDER,
 
 const SUBSTITUTION_DATES: readonly DateFieldDef[] = [
   { key: 'death_date', label: 'Date of death', required: true }, ...KNOWLEDGE_DATES]
-const SUBSTITUTION_QUESTIONS: readonly DocQuestion[] = [FILED_UNDER,
+const SUBSTITUTION_QUESTIONS: readonly DocQuestion[] = [
+  { ...FILED_UNDER,
+    guidance: 'Order XXII, Rule 3 if a plaintiff or petitioner died, Rule 4 if a defendant or respondent died; add Rule 9 to set aside the abatement and Rule 11 in an appeal' },
   { key: 'deceased_party', label: 'Which party has died?', interviewKey: null },
-  { key: 'legal_representatives', label: 'Who should take the place of that party?', interviewKey: null },
+  { key: 'deceased_side', label: "Which side was the deceased party on: the applicant's or the opposite party's?", interviewKey: null },
+  { key: 'legal_representatives', label: 'Who should take the place of that party?', interviewKey: null,
+    guidance: "Each one's name, relation to the deceased, age and address" },
   { key: 'setting_aside_abatement', label: 'Is setting aside of abatement also sought?', interviewKey: null,
     kind: 'yes_no' },
+  { key: 'right_to_sue_survives', label: 'Does the right to sue survive?', interviewKey: null, kind: 'yes_no' },
+  { key: 'abatement_reason', label: 'What is the reason for the delay?', interviewKey: null,
+    showWhen: { question: 'setting_aside_abatement', answer: true } },
 ]
+
+// Each row is for a new draft only. The generic table prints question answers, so the date fields stay as dates.
+export const SUBSTITUTION_TABLE: DocAnswersTable = {
+  rows: [
+    { kind: 'answer', question: 'deceased_party', label: 'Deceased party', labelHi: 'मृतक पक्षकार', newLayoutOnly: true },
+    { kind: 'answer', question: 'deceased_side', label: 'Side of the deceased party', labelHi: 'मृतक पक्षकार का पक्ष', newLayoutOnly: true },
+    { kind: 'answer', question: 'legal_representatives', label: 'Legal representatives', labelHi: 'विधिक प्रतिनिधि', newLayoutOnly: true },
+    { kind: 'answer', question: 'right_to_sue_survives', label: 'Right to sue survives', labelHi: 'वाद का अधिकार बचता है', newLayoutOnly: true },
+    { kind: 'answer', question: 'setting_aside_abatement', label: 'Setting aside abatement', labelHi: 'अभिहिति अपास्त करना', newLayoutOnly: true },
+    { kind: 'answer', question: 'abatement_reason', label: 'Reason for the delay', labelHi: 'विलंब का कारण', newLayoutOnly: true },
+  ],
+}
+const SUBSTITUTION_LAYOUT = [
+  { kind: 'part', part: 'cause_title', sectionId: null },
+  { kind: 'answers_table' },
+  { kind: 'model', section: 'application' },
+  { kind: 'model', section: 'application_affidavit' },
+  { kind: 'part', part: 'verification_block', sectionId: null, closes: 'application_affidavit' },
+  { kind: 'part', part: 'advocate_block', sectionId: null },
+] as const
 
 // An interim relief application is filed in a pending case: the advocate says which case, what relief is sought and
 // why it cannot wait. The urgency reuses the v1 interview question, as early hearing does.
@@ -193,8 +220,9 @@ export const APPLICATION_DEFINITIONS: readonly DocTypeDefinition[] = [
     titleVariants: [{ question: 'setting_aside_abatement', answer: true,
       title: 'Application for substitution and for setting aside abatement' }],
     family: 'application', forum: 'high_court', confirmed: false, parent: null, titleHeading: true,
-    parties: SIDES, sections: SECTIONS, layout: APPLICATION_LAYOUT,
+    parties: SIDES, sections: SECTIONS, layout: SUBSTITUTION_LAYOUT,
     questions: SUBSTITUTION_QUESTIONS, dateFields: SUBSTITUTION_DATES, limitationCheck: true, numbering: NUMBERING,
+    answersTable: SUBSTITUTION_TABLE,
   },
   {
     kind: 'arzi-doctype', version: 1, id: 'interim_relief_application', title: 'Interim relief application',

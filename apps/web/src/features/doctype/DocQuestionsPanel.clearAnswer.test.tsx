@@ -86,7 +86,7 @@ describe('clearing a yes/no answer', () => {
     render(<DocQuestionsPanel definition={substitution} answers={{ [KEY]: true }} onChange={onChange} />);
     fireEvent.click(screen.getByRole('button', { name: clearLabel(QUESTION) }));
     expect(onChange).toHaveBeenCalledWith(KEY, undefined);
-    expect(screen.getByRole('radio', { name: 'Yes' })).toHaveFocus();
+    expect(screen.getAllByRole('radio', { name: 'Yes' })[0]).toHaveFocus();
   });
 
   it('stores a cleared answer exactly as an untouched question is stored', () => {
@@ -140,7 +140,11 @@ describe('clearing a yes/no answer', () => {
     expect(hi('doctype.answer.clear')).toMatch(/[\u0900-\u097F]/);
     expect(englishLeft(container, [
       hi('doctype.questions_heading'), hi('doctype.question.setting_aside_abatement'),
-      hi('doctype.question.deceased_party'), hi('doctype.question.legal_representatives'),
+      hi('doctype.question.filed_under'), hi('doctype.question.deceased_party'), hi('doctype.question.deceased_side'),
+      hi('doctype.question.legal_representatives'), hi('doctype.question.right_to_sue_survives'),
+      hi('doctype.question.abatement_reason'),
+      hi('doctype.guidance.substitution_application.filed_under'),
+      hi('doctype.guidance.substitution_application.legal_representatives'),
       hi('doctype.answer.yes'), hi('doctype.answer.no'), hi('doctype.answer.clear'),
     ])).toEqual([]);
   });

@@ -15,7 +15,6 @@ import { DocQuestionsPanel } from './DocQuestionsPanel';
 
 const substitution = definitionFor('substitution_application')!;
 const hi = (key: string) => translate('hi', key);
-const AT = '2026-12-21T10:00:00.000Z';
 const PARTIES = [{ id: 'pa', role: 'petitioner' as const, order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' }];
 const matterOf = (answers: DocAnswers): MatterBodyV1 => ({
   kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts: '', reliefSought: '',

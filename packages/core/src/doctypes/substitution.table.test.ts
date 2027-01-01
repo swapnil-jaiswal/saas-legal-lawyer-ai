@@ -161,8 +161,8 @@ describe('the substitution table: inputs and exact output', () => {
     expect(after.canExport).toBe(true)
     expect(after.items.map((item) => [item.id, item.status])).toEqual(before.items.map((item) => [item.id, item.status]))
     expect(build(old).warnings).toEqual(build({ ...old, docAnswers: { filed_under: 'Invented provision text', ...ALL } }).warnings)
-    // An old draft sends no new question lines.
-    expect(docAnswerLines(definition(), { filed_under: 'Invented provision text', ...ALL }, false)
+    // An old draft holding only its own old answer sends only that line, as at the base.
+    expect(docAnswerLines(definition(), { filed_under: 'Invented provision text' }, false)
       .map((line) => line.question)).toEqual(['Filed under (section, order or rule, and the Act)'])
   })
 
@@ -195,8 +195,10 @@ describe('the substitution table: inputs and exact output', () => {
     expect(tableRows({ paperLayout: 2, docAnswers: yes })).toContainEqual(
       ['Reason for the delay', 'The heirs came to know of the death later.'])
     expect(questionShown(definition().questions.find((q) => q.key === 'abatement_reason')!, yes)).toBe(true)
-    const { abatement_reason: _reason, ...withoutReason } = yes
-    const no = { ...withoutReason, setting_aside_abatement: false }
+    const no: DocAnswers = { filed_under: 'Invented provision text', deceased_party: 'Mirel Tandakar',
+      deceased_side: 'the opposite party',
+      legal_representatives: 'Rani Kapoor, widow, aged 40, resident of Invented Town',
+      right_to_sue_survives: true, setting_aside_abatement: false }
     expect(questionShown(definition().questions.find((q) => q.key === 'abatement_reason')!, no)).toBe(false)
     expect(docAnswerLines(definition(), no).map((line) => line.question)).not.toContain('What is the reason for the delay?')
     const noRows = tableRows({ paperLayout: 2, docAnswers: no })
