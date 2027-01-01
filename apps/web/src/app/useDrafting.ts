@@ -44,6 +44,7 @@ import { DRAFTED_MEANWHILE_REASON } from '../features/sections/staleReason';
 import type { NameGate } from './useNameQuestions';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { appendRevision, revisionInForce, toPromptMatter } from '@arzi/core/sections';
+import { paragraphsEditedByAdvocate } from '@arzi/core/paragraphEdit';
 import { applySectionChangeVersion, usesSectionChanges } from './sectionChangesSwitch';
 import { draftAllOrder } from './draftAllOrder';
 import { IDLE_DRAFT_ALL, registerDraftAll, setDraftAll } from './draftAllStore';
@@ -80,7 +81,7 @@ import type { RelayFault } from '@arzi/core/relayFaults';
 import { parseLimitStop } from '@arzi/core/limits';
 import type { LimitStop } from '@arzi/core/limits';
 import { extractDelta, withExtractAnswer, withSectionAnswer } from '../drafting/answerDelta';
-import { publishPetitionJudgments, setReviseGroundsHandler } from '../features/authorities/petitionJudgmentsStore';
+import { publishPetitionJudgments, setReviseGroundsHandler, getPetitionJudgmentsSnapshot, answerJudgmentsOffer, askReplaceGrounds } from '../features/authorities/petitionJudgmentsStore';
 
 const SECTION_FAILED = 'workspace.msg.section_failed';
 // runSection reports an answer cut at the output limit as invalid_output with its own sentence: the screen tells it
@@ -958,11 +959,19 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   useEffect(() => {
     return setReviseGroundsHandler((title) => {
       const instruction = t('authorities.petition.revise_instruction', { title });
-      const definition = definitionFor(chosenDocType ?? latest.current.docTypeId ?? 'petition');
-      const groundsKey = (definition?.sections.find(
-        (section) => section.key === 'grounds' || section.key === 'grounds_of_appeal')?.key
-        ?? 'grounds') as ModelSectionId;
+      const state = latest.current;
+      const definition = definitionFor(chosenDocType ?? state.docTypeId ?? 'petition');
+      const defined = definition?.sections.find(
+        (section) => section.key === 'grounds' || section.key === 'grounds_of_appeal')?.key;
+      const held = (['grounds', 'grounds_of_appeal'] as const).find((key) => state.sections[key] !== undefined);
+      const groundsKey = (defined !== undefined && state.sections[defined] !== undefined
+        ? defined : held ?? defined ?? 'grounds') as ModelSectionId;
       setInstruction(groundsKey, instruction);
+      const inForce = revisionInForce(state.sections[groundsKey]);
+      if (inForce !== null && paragraphsEditedByAdvocate(inForce.paragraphs)) {
+        askReplaceGrounds(groundsKey, instruction);
+        return;
+      }
       revise(groundsKey, instruction);
     });
   }, [chosenDocType, revise, setInstruction, t]);
@@ -1491,7 +1500,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       if (sent.has(sectionId)) continue;
       if (hasWordsNow(latest.current, sectionId)) { done += 1; continue; }
       if (sectionId === 'grounds' || (sectionId as string) === 'grounds_of_appeal') {
-        if (b.judgmentsAsked !== true && authoritiesFor(latest.current, passageText).length === 0) {
+        if (b.judgmentsAsked !== true && getPetitionJudgmentsSnapshot().offerAnswered !== true
+          && authoritiesFor(latest.current, passageText).length === 0) {
           running.current = false;
           setBusy(null);
           publishBatch({ ...b, phase: 'paused', current: null, done, message: t('sections.draft_all.judgments_ask'),
@@ -1595,6 +1605,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   const withoutJudgmentsDraftAll = useCallback((): void => {
     const b = batchRef.current;
     if (b === null || running.current || b.askJudgments !== true) return;
+    answerJudgmentsOffer();
     const remaining = b.order.filter((id) => !b.sent.has(id) && revisionInForce(latest.current.sections[id]) === null);
     void runBatch({ ...b, judgmentsAsked: true, askJudgments: false }, remaining);
   }, [runBatch]);
