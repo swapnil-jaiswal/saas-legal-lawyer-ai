@@ -248,15 +248,23 @@ describe('CaseDetails: the stay application number and the earlier petition', ()
 
   it('pre-fills the earlier petition answer from the written interview answer', () => {
     render(<CaseDetails details={{}} onChange={() => undefined} paperLayout={2} interview={[{ key: 'earlier_proceedings',
-      answer: 'The order has not been challenged in any earlier proceeding.', notApplicable: false,
+      answer: 'No', notApplicable: false,
       answeredAt: '2026-01-05T09:00:00.000Z' }]} />);
     expect(screen.getByRole('radio', { name: 'No earlier petition was filed' })).toBeChecked();
     expect(screen.getByRole('radio', { name: 'Not answered yet' })).not.toBeChecked();
   });
 
+  it('leaves the earlier petition unanswered when the written answer is a sentence, which settles no declaration', () => {
+    render(<CaseDetails details={{}} onChange={() => undefined} paperLayout={2} interview={[{ key: 'earlier_proceedings',
+      answer: 'The order has not been challenged in any earlier proceeding.', notApplicable: false,
+      answeredAt: '2026-01-05T09:00:00.000Z' }]} />);
+    expect(screen.getByRole('radio', { name: 'No earlier petition was filed' })).not.toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Not answered yet' })).toBeChecked();
+  });
+
   it('keeps "Not answered yet" checked after it is chosen over a written no answer', () => {
     const INTERVIEW = [{ key: 'earlier_proceedings' as const,
-      answer: 'The order has not been challenged in any earlier proceeding.', notApplicable: false,
+      answer: 'No', notApplicable: false,
       answeredAt: '2026-01-05T09:00:00.000Z' }];
     let latest: CaseDetailsValue = {};
     const Harness = () => {
