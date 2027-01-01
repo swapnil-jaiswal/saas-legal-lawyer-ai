@@ -17,7 +17,7 @@ const STEPS: readonly EntryStepPane[] = ENTRY_STEPS.map((entry) => ({
 
 function Harness({ initial = 'overview' }: { initial?: EntryStep }) {
   const [step, setStep] = useState<EntryStep>(initial);
-  return <EntrySteps steps={STEPS} step={step} onStep={setStep} wide onFinish={vi.fn()} finishLabel="Next: Draft" />;
+  return <EntrySteps steps={STEPS} step={step} onStep={setStep} wide />;
 }
 
 const pane = (id: EntryStep): HTMLElement => document.getElementById(`step-${id}`)!;
