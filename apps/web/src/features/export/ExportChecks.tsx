@@ -88,6 +88,7 @@ const OTHER_WORD_KEY: Readonly<Record<string, string>> = {
   'addressee address': 'export_panel.detail.addressee_address',
   'Filed under': 'doctype.question.filed_under',
   'Impugned order or decree': 'export_panel.check.impugned_order_missing',
+  'earlier petition': 'export_panel.check.earlier_petition',
   'deponent age': 'parties.register.age',
   'deponent parentage': 'parties.register.parentage',
   'deponent address': 'parties.register.address',
