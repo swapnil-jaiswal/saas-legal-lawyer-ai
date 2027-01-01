@@ -144,7 +144,8 @@ describe('a blank court or bench on the first petition', () => {
       affidavit: filled('affidavit', 'Invented affidavit.', 'personal_knowledge'),
       verification: filled('verification', 'Invented verification.', 'personal_knowledge'),
     },
-    caseDetails,
+    // A new petition that says nothing about an earlier petition stops (1.60.0): the answer is chosen here.
+    caseDetails: { earlierPetition: 'none_filed', ...caseDetails },
   } as MatterBodyV1);
   const gate = (m: MatterBodyV1, tpl: CourtTemplateV1) => exportGate({
     matter: m, template: tpl, unconfirmed: [], citationGate: { allowed: true, blocking: [], unlisted: 0 },

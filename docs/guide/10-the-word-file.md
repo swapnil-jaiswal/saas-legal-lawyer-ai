@@ -77,7 +77,7 @@ Press "Make the PDF". After the files are made the panel says how many were made
 
 ## The statement on an earlier petition
 
-Under "Case details" is the question "Earlier petition on this cause". "Not answered yet" prints only the cases you listed, with no statement about them and the app warns you. "No earlier petition was filed" prints that statement, unless an earlier case is recorded or the answer in the Brief names one, and then the download stops until you change one of them. "An earlier petition was filed" prints the cases you listed and the answer you gave. A plain no typed in the Brief asks on the Brief step whether to print that statement.
+Under "Case details" is the question "Earlier petition on this cause". "Not answered yet" prints only the cases you listed, with no statement about them and the app warns you. "No earlier petition was filed" prints that statement, unless an earlier case is recorded or the answer in the Brief names one, and then the download stops until you change one of them. "An earlier petition was filed" prints the cases you listed and the answer you gave. A plain no typed in the Brief asks on the Brief step whether to print that statement. On a new petition the download stops while the paper would say nothing about an earlier petition: no choice, no case listed and no answer in the Brief, or the statement turned off with nothing else stated. The stop names "Case details" and "Earlier proceedings".
 
 The statement is yours. The app never prints it on its own.
 

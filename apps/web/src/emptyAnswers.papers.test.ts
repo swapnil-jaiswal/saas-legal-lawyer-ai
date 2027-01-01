@@ -68,6 +68,8 @@ function neededOnlyMatter(definition: DocTypeDefinition, language: 'en' | 'hi', 
     caseNumber: 'Writ Petition No. 7 of 2031', advocateName: 'Adv. L. Wrenfield', advocateEnrolment: 'INV/1234',
     counselFor: 'the petitioner', deponent: 'Zorvan Quillfeather', place: 'Invented Qorvath', date: '5 April 2031',
     applicationNumber: 'IA No. 7 of 2031',
+    // A new petition that says nothing about an earlier petition stops (1.60.0): the needed answer is chosen.
+    ...(definition.id === 'petition' ? { earlierPetition: 'none_filed' } : {}),
   }
   return {
     ...emptyMatter(), paperLayout: 2, docTypeId: definition.id, sections, parties, caseDetails, docAnswers, dateValues,
