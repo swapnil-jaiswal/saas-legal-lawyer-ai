@@ -175,6 +175,18 @@ describe('K5 blind judge input/output table', () => {
     expect(factsReq.prompt).toContain(CASE_EN.source);
   });
 
+  it('row 8 the fixed question list cannot change at run time', () => {
+    expect(Object.isFrozen(K5_QUESTIONS)).toBe(true);
+    const before = K5_QUESTIONS.length;
+    const list = K5_QUESTIONS as unknown as K5Question[];
+    try {
+      list.push({ id: 'zz', text: 'added at run time' });
+    } catch {
+      // frozen array rejects changes
+    }
+    expect(K5_QUESTIONS.length).toBe(before);
+  });
+
   // Row 10: no model name, price, key or send function in the folder (test greps the folder)
   it('row 10 price strings with a currency sign are matched by the scan regex', () => {
     const priceLike = /(?:₹|\$|USD|INR)\s*\d|\bprice\s*[:=]|\bcost\s*[:=]|\bper\s+(?:1k|1000|million)\b/i;
