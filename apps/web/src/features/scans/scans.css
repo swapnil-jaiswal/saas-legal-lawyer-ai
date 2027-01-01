@@ -157,6 +157,25 @@
   border: 1px solid var(--line, #e2dcd0);
 }
 
+/* The kept-grey warning: one line of words with the grey picture beside it, not below at the column's width. */
+.scans__kept-grey {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0.5rem 0;
+}
+
+.scans__kept-grey-pic {
+  display: block;
+  flex: 0 0 auto;
+  width: auto;
+  max-width: 96px;
+  max-height: 64px;
+  height: auto;
+  object-fit: contain;
+  border: 1px solid var(--line, #e2dcd0);
+}
+
 .scans__overlay {
   position: fixed;
   inset: 0;

@@ -188,10 +188,10 @@ export const ScanPageCard: FC<ScanPageCardProps> = (props) => {
       </p>
       <div className="scans__compare">{compare}</div>
       {keptGrey && (
-        <p className="scans__kept-grey" data-testid="scan-kept-grey">
-          <span>{t('scans.kept_grey_warning')}</span>{' '}
-          <img className="scans__img" src={greyReady} alt={t('scans.picture_grey_alt', { n })} />
-        </p>
+        <div className="scans__kept-grey" data-testid="scan-kept-grey">
+          <span>{t('scans.kept_grey_warning')}</span>
+          <img className="scans__img scans__kept-grey-pic" src={greyReady} alt={t('scans.picture_grey_alt', { n })} />
+        </div>
       )}
       <div
         className="scans__colour"
