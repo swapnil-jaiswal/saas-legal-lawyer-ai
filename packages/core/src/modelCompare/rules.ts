@@ -34,10 +34,35 @@ const paragraphsOf = (text: string): string[] => text
   .map((part) => part.trim())
   .filter((part) => part !== '');
 
-const sentencesOf = (text: string): string[] => text
-  .split(/(?<=[.।!?])[ \t]+|\r?\n+/)
-  .map(collapse)
-  .filter((sentence) => sentence !== '');
+const SENTENCE_BOUNDARY = /[.।!?][ \t]+|\r?\n+/g;
+const ABBREVIATIONS = new Set([
+  'rs', 'no', 'nos', 'smt', 'shri', 'sri', 'mr', 'mrs', 'ms', 'dr', 'prof', 'jr', 'sr', 'ltd', 'pvt', 'co', 'corp',
+  'inc', 'sec', 'art', 'cl', 'para', 'st', 'vs', 'v', 'sl', 'ex', 'anx',
+]);
+
+const sentencesOf = (text: string): string[] => {
+  const sentences: string[] = [];
+  let start = 0;
+  SENTENCE_BOUNDARY.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = SENTENCE_BOUNDARY.exec(text)) !== null) {
+    const mark = match[0][0];
+    if (mark === '.') {
+      const word = /([A-Za-z'’]+)$/.exec(text.slice(start, match.index));
+      if (word !== null) {
+        const lower = word[1]!.toLowerCase();
+        if (ABBREVIATIONS.has(lower) || /^[A-Z]$/.test(word[1]!)) continue;
+      }
+    }
+    const end = mark === '.' || mark === '।' || mark === '!' || mark === '?' ? match.index + 1 : match.index;
+    const sentence = collapse(text.slice(start, end));
+    if (sentence !== '') sentences.push(sentence);
+    start = match.index + match[0].length;
+  }
+  const last = collapse(text.slice(start));
+  if (last !== '') sentences.push(last);
+  return sentences;
+};
 
 // ---- value readers (the app's own readers only) ---------------------------------------------------------------
 
