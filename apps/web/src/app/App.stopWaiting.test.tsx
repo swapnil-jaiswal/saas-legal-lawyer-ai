@@ -87,7 +87,8 @@ const startDrafting = async (first: MatterBodyV1 = body, secondFirst = false, in
   }
   const ahead = screen.queryByRole('button', { name: 'Go ahead' });
   if (ahead !== null) await press(ahead);
-  await press(button('Confirm and send'));
+  // The send sheet carries a second Confirm and send at the top when the section has earlier ones; the first one is pressed.
+  await press(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
   return fake;
 };
 const answer = async (): Promise<void> => {
@@ -178,7 +179,8 @@ describe('Stop waiting for a section whose answer never comes', () => {
     await press(stops()[0]!);
     expect(unloadAsks()).toBe(false);
     await press(button('Try again'));
-    await press(button('Confirm and send'));
+    // The send sheet carries a second Confirm and send at the top when the section has earlier ones; the first one is pressed.
+  await press(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
     expect(calls).toBe(2);
     const second = release;
     await act(async () => { late(); await vi.advanceTimersByTimeAsync(1_500); });
@@ -235,7 +237,8 @@ describe('Stop waiting while the facts are read out of the order', () => {
     await goTo('Drafts');
     await press(button('Invented first draft'));
     await press(button('Check what will be sent'));
-    await press(button('Confirm and send'));
+    // The send sheet carries a second Confirm and send at the top when the section has earlier ones; the first one is pressed.
+  await press(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
     expect(calls).toBe(1);
     return fake;
   };
@@ -266,7 +269,8 @@ describe('Stop waiting while the facts are read out of the order', () => {
     await pass(STOP_WAITING_AFTER_MS);
     await press(stops()[0]!);
     await press(button('Try again'));
-    await press(button('Confirm and send'));
+    // The send sheet carries a second Confirm and send at the top when the section has earlier ones; the first one is pressed.
+  await press(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
     expect(calls).toBe(2);
     const second = release;
     await act(async () => { late(); await vi.advanceTimersByTimeAsync(1_500); });
