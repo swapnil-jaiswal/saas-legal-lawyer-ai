@@ -203,6 +203,13 @@ describe('SendPreview: Confirm and send at the top from the second section on', 
     expect(confirmButtons()).toHaveLength(2);
   });
 
+  it('leaves the top button out while the tick waits for a visible name part, so the foot shows why', () => {
+    setup({ visibleParts: [{ partyId: 'p1', word: 'Zorvan' }],
+      parties: [{ id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' }],
+      onHidePart: vi.fn() });
+    expect(confirmButtons()).toHaveLength(1);
+  });
+
   it('reads the top button in Hindi with the words of the bottom one', () => {
     setup({}, true);
     const all = screen.getAllByRole('button', { name: 'पुष्टि करके भेजें' });
