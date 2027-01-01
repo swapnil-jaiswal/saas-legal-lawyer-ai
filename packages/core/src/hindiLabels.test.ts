@@ -422,7 +422,7 @@ describe('Hindi buildDocument', () => {
       interim_relief_application: 'c6b57d14fb6e47ff11ebf34ccef2834d59fb92cc6f67a95399a6ccaec56c13da',
       other_party_application: 'f180ef307ef8fe3052ceddc2ea721fba6743b874d3ab37f4a29785afdd3661bc',
       interim_order_application: '47eed9588b62a1967fd601ed2e6fa3eaeeab1015aa91d576d0ef52f5d313148c',
-      criminal_application: '8f2251fc432607ec6fde6316a737034259e8005643d4836cca99cb719b8c583f',
+      criminal_application: 'ded048ddcc56ac7b2ebd8df3438888a9f451bd40e2cb2afad8ce08ba226691b5',
       // Retaken after the bench-line rule for a new draft (5cbcefb0, aad33e01): a district-court paper prints no
       // bench line, as the English draft of the injunction application.
       // Retaken at the join: the paragraph numbering full stop from the next line (definition numbering) now prints
