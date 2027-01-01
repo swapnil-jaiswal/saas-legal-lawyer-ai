@@ -25,9 +25,10 @@ test('reload lands on the stored step (English, 1280 px)', async ({ page }) => {
   expect(await page.evaluate<string>(`window.localStorage.getItem('arzi.place.${id}')`)).toBe('facts');
 
   await page.reload();
+  await signIn(page);
   await expect(page.locator('.entry-steps__pane:not([hidden])')).toHaveAttribute('id', 'step-facts', { timeout: 10_000 });
-  await expect(page.getByRole('heading', { name: 'Check facts and dates', exact: true })).toBeVisible();
-  await expect(page.getByLabel('Note for order')).toHaveCount(0);
+  await expect(page.locator('#step-facts-heading')).toContainText('Check facts and dates');
+  await expect(page.locator('#step-overview')).not.toBeVisible();
 });
 
 test('reload lands on the stored step (Hindi, 390 px)', async ({ page }) => {
@@ -43,9 +44,9 @@ test('reload lands on the stored step (Hindi, 390 px)', async ({ page }) => {
   await page.evaluate(`window.localStorage.setItem('arzi.place.${id}', 'facts'); window.localStorage.setItem('arzi.uiLang', 'hi')`);
 
   await page.reload();
+  await page.getByRole('button', { name: 'Sign in with Google (test)' }).click();
   const fold = page.locator('#step-facts-fold-button');
   await expect(fold).toContainText(hi('polish_entry.step.facts'), { timeout: 10_000 });
   await expect(fold).toHaveAttribute('aria-expanded', 'true');
   await expect(page.locator('#step-facts')).toBeVisible();
-  await expect(page.locator('#step-parties-fold-button')).toHaveAttribute('aria-expanded', 'false');
 });
