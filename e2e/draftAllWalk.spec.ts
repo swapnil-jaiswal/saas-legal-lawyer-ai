@@ -94,11 +94,7 @@ const draftSections = async (page: Page, lang: 'en' | 'hi', title: string): Prom
   // No judgment carries a marked passage, so the run asks once before Grounds; go on without them.
   await expect(panel.getByRole('button', { name: L('Go on without') })).toBeVisible({ timeout: 30_000 });
   await panel.getByRole('button', { name: L('Go on without') }).click();
-  // Facts is drafted first; Grounds now carries that new text in its context, so the run pauses once and shows the
-  // Grounds body before it leaves. Go on continues.
-  const contextNote = L('Run context note');
-  await expect(panel.getByText(contextNote)).toBeVisible({ timeout: 30_000 });
-  await panel.getByRole('button', { name: L('Go on') }).click();
+  // Facts is drafted first; Grounds carries that new text in its context and the run goes on without a pause.
   // The run stops at the sworn verification because the facts and the affidavit carry no basis yet. Finished
   // sections are kept, and the panel offers Go on.
   await expect(panel.getByRole('button', { name: L('Go on') })).toBeVisible({ timeout: 30_000 });
@@ -109,11 +105,8 @@ const draftSections = async (page: Page, lang: 'en' | 'hi', title: string): Prom
   await panel.getByRole('button', { name: L('Go on') }).click();
   await expect(panel.getByRole('button', { name: L('Confirm and send all') })).toBeVisible({ timeout: 30_000 });
   await panel.getByRole('button', { name: L('Confirm and send all') }).click();
-  // Grounds is drafted; Prayer carries its new text in context, so the body is shown once before it leaves.
-  await expect(panel.getByText(contextNote)).toBeVisible({ timeout: 30_000 });
-  await panel.getByRole('button', { name: L('Go on') }).click();
-  await panel.getByRole('button', { name: L('Confirm and send all') }).click();
-  // Prayer and Affidavit are drafted; the run stops at the sworn verification, whose affidavit carries no basis yet.
+  // Grounds, Prayer and Affidavit are drafted; each later body carries the earlier text in its context and the run
+  // goes on without a pause. The run stops at the sworn verification, whose affidavit carries no basis yet.
   await expect(panel.getByRole('button', { name: L('Go on') })).toBeVisible({ timeout: 30_000 });
   const nextLabel = translate(lang, 'sections.draft_all.next_section', { section: '' }).replace(/\s*:\s*$/, '');
   await expect(panel.getByRole('button', { name: new RegExp(`^\\s*${nextLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) })).toBeVisible();

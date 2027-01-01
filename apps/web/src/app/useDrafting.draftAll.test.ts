@@ -825,7 +825,7 @@ describe('useDrafting: Draft all', () => {
     expect(getDraftAll().blocked).toBe(true);
   });
 
-  it('pauses once and shows the next body when its context carries text the run itself wrote', async () => {
+  it('goes on without a pause when only the run itself wrote the text that moved the context', async () => {
     const core = coreWith((m) => [
       m.bareFacts,
       ...Object.values(m.sections).flatMap((s) => {
@@ -839,18 +839,35 @@ describe('useDrafting: Draft all', () => {
     expect(getDraftAll().phase).toBe('preview');
     await act(async () => { confirmDraftAllForTest(t); });
     await act(async () => { t.pending[0]!.resolve(t.answerFor('facts', 'The facts the run wrote.')); });
-    await waitFor(() => expect(getDraftAll().phase).toBe('paused'));
-    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
-    expect(getDraftAll().message).toContain('This body now carries text this run drafted');
-    expect(getDraftAll().canGoOn).toBe(true);
-    expect(t.result.current.preview?.sectionId).toBe('grounds');
-    expect(t.result.current.preview?.json).toContain('The facts the run wrote.');
-    act(() => { draftAllActions.goOn(); });
-    expect(getDraftAll().phase).toBe('preview');
-    await act(async () => { confirmDraftAllForTest(t); });
     await waitFor(() => expect(t.runSectionFn).toHaveBeenCalledTimes(2));
+    expect(getDraftAll().phase).toBe('running');
+    expect(getDraftAll().message).toBeNull();
+    expect(getDraftAll().items.find((item) => item.sectionId === 'grounds')?.json)
+      .toContain('The facts the run wrote.');
     const second = (t.runSectionFn.mock.calls as unknown as [{ sectionId: string }][])[1]?.[0];
     expect(second?.sectionId).toBe('grounds');
+  });
+
+  it('pauses with check_note and sends nothing when the run own text brings a new warning', async () => {
+    const masking = await realMasking();
+    const core = { ...coreWith((m) => [
+      m.bareFacts,
+      ...Object.values(m.sections).flatMap((s) => {
+        const rev = revisionInForce(s);
+        return rev === null ? [] : rev.paragraphs.map((p) => p.text);
+      }),
+    ]), ...masking } as DraftingCore;
+    const matter = baseMatter();
+    const t = setup({ matter, core });
+    act(() => { draftAllActions.start(); });
+    expect(getDraftAll().phase).toBe('preview');
+    await act(async () => { confirmDraftAllForTest(t); });
+    await act(async () => { t.pending[0]!.resolve(t.answerFor('facts', `The facts carry mobile ${MOBILE}.`)); });
+    await waitFor(() => expect(getDraftAll().phase).toBe('paused'));
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    expect(getDraftAll().message).toMatch(/warning that needs a tick/i);
+    expect(t.result.current.preview?.sectionId).toBe('grounds');
+    expect(getDraftAll().canGoOn).toBe(true);
   });
 
   it('offers Confirm and send all only when every warned body is ticked, and sends when all are (D)', async () => {
@@ -870,6 +887,10 @@ describe('useDrafting: Draft all', () => {
     expect(getDraftAll().items.every((item) => item.ticked)).toBe(true);
     await act(async () => { confirmDraftAllForTest(t); });
     expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    await act(async () => { t.pending[0]!.resolve(t.answerFor('facts', 'The facts came.')); });
+    await waitFor(() => expect(t.runSectionFn).toHaveBeenCalledTimes(2));
+    expect(getDraftAll().phase).toBe('running');
+    expect(getDraftAll().items.find((item) => item.sectionId === 'grounds')?.ticked).toBe(true);
   });
 
   it('goes straight to Grounds when the Grounds card offer was already answered', async () => {

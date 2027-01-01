@@ -103,6 +103,45 @@ describe('DraftAllPanel', () => {
     expect(screen.getByRole('checkbox', { name: /मैंने इसे जाँच लिया है/ })).toBeInTheDocument();
   });
 
+  it.each([
+    ['running', 'You can tick this when the run has stopped.'],
+    ['paused', 'Press Go on. The list opens again and you can tick it there.'],
+    ['stopped', 'Press Go on. The list opens again and you can tick it there.'],
+  ] as const)('disables the tick outside preview with its reason while %s', (phase, reason) => {
+    setDraftAll({ ...IDLE_DRAFT_ALL, phase, total: 2, done: 1, items: [
+      { sectionId: 'facts', title: 'Facts', json: '{"sectionId":"facts"}', note: null, check: true,
+        warnings: ['Part of a registered name can still be read: Tandakar'], ticked: false },
+    ] });
+    render(<DraftAllPanel />);
+    const tick = screen.getByRole('checkbox', { name: /I have checked this/ });
+    expect(tick).toBeDisabled();
+    expect(screen.getByText(reason)).toBeInTheDocument();
+    const described = tick.getAttribute('aria-describedby');
+    expect(described).toBeTruthy();
+    expect(described!.split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' '))
+      .toContain(reason);
+  });
+
+  it('leaves the tick enabled in preview', () => {
+    setDraftAll({ ...IDLE_DRAFT_ALL, phase: 'preview', total: 1, done: 0, blocked: true, items: [
+      { sectionId: 'facts', title: 'Facts', json: '{"sectionId":"facts"}', note: null, check: true,
+        warnings: ['Part of a registered name can still be read: Tandakar'], ticked: false },
+    ] });
+    render(<DraftAllPanel />);
+    expect(screen.getByRole('checkbox', { name: /I have checked this/ })).toBeEnabled();
+  });
+
+  it('says the disabled tick reason in Hindi', () => {
+    setDraftAll({ ...IDLE_DRAFT_ALL, phase: 'paused', total: 1, done: 1, items: [
+      { sectionId: 'facts', title: 'तथ्य', json: '{"sectionId":"facts"}', note: null, check: true,
+        warnings: ['पंजीकृत नाम का एक भाग अभी पढ़ा जा सकता है: तंडकर'], ticked: false },
+    ] });
+    render(<UiLangProvider value="hi"><DraftAllPanel /></UiLangProvider>);
+    expect(screen.getByText('आगे बढ़ें दबाएँ। सूची फिर से खुलेगी और आप वहाँ उस पर निशान लगा सकते हैं।'))
+      .toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /मैंने इसे जाँच लिया है/ })).toBeDisabled();
+  });
+
   it('offers the next section after one was drafted and only opens its preview', async () => {
     setDraftAll({ ...IDLE_DRAFT_ALL, phase: 'stopped', total: 2, done: 1, canGoOn: true,
       next: { sectionId: 'grounds', title: 'Grounds' } });
