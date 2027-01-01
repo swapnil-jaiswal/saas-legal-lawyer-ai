@@ -7,6 +7,7 @@ import { printedTexts } from '../printedTexts'
 import { exportGate } from '../exportGate'
 import { emptyMatter } from '../matterOps'
 import { translate } from '../i18n'
+import { hindiTitleVariant } from '../hindiPrint'
 import { COURT_TEMPLATE_DATA } from '../templateData'
 import { buildRegistry } from '../doctypeRegistry'
 import { PAPER_CHOICES_KEY } from '../paperChoices'
@@ -161,8 +162,7 @@ describe('the substitution table: inputs and exact output', () => {
     expect(tableRows({ docAnswers: { filed_under: 'Invented provision text', ...ALL },
       dateValues: { death_date: '2031-01-02', knowledge_date: '2031-01-03' } })).toEqual([])
     const before = gate(old)
-    const after = gate({ ...old, docAnswers: { filed_under: 'Invented provision text', ...ALL },
-      dateValues: { death_date: '2031-01-02', knowledge_date: '2031-01-03' } })
+    const after = gate({ ...old, docAnswers: { filed_under: 'Invented provision text', ...ALL } })
     expect(before.canExport).toBe(true)
     expect(after.canExport).toBe(true)
     expect(after.items.map((item) => [item.id, item.status])).toEqual(before.items.map((item) => [item.id, item.status]))
@@ -241,7 +241,7 @@ describe('the substitution table: inputs and exact output', () => {
     expect(printedTexts(old, ID, template()).some((p) => p.place === 'Table of particulars')).toBe(false)
     const hi = filled({ draftLanguage: 'hi', docAnswers: { filed_under: 'आदेश २२ नियम ४', setting_aside_abatement: true },
       dateValues: { death_date: '2031-01-02', knowledge_date: '2031-01-03' } })
-    expect(headings(hi)).toContain(translate('hi', 'doctype.title_variant.substitution_application.setting_aside_abatement.yes'))
+    expect(headings(hi)).toContain(hindiTitleVariant('doctype.title_variant.substitution_application.setting_aside_abatement.yes'))
     expect(headings(hi)).not.toContain(translate('hi', 'sections.title.application'))
   })
 

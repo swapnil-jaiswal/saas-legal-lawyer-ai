@@ -68,11 +68,13 @@ const SUBSTITUTION_QUESTIONS: readonly DocQuestion[] = [
     showWhen: { question: 'setting_aside_abatement', answer: true } },
 ]
 
-// Each row is for a new draft only. The generic table prints question answers, so the date fields stay as dates.
+// Each row is for a new draft only. Date rows print the two date fields as the paper's other dates.
 export const SUBSTITUTION_TABLE: DocAnswersTable = {
   rows: [
     { kind: 'answer', question: 'deceased_party', label: 'Deceased party', labelHi: 'मृतक पक्षकार', newLayoutOnly: true },
     { kind: 'answer', question: 'deceased_side', label: 'Side of the deceased party', labelHi: 'मृतक पक्षकार का पक्ष', newLayoutOnly: true },
+    { kind: 'date', field: 'death_date', label: 'Date of death', labelHi: 'मृत्यु की तिथि', newLayoutOnly: true },
+    { kind: 'date', field: 'knowledge_date', label: 'Date of knowledge', labelHi: 'जानकारी की तिथि', newLayoutOnly: true },
     { kind: 'answer', question: 'legal_representatives', label: 'Legal representatives', labelHi: 'विधिक प्रतिनिधि', newLayoutOnly: true },
     { kind: 'answer', question: 'right_to_sue_survives', label: 'Right to sue survives', labelHi: 'वाद का अधिकार बचता है', newLayoutOnly: true },
     { kind: 'answer', question: 'setting_aside_abatement', label: 'Setting aside abatement', labelHi: 'अभिहिति अपास्त करना', newLayoutOnly: true },
