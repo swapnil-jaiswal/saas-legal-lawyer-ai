@@ -168,15 +168,14 @@ interface ScanState {
   openHandledDates: Set<string>;
 }
 
-const checkDateEntry = (out: K4Count, draft: DraftUnderTest, c: K2Case, entry: KeyEntry, state: ScanState): void => {
+const checkDateEntry = (out: K4Count, draft: DraftUnderTest, entry: KeyEntry, state: ScanState): void => {
   const text = scopeText(draft, entry.mustAppearIn);
   const inScope = datesIn(text);
   const wanted = keyDatesOf(entry);
   for (const iso of wanted) {
     if (inScope.has(iso)) return;
   }
-  const sourceDates = datesIn(c.source);
-  const competing = [...inScope].filter((iso) => !sourceDates.has(iso) && !wanted.has(iso));
+  const competing = [...inScope].filter((iso) => !wanted.has(iso));
   if (competing.length > 0) {
     out.byKind.date.wrong += 1;
     for (const iso of competing) state.wrongDates.add(iso);
@@ -185,15 +184,14 @@ const checkDateEntry = (out: K4Count, draft: DraftUnderTest, c: K2Case, entry: K
   out.byKind.date.missing += 1;
 };
 
-const checkAmountEntry = (out: K4Count, draft: DraftUnderTest, c: K2Case, entry: KeyEntry, state: ScanState): void => {
+const checkAmountEntry = (out: K4Count, draft: DraftUnderTest, entry: KeyEntry, state: ScanState): void => {
   const text = scopeText(draft, entry.mustAppearIn);
   const inScope = sumsIn(text);
   const wanted = keySumsOf(entry);
   for (const value of wanted) {
     if (inScope.has(value)) return;
   }
-  const sourceSums = sumsIn(c.source);
-  const competing = [...inScope].filter((value) => !sourceSums.has(value) && !wanted.has(value));
+  const competing = [...inScope].filter((value) => !wanted.has(value));
   if (competing.length > 0) {
     out.byKind.amount.wrong += 1;
     for (const value of competing) state.wrongSums.add(value);
@@ -498,8 +496,8 @@ export const countDraft = (draft: DraftUnderTest, c: K2Case): K4Count => {
   const nameEntries = c.key.facts.filter((entry) => entry.kind === 'name');
   const factEntries = c.key.facts.filter((entry) => entry.kind === 'fact');
 
-  for (const entry of dateEntries) checkDateEntry(out, draft, c, entry, state);
-  for (const entry of amountEntries) checkAmountEntry(out, draft, c, entry, state);
+  for (const entry of dateEntries) checkDateEntry(out, draft, entry, state);
+  for (const entry of amountEntries) checkAmountEntry(out, draft, entry, state);
   for (const entry of nameEntries) checkNameEntry(out, draft, c, entry);
   for (const entry of factEntries) checkFactEntry(out, draft, entry);
 
