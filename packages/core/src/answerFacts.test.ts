@@ -19,6 +19,15 @@ const base = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
   authorities: [], confirmations: [], docTypeId: 'criminal_application', paperLayout: 2, ...over,
 })
 
+const defOf = (id: string) => {
+  const def = definitionFor(id)
+  if (def === null) throw new Error(`no definition ${id}`)
+  return def
+}
+
+const fact = (id: string, text: string) =>
+  ({ id, text, source: 'advocate', status: 'confirmed', quote: null, createdAt: '' })
+
 const NAME_CASES = [
   { docTypeId: 'criminal_application', key: 'grounds_for_bail', draftLanguage: 'en',
     label: 'Why should bail be granted?', phrase: ', as the advocate states: ', end: '.' },
@@ -32,14 +41,13 @@ const NAME_CASES = [
 
 describe.each(NAME_CASES)('answer fact name hiding for $docTypeId ($draftLanguage)', (one) => {
   it('hides a party name typed in the answer exactly as a hand-made confirmed fact hides it', () => {
-    const def = definitionFor(one.docTypeId)
-    if (def === null) throw new Error(`no definition ${one.docTypeId}`)
+    const def = defOf(one.docTypeId)
     const matter = base({ docTypeId: one.docTypeId, draftLanguage: one.draftLanguage,
       docAnswers: { [one.key]: ANSWER } })
     const request = toPromptMatter(withDateFacts(matter, def))
     const map = buildMaskMapFromParties(matter.parties)
     const masked = maskDeep(request, map)
-    const got = masked.facts.find((fact) => fact.id === `answer:${one.key}`)?.text
+    const got = masked.facts.find((row) => row.id === `answer:${one.key}`)?.text
     const expected = `${one.label}${one.phrase}${ANSWER}${one.end}`
     expect(got).toBe(expected.split(NAME).join('[[PARTY_1]]'))
     const hand = base({ docTypeId: one.docTypeId, draftLanguage: one.draftLanguage,
@@ -47,5 +55,145 @@ describe.each(NAME_CASES)('answer fact name hiding for $docTypeId ($draftLanguag
     const handMasked: PromptMatter = maskDeep(toPromptMatter(hand), map)
     expect(got).toBe(handMasked.facts[0]?.text)
     expect(got).not.toContain(NAME)
+  })
+})
+
+const TYPES = [
+  {
+    id: 'criminal_application', textKey: 'custody_period',
+    label: 'Total period of custody undergone', labelHi: 'हिरासत में बिताई गई कुल अवधि',
+    noRowKey: 'filed_under', noRowLabel: 'Filed under (section, order or rule, and the Act)',
+    noRowLabelHi: 'किस धारा, आदेश या नियम और अधिनियम के अंतर्गत दायर',
+    yesNoKey: 'before_arrest',
+    yesNoLabel: 'Is this an application for bail before arrest (anticipatory bail)?',
+    yesNoLabelHi: 'क्या यह गिरफ़्तारी से पहले ज़मानत (अग्रिम ज़मानत) का आवेदन है? (Is this an application for bail before arrest (anticipatory bail)?)',
+  },
+  {
+    id: 'substitution_application', textKey: 'legal_representatives',
+    label: 'Legal representatives', labelHi: 'विधिक प्रतिनिधि',
+    noRowKey: 'filed_under', noRowLabel: 'Filed under (section, order or rule, and the Act)',
+    noRowLabelHi: 'किस धारा, आदेश या नियम और अधिनियम के अंतर्गत दायर',
+    yesNoKey: 'setting_aside_abatement', yesNoLabel: 'Setting aside abatement', yesNoLabelHi: 'अभिहिति अपास्त करना',
+  },
+] as const
+
+describe.each(TYPES)('answer facts for $id', (type) => {
+  it('English: an answer with text gives one confirmed fact with its row label', () => {
+    const def = defOf(type.id)
+    const m = base({ docTypeId: type.id, docAnswers: { [type.textKey]: 'Fourteen months' } })
+    const out = withDateFacts(m, def)
+    expect(out.facts).toEqual([fact(`answer:${type.textKey}`,
+      `${type.label}, as the advocate states: Fourteen months.`)])
+  })
+
+  it('Hindi: an answer with text uses the row labelHi and keeps digits as typed', () => {
+    const def = defOf(type.id)
+    const m = base({ docTypeId: type.id, draftLanguage: 'hi', docAnswers: { [type.textKey]: '14 months' } })
+    const out = withDateFacts(m, def)
+    expect(out.facts).toEqual([fact(`answer:${type.textKey}`,
+      `${type.labelHi}, अधिवक्ता के अनुसार: 14 months।`)])
+  })
+
+  it('English: yes and no are the words Yes and No', () => {
+    const def = defOf(type.id)
+    const yes = withDateFacts(base({ docTypeId: type.id, docAnswers: { [type.yesNoKey]: true } }), def)
+    expect(yes.facts).toEqual([fact(`answer:${type.yesNoKey}`, `${type.yesNoLabel}, as the advocate states: Yes.`)])
+    const no = withDateFacts(base({ docTypeId: type.id, docAnswers: { [type.yesNoKey]: false } }), def)
+    expect(no.facts).toEqual([fact(`answer:${type.yesNoKey}`, `${type.yesNoLabel}, as the advocate states: No.`)])
+  })
+
+  it('Hindi: yes and no use the Hindi words the answers table prints', () => {
+    const def = defOf(type.id)
+    const yes = withDateFacts(base({ docTypeId: type.id, draftLanguage: 'hi',
+      docAnswers: { [type.yesNoKey]: true } }), def)
+    expect(yes.facts).toEqual([fact(`answer:${type.yesNoKey}`, `${type.yesNoLabelHi}, अधिवक्ता के अनुसार: हाँ।`)])
+    const no = withDateFacts(base({ docTypeId: type.id, draftLanguage: 'hi',
+      docAnswers: { [type.yesNoKey]: false } }), def)
+    expect(no.facts).toEqual([fact(`answer:${type.yesNoKey}`, `${type.yesNoLabelHi}, अधिवक्ता के अनुसार: नहीं।`)])
+  })
+
+  it('empty or only spaces gives no fact, removes a stored row with that id, and changes nothing else', () => {
+    const def = defOf(type.id)
+    const fresh = base({ docTypeId: type.id, docAnswers: { [type.textKey]: '   ' } })
+    expect(withDateFacts(fresh, def)).toBe(fresh)
+    for (const blank of ['', '   ']) {
+      const stored = fact(`answer:${type.textKey}`, `${type.label}, as the advocate states: Old words.`)
+      const m = base({ docTypeId: type.id, docAnswers: { [type.textKey]: blank }, facts: [stored] })
+      expect(withDateFacts(m, def).facts).toEqual([])
+    }
+  })
+
+  it('changing the answer changes the one fact and never keeps two rows with one id', () => {
+    const def = defOf(type.id)
+    const old = fact(`answer:${type.textKey}`, `${type.label}, as the advocate states: Old words.`)
+    const m = base({ docTypeId: type.id, docAnswers: { [type.textKey]: 'New words' },
+      facts: [old, { ...old }] })
+    const out = withDateFacts(m, def)
+    expect(out.facts.filter((row) => row.id === `answer:${type.textKey}`))
+      .toEqual([fact(`answer:${type.textKey}`, `${type.label}, as the advocate states: New words.`)])
+  })
+
+  it('English: a key with no answers-table row uses the question own label', () => {
+    const def = defOf(type.id)
+    const m = base({ docTypeId: type.id, docAnswers: { [type.noRowKey]: 'Section 7 of an invented Act' } })
+    expect(withDateFacts(m, def).facts).toEqual([fact(`answer:${type.noRowKey}`,
+      `${type.noRowLabel}, as the advocate states: Section 7 of an invented Act.`)])
+  })
+
+  it('Hindi: a key with no answers-table row uses the question Hindi catalogue word', () => {
+    const def = defOf(type.id)
+    const m = base({ docTypeId: type.id, draftLanguage: 'hi', docAnswers: { [type.noRowKey]: 'धारा 7' } })
+    expect(withDateFacts(m, def).facts).toEqual([fact(`answer:${type.noRowKey}`,
+      `${type.noRowLabelHi}, अधिवक्ता के अनुसार: धारा 7।`)])
+  })
+
+  it('English: an answer already ending in a full stop gets no second one', () => {
+    const def = defOf(type.id)
+    const m = base({ docTypeId: type.id, docAnswers: { [type.textKey]: 'Work done.' } })
+    expect(withDateFacts(m, def).facts[0]?.text).toBe(`${type.label}, as the advocate states: Work done.`)
+  })
+
+  it('Hindi: an answer ending in a danda or a full stop gets no second full stop', () => {
+    const def = defOf(type.id)
+    for (const [answer, suffix] of [['काम पूरा।', ''], ['Work done.', '']] as const) {
+      const m = base({ docTypeId: type.id, draftLanguage: 'hi', docAnswers: { [type.textKey]: answer } })
+      expect(withDateFacts(m, def).facts[0]?.text)
+        .toBe(`${type.labelHi}, अधिवक्ता के अनुसार: ${answer}${suffix}`)
+    }
+  })
+
+  it('English: an answer is trimmed at the ends only, and a blank provision token is no answer', () => {
+    const def = defOf(type.id)
+    const m = base({ docTypeId: type.id, docAnswers: { [type.textKey]: '  Two  words  kept  ' } })
+    expect(withDateFacts(m, def).facts[0]?.text)
+      .toBe(`${type.label}, as the advocate states: Two  words  kept.`)
+    const blank = base({ docTypeId: type.id, docAnswers: { [type.noRowKey]: 'Order ___ Rule 3' } })
+    expect(withDateFacts(blank, def).facts).toEqual([])
+  })
+
+  it('Hindi: an answer is trimmed at the ends only, and a blank provision token is no answer', () => {
+    const def = defOf(type.id)
+    const m = base({ docTypeId: type.id, draftLanguage: 'hi', docAnswers: { [type.textKey]: '  दो  शब्द  ' } })
+    expect(withDateFacts(m, def).facts[0]?.text)
+      .toBe(`${type.labelHi}, अधिवक्ता के अनुसार: दो  शब्द।`)
+    const blank = base({ docTypeId: type.id, draftLanguage: 'hi', docAnswers: { [type.noRowKey]: 'Order ___ Rule 3' } })
+    expect(withDateFacts(blank, def).facts).toEqual([])
+  })
+})
+
+describe('substitution answer facts that depend on another question', () => {
+  it('gives no fact for a question hidden by its showWhen and removes a stored row', () => {
+    const def = defOf('substitution_application')
+    const m = base({ docTypeId: 'substitution_application',
+      docAnswers: { setting_aside_abatement: false, abatement_reason: 'The heirs knew later.' } })
+    expect(withDateFacts(m, def).facts.filter((row) => row.id === 'answer:abatement_reason')).toEqual([])
+    const stored = fact('answer:abatement_reason', 'Reason for the delay, as the advocate states: Old reason.')
+    const withStored = base({ docTypeId: 'substitution_application',
+      docAnswers: { setting_aside_abatement: false, abatement_reason: 'The heirs knew later.' }, facts: [stored] })
+    expect(withDateFacts(withStored, def).facts.map((row) => row.id)).toEqual(['answer:setting_aside_abatement'])
+    const shown = base({ docTypeId: 'substitution_application',
+      docAnswers: { setting_aside_abatement: true, abatement_reason: 'The heirs knew later.' } })
+    expect(withDateFacts(shown, def).facts.map((row) => row.id))
+      .toEqual(['answer:setting_aside_abatement', 'answer:abatement_reason'])
   })
 })
