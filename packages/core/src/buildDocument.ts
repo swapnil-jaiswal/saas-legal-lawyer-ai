@@ -1067,16 +1067,24 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   // The table of particulars: each label in the draft's language beside the advocate's answer, word for word. A yes or
   // no prints its catalogue word and an answer left empty prints the blank to fill in. No header row is printed.
   const answersTableSection = (): DocSection | null => {
-    // One general new-drafts condition: a row marked newLayoutOnly stays out of an old draft (no paperLayout 2),
-    // and in a new draft an optional question left unanswered prints no row and no blank.
+    // One general new-drafts condition: a row marked newLayoutOnly stays out of an old draft (no paperLayout 2);
+    // in a new draft such a row prints only when its question is required or answered, and a heading with no
+    // answer row under it is left out too.
     const newLayout = isNewPaperLayout(m)
-    const rows = (definition.answersTable?.rows ?? []).filter((row) => {
-      if (row.newLayoutOnly === true && !newLayout) return false
-      if (!newLayout || row.kind !== 'answer') return true
+    const visible = (definition.answersTable?.rows ?? []).filter((row) => {
+      if (row.newLayoutOnly !== true) return true
+      if (!newLayout) return false
+      if (row.kind !== 'answer') return true
       const question = definition.questions.find((one) => one.key === row.question)
       if (question === undefined || questionRequired(question, m)) return true
       const value = docAnswerOf(m.docAnswers, row.question)
       return typeof value === 'boolean' || hasVisibleText(value)
+    })
+    const rows = visible.filter((row, at) => {
+      if (row.kind !== 'heading') return true
+      const nextHeading = visible.findIndex((one, i) => i > at && one.kind === 'heading')
+      const under = visible.slice(at + 1, nextHeading < 0 ? undefined : nextHeading)
+      return under.some((one) => one.kind === 'answer')
     })
     if (rows.length === 0) return null;
     const yesNoWord = (value: boolean): string => {
