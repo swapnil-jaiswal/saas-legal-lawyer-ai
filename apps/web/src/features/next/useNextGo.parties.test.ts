@@ -56,6 +56,15 @@ describe('useNextGo: the Parties step moves the focus inside the Parties step', 
     expect(pressParties().field).toBe('party-role-0');
   });
 
+  it('with a side missing, the missing side role button comes before the first', () => {
+    document.body.innerHTML = `<div id="party-register">
+      <button type="button" id="party-role-0-petitioner" data-party-role="petitioner">Petitioner</button>
+      <button type="button" id="party-role-0-respondent" data-party-role="respondent">Respondent</button>
+      <button type="button" id="party-role-0-other_person" data-party-role="other_person">Someone else</button>
+      <button type="button" id="party-register-add">Add party</button></div>`;
+    expect(pressParties().field).toBe('party-role-0-respondent');
+  });
+
   it('else the first role button of a party that has no role yet', () => {
     document.body.innerHTML = registerHtml({ roles: true });
     expect(pressParties().field).toBe('party-role-0');

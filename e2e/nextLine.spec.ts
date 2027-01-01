@@ -234,11 +234,11 @@ const focusInside = (page: Page, id: string): Promise<boolean> =>
     return root !== null && active !== null && (active === root || root.contains(active));
   })(${JSON.stringify(id)})`);
 
-const focusOnFirstRoleButton = (page: Page): Promise<boolean> =>
-  page.evaluate<boolean>(`(() => {
-    const first = document.querySelector('[data-party-role]');
-    return first !== null && document.activeElement === first;
-  })()`);
+const focusOnRoleButton = (page: Page, role: string): Promise<boolean> =>
+  page.evaluate<boolean>(`((role) => {
+    const button = document.querySelector('[data-party-role="' + role + '"]');
+    return button !== null && document.activeElement === button;
+  })(${JSON.stringify(role)})`);
 
 for (const width of [390, 1280] as const) {
   for (const lang of ['en', 'hi'] as const) {
@@ -301,7 +301,7 @@ for (const width of [390, 1280] as const) {
         await expectOneNext(page, 'parties', 'Only one side added. The cause title needs both.', 'Add Respondent');
       }
       await page.locator('.next-line__go').click();
-      await expect.poll(() => focusOnFirstRoleButton(page)).toBe(true);
+      await expect.poll(() => focusOnRoleButton(page, 'respondent')).toBe(true);
     });
   }
 }
