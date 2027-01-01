@@ -15,6 +15,7 @@ import { AnnouncementForm } from './AnnouncementForm';
 import { ErrorCounts } from './ErrorCounts';
 import { LimitForm } from './LimitForm';
 import { LimitHits, limitKindName } from './LimitHits';
+import { ModelsCard } from './ModelsCard';
 import { MoreRequests, type MoreRequestRow as MoreRow } from './MoreRequests';
 import { moneyText } from './PeriodCard';
 import { shownHighest, shownLowest } from './limitText';
@@ -29,7 +30,7 @@ import { SpendTable } from './SpendTable';
 import {
   advocatePeriodOf, periodReached, spendChartData, spendIsEmpty, spendTableData, unreadableText
 } from './spendRows';
-import type { MoreRequestsResponse } from '@arzi/core/limits';
+import type { AdminModelsResponse, MoreRequestsResponse } from '@arzi/core/limits';
 import {
   AdminPendingContext, createPendingStore, holdOpenRenewals, openRenewals, pauseKey, PENDING_CHANGE_TEXT,
   RENEWAL_CHECK_TEXT, RENEWAL_WENT_THROUGH_TEXT, renewKey, RETRY_GONE_TEXT, type PendingStore,
@@ -107,6 +108,11 @@ const spendReadOf = (laterClient: AdminLaterClient | undefined): SpendRead | und
   const spend = laterClient?.spend;
   return spend === undefined ? undefined : () => spend.call(laterClient);
 };
+type ModelsRead = NonNullable<AdminLaterClient['models']>;
+const modelsReadOf = (laterClient: AdminLaterClient | undefined): ModelsRead | undefined => {
+  const models = laterClient?.models;
+  return models === undefined ? undefined : () => models.call(laterClient);
+};
 
 /** The v1 props plus the optional later client; absent, no later section renders and no later request is made. */
 export type AdminAppAllProps = AdminAppProps & AdminAppLaterProps;
@@ -172,6 +178,14 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
   const [spendError, setSpendError] = useState<string | null>(null);
   const spendSeq = useRef(0);
   const spendRead = spendReadOf(laterClient);
+  // Piece M1: the AI models card. Read on mount and on Refresh; a 404 (an older relay) hides the card without
+  // ending the admin's session, and any other failure stays inside the card with Try again.
+  const [models, setModels] = useState<AdminModelsResponse | null>(null);
+  const [modelsLoading, setModelsLoading] = useState(false);
+  const [modelsError, setModelsError] = useState<string | null>(null);
+  const [modelsGone, setModelsGone] = useState(false);
+  const modelsSeq = useRef(0);
+  const modelsRead = modelsReadOf(laterClient);
   const goneRef = useRef(false);
   // Decision (SF3, SOLC PR 46; SG3, SFR-opus N2): ids of changes whose answer was lost live in this app's memory,
   // keyed by the change, and are dropped only when the admin presses Refresh and that overview read succeeds. A
@@ -307,6 +321,35 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
     setSpendOpen(true);
     void loadSpend();
   }, [spendOpen, loadSpend]);
+
+  const loadModels = useCallback(async (): Promise<void> => {
+    const read = modelsReadOf(laterClient);
+    if (read === undefined) return;
+    modelsSeq.current += 1;
+    const seq = modelsSeq.current;
+    setModelsLoading(true);
+    setModelsError(null);
+    const answer = await read();
+    if (seq !== modelsSeq.current || goneRef.current) return;
+    setModelsLoading(false);
+    if (answer.ok) {
+      setModels(answer.value);
+      setModelsGone(false);
+      return;
+    }
+    // A relay without the path (404, gone without onGone): the card is not shown and the session stays.
+    if (answer.kind === 'gone') {
+      setModelsGone(true);
+      setModels(null);
+      return;
+    }
+    // Any other failure stays in the card: the rest of the page works on.
+    setModelsError('The AI models could not be read.');
+  }, [laterClient, goneRef]);
+
+  useEffect(() => {
+    void loadModels();
+  }, [loadModels]);
 
   // PLAN3 3a: requests for more. Read with the spend figures when the later client has the path; a 404 hides the
   // part and never ends the admin's session. Every act re-reads the list.
@@ -746,7 +789,7 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
           {overview !== null ? `refreshed ${timeIst(overview.refreshedAtMs)}` : `refreshed ${timeIst(now())}`}
         </span>
         <div className="admin-bar__actions">
-          <button type="button" className="admin-btn" onClick={() => { setMoreNotice(null); void load(true); void loadErrors(); void loadMore(); if (spendOpen) void loadSpend(); }} disabled={loading}>Refresh</button>
+          <button type="button" className="admin-btn" onClick={() => { setMoreNotice(null); void load(true); void loadErrors(); void loadMore(); void loadModels(); if (spendOpen) void loadSpend(); }} disabled={loading}>Refresh</button>
           <button type="button" className="admin-btn" onClick={() => { setView('overview'); void openAudit(); }}>Audit</button>
           <button type="button" className="admin-btn" onClick={onSignOut}>Sign out</button>
         </div>
@@ -868,6 +911,21 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
                     ) : null}
                   </div>
                 ) : null}
+              </section>
+            ) : null}
+            {modelsRead !== undefined && !modelsGone ? (
+              <section className="admin-section admin-models-section" aria-label="AI models">
+                <div className="admin-section__head">
+                  <h2 className="admin-section__title">AI models</h2>
+                </div>
+                {modelsError !== null ? (
+                  <div className="admin-failure" role="alert">
+                    <p className="admin-failure__text">{modelsError}</p>
+                    <button type="button" className="admin-btn" onClick={() => { void loadModels(); }}>Try again</button>
+                  </div>
+                ) : null}
+                {modelsLoading && models === null ? <p className="admin-quiet" role="status">Loading…</p> : null}
+                {models !== null ? <ModelsCard answer={models} /> : null}
               </section>
             ) : null}
             {laterClient !== undefined ? (

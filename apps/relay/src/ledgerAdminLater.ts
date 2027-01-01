@@ -33,6 +33,7 @@ import { monthKey } from '@arzi/core/quota'
 import { isAmount, unreadable } from './ledger'
 import { PAUSE_KEY, bonusKey, dictationBonusKey, readBonus } from './ledgerBonus'
 import { readSpend, spendReadKeys } from './ledgerAdminSpend'
+import { fnSpendKey, readFnSpend } from './ledgerFunctionSpend'
 import {
   DONE_BODY_HASH_UNKNOWN,
   adminAllowBusyKey,
@@ -61,6 +62,7 @@ import { OVERRIDE_ACCOUNTS, checkOverride, overrideKey, readOverride, readOverri
 import { parseMoreReqRecord } from './ledgerMoreReq'
 import { SHARED_LIMITS_KEY, readSharedLimits } from './ledgerShared'
 import { applyTally, errorDayKeys, readErrorDays, readRefusalDays, refusalDayKeys, tallyKeys } from './admin/tally'
+import type { FnSpendRow } from './ledgerFunctionSpend'
 import type { AdminRefused, AdminSessionClaim, Bonus, KvStep } from './signaturesAdmin'
 import type {
   AdminLaterAct,
@@ -69,6 +71,7 @@ import type {
   AdminLaterResults,
   ApplyAdminLaterOp,
   CreateAdminLaterLedger,
+  ModelsRead,
   TallyEvent,
 } from './signaturesAdminLater'
 
@@ -232,6 +235,17 @@ function applyLaterRead(values: ReadonlyMap<string, unknown>, op: Extract<AdminL
     const value: PeriodHistoryResponse = {
       email: read.email, periods: readPeriodHistory([...values], read.account),
     }
+    return stampPinned(
+      { result: { ok: true, value }, writes: new Map(gate.writes) },
+      gate.writes, op.session.email,
+    )
+  }
+  if (read.view === 'models') {
+    // One month's fnSpend counter through the ledger object, as spendSplit reaches the admin page. Missing: null.
+    // A damaged counter is not a throw for this read: rows null, and the answer shows calls null everywhere.
+    let rows: FnSpendRow[] | null
+    try { rows = readFnSpend(values, read.month) } catch { rows = null }
+    const value: ModelsRead = { rows }
     return stampPinned(
       { result: { ok: true, value }, writes: new Map(gate.writes) },
       gate.writes, op.session.email,
@@ -556,7 +570,9 @@ function firstPassSeq(first: ReadonlyMap<string, unknown>): number | null {
 export const adminLaterKeys: AdminLaterKeys = (op, first) => {
   if (op.op === 'adminLaterRead') {
     const keys = gateKeys(op.session, op.nowMs, 'read')
-    if (op.read.view === 'spend') {
+    if (op.read.view === 'models') {
+      keys.push(fnSpendKey(op.read.month))
+    } else if (op.read.view === 'spend') {
       keys.push(...spendReadKeys({ month: op.read.month, advocates: op.read.advocates, nowMs: op.nowMs }))
     } else if (op.read.view === 'periodHistory') {
       keys.push(periodKey(op.read.account), advPlanKey(op.read.account))

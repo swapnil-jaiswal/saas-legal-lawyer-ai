@@ -503,6 +503,7 @@ export const handleReading: HandleReading = async (req, env, deps) => {
   // A call that failed carries the one word that gives its place back; a good answer and a cut one carry nothing,
   // because a cut answer is still handed to the advocate and so counts like a success.
   let settledFailed = false
+  let answeredModel: string | undefined
   const settle = (actualMicroUsd: number, failed?: 'failed'): Promise<void> => {
     if (failed !== undefined) settledFailed = true
     // M3: a settle above the reservation is the one signal the owner gets that a cap was passed by a provider
@@ -513,9 +514,10 @@ export const handleReading: HandleReading = async (req, env, deps) => {
       // eslint-disable-next-line no-console -- the one line the owner can read on a settle above the reserve
       console.error(JSON.stringify(over))
     }
+    const counting = { fn: promptName, model, ...(answeredModel === undefined ? {} : { answeredModel }) }
     return awaitable(() => failed === undefined
-      ? docLedger.settleDoc(reservation, actualMicroUsd)
-      : docLedger.settleDoc(reservation, actualMicroUsd, failed))
+      ? docLedger.settleDoc(reservation, actualMicroUsd, undefined, counting)
+      : docLedger.settleDoc(reservation, actualMicroUsd, failed, counting))
   }
   const release = (): Promise<void> => awaitable(() => docLedger.releaseDoc(reservation))
 
@@ -546,6 +548,7 @@ export const handleReading: HandleReading = async (req, env, deps) => {
       // The adapter swallows its own failures; one that escapes is a disconnect, so billing is unknown.
       outcome = { ok: false, kind: 'network', status: null, retryable: true, billing: 'unknown' }
     }
+    answeredModel = outcome.answeredModel
     if (outcome.ok) {
       // A nonempty list in which every point is unusable (for example a page of zero) is not a success: the real
       // tokens are booked, the place is handled as a failed call, and the advocate is told it did not work. A cut

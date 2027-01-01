@@ -89,10 +89,15 @@ export type QuotaDenyReason = 'quota_exceeded' | 'spend_ceiling_reached' | 'ik_c
 export type QuotaDecision = // evaluateQuota only gives quota_exceeded; the relay adds the other reasons
    { ok: true; countsNew: boolean } | { ok: false; reason: QuotaDenyReason };
 // cachedInputTokens (PROV): the part of inputTokens the provider read from its cache, when the reply says so. Thinking
-// tokens are always inside outputTokens.
-export interface TokenUsage { inputTokens: number; outputTokens: number; cachedInputTokens?: number }
+// tokens are always inside outputTokens. cacheWrite5mInputTokens and cacheWrite1hInputTokens are the parts of
+// inputTokens written to the cache with a 5-minute or 1-hour lifetime, when the reply says which.
+export interface TokenUsage { inputTokens: number; outputTokens: number; cachedInputTokens?: number;
+  cacheWrite5mInputTokens?: number; cacheWrite1hInputTokens?: number }
 // cachedInputUsdPerMTok (PROV): optional and never guessed; without it cached input is charged at inputUsdPerMTok.
-export interface ModelPrice { inputUsdPerMTok: number; outputUsdPerMTok: number; cachedInputUsdPerMTok?: number } // values only in relay config, never in repo
+// cacheWrite5mUsdPerMTok and cacheWrite1hUsdPerMTok: each write kind's own optional price, never guessed from another
+// price; either may be above the input price.
+export interface ModelPrice { inputUsdPerMTok: number; outputUsdPerMTok: number; cachedInputUsdPerMTok?: number;
+  cacheWrite5mUsdPerMTok?: number; cacheWrite1hUsdPerMTok?: number } // values only in relay config, never in repo
 // record: the merged record both sides must end up holding. It is written wherever it differs from that side's copy,
 // whatever `winner` says (winner only names whose edit won; 'none' means the two sides were already equal). conflictCopy: the losing
 // concurrent edit saved under a new id (null when there is none).

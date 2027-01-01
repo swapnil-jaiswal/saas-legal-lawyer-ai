@@ -24,14 +24,53 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const isNonEmptyString = (value: unknown): value is string => typeof value === 'string' && value.trim() !== ''
 
-/** Tokens reported by the reply. Negative or non-numeric counts are not trusted. */
+/** A cache count: absent or null is zero (none reported); a negative, fractional or non-numeric count is not trusted. */
+const readCacheCount = (value: unknown): number | null => {
+  if (value === undefined || value === null) return 0
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) return null
+  return value
+}
+
+/**
+ * Tokens reported by the reply. Negative or non-numeric counts are not trusted. The provider's input_tokens is only
+ * the part that was not cached: the whole input is input_tokens + cache_creation_input_tokens + cache_read_input_tokens.
+ * A write split in cache_creation into 5m and 1h parts stays split, and the split must add up to the creation count;
+ * an unsplit write counts as the 1h kind (its lifetime is unknown, so the dearer, safe kind). Any reply that does not
+ * add up is not trusted.
+ */
 const readUsage = (value: unknown): TokenUsage | null => {
   if (!isRecord(value)) return null
   const input = value.input_tokens
   const output = value.output_tokens
   if (typeof input !== 'number' || !Number.isSafeInteger(input) || input < 0) return null
   if (typeof output !== 'number' || !Number.isSafeInteger(output) || output < 0) return null
-  return { inputTokens: input, outputTokens: output }
+  const read = readCacheCount(value.cache_read_input_tokens)
+  const creation = readCacheCount(value.cache_creation_input_tokens)
+  if (read === null || creation === null) return null
+  let write5 = 0
+  let write1 = creation
+  const parts = value.cache_creation
+  if (parts !== undefined && parts !== null) {
+    if (!isRecord(parts)) return null
+    const raw5 = parts.ephemeral_5m_input_tokens
+    const raw1 = parts.ephemeral_1h_input_tokens
+    const part5 = readCacheCount(raw5)
+    const part1 = readCacheCount(raw1)
+    if (part5 === null || part1 === null) return null
+    const split = (raw5 !== undefined && raw5 !== null) || (raw1 !== undefined && raw1 !== null)
+    if (split) {
+      if (part5 + part1 !== creation) return null
+      write5 = part5
+      write1 = part1
+    }
+  }
+  const totalInput = input + read + creation
+  if (!Number.isSafeInteger(totalInput)) return null
+  const usage: TokenUsage = { inputTokens: totalInput, outputTokens: output }
+  if (read > 0) usage.cachedInputTokens = read
+  if (write5 > 0) usage.cacheWrite5mInputTokens = write5
+  if (write1 > 0) usage.cacheWrite1hInputTokens = write1
+  return usage
 }
 
 const usageIsPositive = (usage: TokenUsage | null): usage is TokenUsage =>
@@ -82,7 +121,8 @@ const outputModeFor = (call: AnthropicCall, deps: AnthropicDeps): AnthropicDeps[
   deps.outputMode === 'forced_tool' && !supportsForcedTool(call.model) ? 'json_schema' : deps.outputMode
 
 /** The request body for one bounded call. Output format is json_schema unless the configured model needs a tool. */
-const buildBody = (call: AnthropicCall, outputMode: AnthropicDeps['outputMode']): Record<string, unknown> => {
+const buildBody = (call: AnthropicCall, outputMode: AnthropicDeps['outputMode'],
+  thinkingLevel?: AnthropicDeps['thinkingLevel']): Record<string, unknown> => {
   const body: Record<string, unknown> = {
     model: call.model,
     max_tokens: call.maxOutputTokens,
@@ -92,8 +132,10 @@ const buildBody = (call: AnthropicCall, outputMode: AnthropicDeps['outputMode'])
   if (outputMode === 'forced_tool') {
     body.tools = [{ name: call.tool.name, description: call.tool.description, input_schema: call.tool.inputSchema }]
     body.tool_choice = { type: 'tool', name: call.tool.name }
+    if (thinkingLevel !== undefined) body.output_config = { effort: thinkingLevel }
   } else {
-    body.output_config = { format: { type: 'json_schema', schema: call.tool.inputSchema } }
+    const format = { type: 'json_schema', schema: call.tool.inputSchema }
+    body.output_config = thinkingLevel === undefined ? { format } : { format, effort: thinkingLevel }
   }
   return body
 }
@@ -215,27 +257,48 @@ const readToolInput = (reply: Record<string, unknown>, blocks: unknown[], output
 const failureCutoff = (usage: TokenUsage | null): Failure =>
   ({ ...failureWithUsage('bad_response', 200, false, usage), cutoff: true })
 
+/** The stop reasons a json_schema reply may end with and still be read as an answer. */
+const ANSWER_STOP_REASONS: ReadonlySet<string> = new Set(['end_turn', 'stop_sequence', 'tool_use'])
+
+/** The reply's own model text, at most 100 characters, or undefined when it carries none. */
+const readAnsweredModel = (reply: Record<string, unknown>): string | undefined =>
+  isNonEmptyString(reply.model) ? reply.model.slice(0, 100) : undefined
+
 /** Reads a successful reply. A stopped or unreadable answer is a failure that still bills what it produced. */
 const mapReply = (reply: unknown, outputMode: AnthropicDeps['outputMode']): AnthropicOutcome => {
   if (!isRecord(reply)) return failureUnknown('bad_response', 200, false)
+  const answeredModel = readAnsweredModel(reply)
+  // answeredModel goes on an ok or a billed outcome only; a failure of unknown or no billing never carries it.
+  const attach = (outcome: AnthropicOutcome): AnthropicOutcome => {
+    if (answeredModel === undefined) return outcome
+    if (outcome.ok || outcome.billing === 'usage') return { ...outcome, answeredModel }
+    return outcome
+  }
   const blocks = Array.isArray(reply.content) ? reply.content : []
   const stopReason = typeof reply.stop_reason === 'string' ? reply.stop_reason : null
   if (stopReason === 'refusal' || (isRecord(reply.stop_details) && reply.stop_details.type === 'refusal')) {
-    return mapRefusal(reply)
+    return attach(mapRefusal(reply))
   }
   const usage = readUsage(reply.usage)
   const cutoff = stopReason === 'max_tokens'
-  // A tool call cut off by the output limit never carries a complete answer, so it is invalid but billed.
   if (cutoff && outputMode === 'forced_tool') {
-    return failureCutoff(usage)
+    // A tool call cut off by the output limit never carries a complete answer, so it is invalid but billed.
+    return attach(failureCutoff(usage))
+  }
+  // In both modes an answer that ended for any reason but a normal end may still parse and is not a usable
+  // answer (schema enforcement failed, the context ran out, a pause, an unknown or missing reason): it is a
+  // bad response that bills its usage, and no text from it is ever returned. A forced_tool max_tokens cut was
+  // already answered as a cutoff above; max_tokens in json_schema mode is handled below as today.
+  if (!cutoff && (stopReason === null || !ANSWER_STOP_REASONS.has(stopReason))) {
+    return attach(failureWithUsage('bad_response', 200, false, usage))
   }
   const toolInput = readToolInput(reply, blocks, outputMode)
   if (!toolInput.found) {
     // A cut-off answer keeps its cutoff reason whatever it left behind; any other unreadable answer is ambiguous.
-    return cutoff ? failureCutoff(usage) : failureWithUsage('bad_response', 200, false, usage)
+    return attach(cutoff ? failureCutoff(usage) : failureWithUsage('bad_response', 200, false, usage))
   }
-  if (usage === null) return cutoff ? failureCutoff(usage) : failureUnknown('bad_response', 200, false)
-  return { ok: true, toolInput: toolInput.value, usage, truncated: stopReason === 'max_tokens' }
+  if (usage === null) return attach(cutoff ? failureCutoff(usage) : failureUnknown('bad_response', 200, false))
+  return attach({ ok: true, toolInput: toolInput.value, usage, truncated: stopReason === 'max_tokens' })
 }
 
 const TIMED_OUT = Symbol('timeout')
@@ -274,7 +337,7 @@ export const callAnthropic: CallAnthropic = async (call, deps) => {
           'x-api-key': deps.apiKey,
           'anthropic-version': deps.version,
         },
-        body: JSON.stringify(buildBody(call, outputMode)),
+        body: JSON.stringify(buildBody(call, outputMode, deps.thinkingLevel)),
         // A redirect would carry the key to another address; it comes back as an answer that is no success.
         redirect: 'manual',
         signal: controller.signal,

@@ -41,6 +41,7 @@ export const callProvider: CallProvider = async (target, call, fetchImpl) => {
         fetchImpl,
         messagesUrl: options.messagesUrl,
         outputMode: options.outputMode,
+        ...(options.thinkingLevel === undefined ? {} : { thinkingLevel: options.thinkingLevel }),
       })
     }
     if (target.provider === 'openai') {

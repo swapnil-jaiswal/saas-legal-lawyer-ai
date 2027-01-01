@@ -279,3 +279,157 @@ describe('callAnthropic outcomes', () => {
     expect(failed(await callAnthropic(call(), deps))).toMatchObject({ kind: 'refusal', billing: 'none' })
   })
 })
+
+describe('A2: a reply that ended for any other reason than a normal end', () => {
+  const parseable = (stop: unknown, withStop = true) => {
+    const reply: Record<string, unknown> = { type: 'message', role: 'assistant', usage,
+      content: [{ type: 'text', text: '{"a":"x"}' }] }
+    if (withStop) reply.stop_reason = stop
+    return json(200, reply)
+  }
+  it('schema_enforcement_failed with JSON that parses is bad_response, not retryable, billed on its usage, no text', async () => {
+    const { deps } = setup(parseable('schema_enforcement_failed'))
+    const o = failed(await callAnthropic(call(), deps))
+    expect(o).toEqual({ ok: false, kind: 'bad_response', status: 200, retryable: false, billing: 'usage',
+      usage: { inputTokens: 120, outputTokens: 34 } })
+    expect(JSON.stringify(o)).not.toContain('"a"'); clean(o)
+  })
+
+  it('schema_enforcement_failed with usage missing is the same with billing unknown', async () => {
+    const { deps } = setup(json(200, { type: 'message', role: 'assistant', stop_reason: 'schema_enforcement_failed',
+      content: [{ type: 'text', text: '{"a":"x"}' }] }))
+    expect(failed(await callAnthropic(call(), deps))).toEqual({ ok: false, kind: 'bad_response', status: 200,
+      retryable: false, billing: 'unknown' })
+  })
+
+  it.each([
+    ['model_context_window_exceeded', 'model_context_window_exceeded'],
+    ['pause_turn', 'pause_turn'],
+    ['an invented word', 'an_invented_stop'],
+    ['null', null],
+  ])('%s with JSON that parses behaves as schema_enforcement_failed', async (_n, stop) => {
+    const { deps } = setup(parseable(stop))
+    expect(failed(await callAnthropic(call(), deps))).toEqual({ ok: false, kind: 'bad_response', status: 200,
+      retryable: false, billing: 'usage', usage: { inputTokens: 120, outputTokens: 34 } })
+  })
+
+  it('a missing stop_reason with JSON that parses behaves as schema_enforcement_failed', async () => {
+    const { deps } = setup(parseable(undefined, false))
+    expect(failed(await callAnthropic(call(), deps))).toEqual({ ok: false, kind: 'bad_response', status: 200,
+      retryable: false, billing: 'usage', usage: { inputTokens: 120, outputTokens: 34 } })
+  })
+
+  it.each(['end_turn', 'stop_sequence', 'tool_use'])('%s with a readable answer is still ok, as today', async (stop) => {
+    const { deps } = setup(parseable(stop))
+    expect(await callAnthropic(call(), deps)).toEqual({ ok: true, toolInput: { a: 'x' },
+      usage: { inputTokens: 120, outputTokens: 34 }, truncated: false })
+  })
+
+  describe('forced_tool mode: the same table', () => {
+    const toolReply = (stop: unknown, withStop = true, withUsage = true) => {
+      const reply: Record<string, unknown> = { type: 'message', role: 'assistant',
+        content: [{ type: 'tool_use', id: 't1', name: 'emit', input: { a: 'x' } }] }
+      if (withStop) reply.stop_reason = stop
+      if (withUsage) reply.usage = usage
+      return json(200, reply)
+    }
+    it.each([
+      ['schema_enforcement_failed', 'schema_enforcement_failed'],
+      ['model_context_window_exceeded', 'model_context_window_exceeded'],
+      ['pause_turn', 'pause_turn'],
+      ['an invented word', 'an_invented_stop'],
+      ['null', null],
+    ])('%s with a readable tool call is bad_response, billed on its usage, no text', async (_n, stop) => {
+      const { deps } = setup(toolReply(stop), { outputMode: 'forced_tool' })
+      const o = failed(await callAnthropic(call(), deps))
+      expect(o).toEqual({ ok: false, kind: 'bad_response', status: 200, retryable: false, billing: 'usage',
+        usage: { inputTokens: 120, outputTokens: 34 } })
+      expect(JSON.stringify(o)).not.toContain('"a"'); clean(o)
+    })
+    it('a missing stop_reason with a readable tool call behaves as schema_enforcement_failed', async () => {
+      const { deps } = setup(toolReply(undefined, false), { outputMode: 'forced_tool' })
+      expect(failed(await callAnthropic(call(), deps))).toEqual({ ok: false, kind: 'bad_response', status: 200,
+        retryable: false, billing: 'usage', usage: { inputTokens: 120, outputTokens: 34 } })
+    })
+    it('schema_enforcement_failed with usage missing is the same with billing unknown', async () => {
+      const { deps } = setup(toolReply('schema_enforcement_failed', true, false), { outputMode: 'forced_tool' })
+      expect(failed(await callAnthropic(call(), deps))).toEqual({ ok: false, kind: 'bad_response', status: 200,
+        retryable: false, billing: 'unknown' })
+    })
+    it.each(['end_turn', 'stop_sequence', 'tool_use'])('%s with a readable tool call is still ok', async (stop) => {
+      const { deps } = setup(toolReply(stop), { outputMode: 'forced_tool' })
+      expect(await callAnthropic(call(), deps)).toEqual({ ok: true, toolInput: { a: 'x' },
+        usage: { inputTokens: 120, outputTokens: 34 }, truncated: false })
+    })
+  })
+})
+
+describe('A3: thinkingLevel in the request body', () => {
+  const rawBody = async (o: Partial<AnthropicDeps>) => {
+    const { fetchImpl, deps } = setup(textReply('{"a":"x"}'), o)
+    await callAnthropic(call({ model: 'model-a-test' }), deps)
+    return String(fetchImpl.mock.calls[0]?.[1]?.body)
+  }
+  it('not set: the request body is byte for byte today\'s', async () => {
+    const today = JSON.stringify({ model: 'model-a-test', max_tokens: 900, system: 'SYS-PART',
+      messages: [{ role: 'user', content: INPUT }],
+      output_config: { format: { type: 'json_schema', schema: SCHEMA } } })
+    expect(await rawBody({})).toBe(today)
+  })
+  it('medium in json_schema mode puts effort medium beside format', async () => {
+    const body = JSON.parse(await rawBody({ thinkingLevel: 'medium' })) as { output_config: unknown }
+    expect(body.output_config).toEqual({ format: { type: 'json_schema', schema: SCHEMA }, effort: 'medium' })
+  })
+  it('low in json_schema mode puts effort low beside format', async () => {
+    const body = JSON.parse(await rawBody({ thinkingLevel: 'low' })) as { output_config: unknown }
+    expect(body.output_config).toEqual({ format: { type: 'json_schema', schema: SCHEMA }, effort: 'low' })
+  })
+  it('high in forced_tool mode: output_config is { effort: high }, tools as today', async () => {
+    const { fetchImpl, deps } = setup(textReply('{"a":"x"}'), { outputMode: 'forced_tool', thinkingLevel: 'high' })
+    await callAnthropic(call({ model: 'model-a-test' }), deps)
+    const body = sentBody(fetchImpl)
+    expect(body.output_config).toEqual({ effort: 'high' })
+    expect(body.tools).toEqual([{ name: 'emit', description: 'Emit the output.', input_schema: SCHEMA }])
+    expect(body.tool_choice).toEqual({ type: 'tool', name: 'emit' })
+  })
+  it('not set in forced_tool mode: no output_config, as today', async () => {
+    const { fetchImpl, deps } = setup(textReply('{"a":"x"}'), { outputMode: 'forced_tool' })
+    await callAnthropic(call({ model: 'model-a-test' }), deps)
+    const body = sentBody(fetchImpl)
+    expect(body.output_config).toBeUndefined()
+  })
+})
+
+describe('A4: answeredModel on the anthropic outcome', () => {
+  it('an ok outcome carries the reply\'s own model text', async () => {
+    const { deps } = setup(textReply('{"a":"x"}', 'end_turn', { model: 'model-answered-one' }))
+    expect(await callAnthropic(call(), deps)).toEqual({ ok: true, toolInput: { a: 'x' },
+      usage: { inputTokens: 120, outputTokens: 34 }, truncated: false, answeredModel: 'model-answered-one' })
+  })
+  it('a model text longer than 100 characters is cut to 100', async () => {
+    const long = 'model-' + 'z'.repeat(200)
+    const { deps } = setup(textReply('{"a":"x"}', 'end_turn', { model: long }))
+    const o = await callAnthropic(call(), deps)
+    expect(o.ok && o.answeredModel).toBe(long.slice(0, 100))
+  })
+  it.each([
+    ['missing', {}],
+    ['empty', { model: '' }],
+    ['blank', { model: '   ' }],
+    ['not a string', { model: 7 }],
+    ['null', { model: null }],
+  ])('the key is absent when the reply model is %s', async (_n, extra) => {
+    const { deps } = setup(textReply('{"a":"x"}', 'end_turn', extra))
+    const o = await callAnthropic(call(), deps)
+    expect(o.ok).toBe(true)
+    expect('answeredModel' in o).toBe(false)
+  })
+  it('a billed failure carries it; a failure of unknown billing does not', async () => {
+    const billed = failed(await callAnthropic(call(), setup(textReply('not json', 'end_turn', { model: 'model-answered-two' })).deps))
+    expect(billed).toMatchObject({ billing: 'usage', answeredModel: 'model-answered-two' })
+    const unknown = failed(await callAnthropic(call(), setup(json(200, { type: 'message', role: 'assistant',
+      model: 'model-answered-three', stop_reason: 'end_turn', content: [{ type: 'text', text: '{"a":"x"}' }] })).deps))
+    expect(unknown.billing).toBe('unknown')
+    expect('answeredModel' in unknown).toBe(false)
+  })
+})

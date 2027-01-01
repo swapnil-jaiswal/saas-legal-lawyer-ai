@@ -601,8 +601,10 @@ export const createDoLedger: CreateDoLedger = (ns) => {
     getUsage: (account, month) => post<UsageRecord>({ op: 'getUsage', account, month }),
     claim: (account, month, need, limits) => post<ClaimResult>({ op: 'claim', account, month, need, limits }),
     claimIk: (account, month, microUsd, limits) => post<IkClaimResult>({ op: 'claimIk', account, month, microUsd, limits }),
-    settle: (reservation, actualMicroUsd, failed) =>
-      post<null>({ op: 'settle', reservation, actualMicroUsd, failed }).then(() => undefined),
+    settle: (reservation, actualMicroUsd, failed, call) =>
+      post<null>({ op: 'settle', reservation, actualMicroUsd, failed,
+        ...(call === undefined ? {} : { fn: call.fn, model: call.model,
+          ...(call.answeredModel === undefined ? {} : { answeredModel: call.answeredModel }) }) }).then(() => undefined),
     release: (reservation) => post<null>({ op: 'release', reservation }).then(() => undefined),
     totalSpend: (month) => post<number>({ op: 'totalSpend', month }),
   }
@@ -628,8 +630,10 @@ export const createDocLedger: CreateDocLedger = (ns) => {
   return {
     claimDoc: (account: AccountId, month: MonthKey, need: DocNeed, limits: Limits) =>
       post<DocClaimResult>({ op: 'claimDoc', account, month, need, limits }),
-    settleDoc: (reservation: DocReservation, actualMicroUsd: number, failed?: 'failed') =>
-      post<null>({ op: 'settleDoc', reservation, actualMicroUsd, ...(failed === undefined ? {} : { failed }) }).then(() => undefined),
+    settleDoc: (reservation: DocReservation, actualMicroUsd: number, failed?: 'failed', call?: { fn: string; model: string; answeredModel?: string }) =>
+      post<null>({ op: 'settleDoc', reservation, actualMicroUsd, ...(failed === undefined ? {} : { failed }),
+        ...(call === undefined ? {} : { fn: call.fn, model: call.model,
+          ...(call.answeredModel === undefined ? {} : { answeredModel: call.answeredModel }) }) }).then(() => undefined),
     releaseDoc: (reservation: DocReservation) =>
       post<null>({ op: 'releaseDoc', reservation }).then(() => undefined),
   }

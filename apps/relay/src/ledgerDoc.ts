@@ -27,6 +27,7 @@ import type { CapsResRef } from './ledgerCaps'
 import { advPlanKey } from './ledgerAdvPlan'
 import { planOf } from '@arzi/core/period'
 import { markDayUsed, spendOnClaim, spendOnRelease, spendOnSettle } from './ledgerSpendBy'
+import { fnSpendKey, fnSpendOnSettle } from './ledgerFunctionSpend'
 import { READING_MAX_PARTS } from '@arzi/core/reading/contract'
 import { emptyUsage } from '@arzi/core/quota'
 import { DOCUMENT_USED_UP } from '@arzi/core/reading/docUsedUp'
@@ -450,6 +451,12 @@ function settleDoc(values: ReadonlyMap<string, unknown>, op: Extract<DocLedgerOp
       () => capsOnSettle(values, capsRefOf(stored), actual, failed, now)))
     mergeCounting(writes, () => spendOnSettle(values, stored.account, stored.month, paper, stored.microUsd, actual, now,
       stored.period !== undefined))
+    // Piece M1: the settled document call (failed or not) is counted by the function and model the caller names.
+    // Without both names nothing is written; a fault here never stops or changes the settle.
+    if (op.fn !== undefined && op.model !== undefined) {
+      mergeCounting(writes, () => fnSpendOnSettle(values, stored.month,
+        { fn: op.fn, model: op.model, ...(op.answeredModel === undefined ? {} : { answeredModel: op.answeredModel }) }, actual))
+    }
   }
   // A settled call is a day on which the summaryReview counter was really used; a failed one is not. The unit
   // itself was counted at claim time, so a failed call still keeps the day it was claimed on.
@@ -555,6 +562,8 @@ export const docLedgerKeys: DocLedgerKeys = (op) => {
         spendByKey(op.reservation.month, op.reservation.account),
         spendSplitKey(op.reservation.month),
         daysUsedKey(op.reservation.month, op.reservation.account),
+        ...(op.op === 'settleDoc' && op.fn !== undefined && op.model !== undefined
+          ? [fnSpendKey(op.reservation.month)] : []),
         // PLAN3 3b (C10): the cap keys of a reservation that names its paper (12 keys).
         ...(typeof op.reservation.paperId === 'string' ? capsKeys(op.reservation.account, op.reservation.paperId) : []),
       ]
