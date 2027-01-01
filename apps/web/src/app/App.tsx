@@ -751,6 +751,13 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const [deleteAsking, setDeleteAsking] = useState(false);
   // A draft place read from the address on first load waits here until the list is in and the draft exists.
   const [pendingPlace, setPendingPlace] = useState<NavPlace | null>(null);
+  // The place that still waits, as the latest press left it. A press on a view empties it at once: the effect that
+  // opens a waiting draft can still run once for the screen drawn just before that press, and it must not put that
+  // draft in front of the view the advocate has just picked.
+  const waitingPlaceRef = useRef<NavPlace | null>(null);
+  // A draft named by the address is on its way to the front. The laptop rail takes its narrow shape from then on, so
+  // its buttons do not move away under a press at the moment the draft arrives.
+  const [draftArriving, setDraftArriving] = useState(false);
   // While the unfinished-edit choice answers a Back or Forward, the address keeps the place that was shown: the draft
   // comes in front only so the choice can be seen, and no history entry is written for it (review 6b N1). The front
   // state before the question is kept to put back on Keep editing.
@@ -1070,6 +1077,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     const closeWith = (notice: string): void => {
       if (cancelled || !isOpen(store)) return;
       setEditingRecord(null);
+      setDraftArriving(false);
       setRestoreNotice(notice);
       setOpenId(null);
     };
@@ -2507,6 +2515,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     setCourtFormatsOpen(false);
     // A view the advocate picked now stands over a draft the address named on first load and that is still waiting
     // for the list: the restore must not pull the draft back in front when the list arrives.
+    waitingPlaceRef.current = null;
+    setDraftArriving(false);
     setPendingPlace(null);
     setPendingOpenId(null);
     pendingGhostRef.current = null;
@@ -2532,6 +2542,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const openCredits = useCallback((): void => {
     setDeleteAsking(false);
     // As in chooseView: the advocate's own move wins over a draft the address named and still waits to open.
+    waitingPlaceRef.current = null;
+    setDraftArriving(false);
     setPendingPlace(null);
     setPendingOpenId(null);
     pendingGhostRef.current = null;
@@ -2795,6 +2807,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const deletedElsewhere = openRecord !== null && opened === null && drafts.drafts !== null;
   // The page in front. A view the advocate chose is in front until a draft is opened or brought back.
   const draftShown = openRecord !== null && draftInFront;
+  useEffect(() => {
+    if (draftShown) setDraftArriving(false);
+  }, [draftShown]);
   const caseHost = useCaseHost({ deps: p.caseRegister, accountKey: sessionSub, email: session?.email ?? null, account,
     openId: openRecord?.meta.id ?? null, rows, t, today: day, now, newId, onOpen: openDraft, onWritten: draftStored });
   caseHostRef.current = caseHost;
@@ -3084,6 +3099,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     pendingGhostRef.current = null;
     switchSeq.current += 1;
     if (next.draft === null) {
+      waitingPlaceRef.current = null;
+      setDraftArriving(false);
       setPendingPlace(null);
       // A view reached by the advocate's own move while a held move was still on its way there: the view is shown, the
       // hold is over.
@@ -3102,9 +3119,14 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       // named it (an old tab id is mapped only when the draft opens), and is opened once the list is in and the
       // draft exists.
       setView('drafts');
-      setPendingPlace({ view: 'drafts', draft: next.draft, tab: next.tab ?? nextStage });
+      const waiting: NavPlace = { view: 'drafts', draft: next.draft, tab: next.tab ?? nextStage };
+      waitingPlaceRef.current = waiting;
+      setDraftArriving(true);
+      setPendingPlace(waiting);
       return;
     }
+    waitingPlaceRef.current = null;
+    setDraftArriving(false);
     setPendingPlace(null);
     const targetId = next.draft;
     const known = drafts.drafts !== null && rows.some((draft) => draft.id === targetId && !draft.deleted);
@@ -3219,13 +3241,17 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // Drafts view, and its ghost entry is replaced by #/drafts.
   useEffect(() => {
     if (pendingPlace === null || pendingPlace.draft === null) return;
+    // Another view was picked, or another place asked for, since this screen was drawn: nothing is opened for it.
+    if (waitingPlaceRef.current !== pendingPlace) return;
     // A list that could not be read for the moment is not a draft that is gone: the place waits for a list that is in.
     if (drafts.drafts === null) return;
     const id = pendingPlace.draft;
     const nextStage: Stage = stageOfTab(pendingPlace.tab ?? '') ?? 'brief';
     const known = drafts.drafts !== null && rows.some((draft) => draft.id === id && !draft.deleted);
+    waitingPlaceRef.current = null;
     setPendingPlace(null);
     if (!known) {
+      setDraftArriving(false);
       const run = (): void => {
         navHandleRef.current?.replaceNext();
         setView('drafts');
@@ -4028,7 +4054,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       onNavigate={chooseView}
       onSignOut={signOut}
       banner={banner}
-      railCompact={draftShown}
+      railCompact={draftShown || draftArriving}
       draftFront={draftShown}
       navInert={draftPanelOpen}
       {...layoutExtra}
