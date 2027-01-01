@@ -50,10 +50,12 @@ function promptFor(c: K5CaseInfo, question: K5Question, x: string, y: string): s
 export function buildRequest(
   c: K5CaseInfo,
   question: K5Question,
-  x: string,
-  y: string,
+  oldSide: string,
+  newSide: string,
   order: K5Order,
 ): K5Request {
+  const x = order === 'old-new' ? oldSide : newSide;
+  const y = order === 'old-new' ? newSide : oldSide;
   return {
     caseId: c.id,
     questionId: question.id,
