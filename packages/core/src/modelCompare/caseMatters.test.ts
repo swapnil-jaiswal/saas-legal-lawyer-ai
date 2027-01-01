@@ -1,7 +1,11 @@
 // K2 fill B (1.62.0): every case carries the app's own paper id, an invented new draft and the section
 // paragraphs before each change. The matters are made with the app's own new-draft setup and matter operations.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ALL_DEFINITIONS } from '../doctypes';
+import { repairDraft } from '../draftRepair';
+import type { DraftRecord } from '../types';
 import { parseMatterBody } from '../matterOps';
 import { NEW_PAPER_LAYOUT } from '../paperLayout';
 import { isIsoDate } from '../drafts';
@@ -136,9 +140,16 @@ describe('K2 fill B (1.62.0)', () => {
         const inSource = item.source.includes(fact.text);
         const datesStand = datesInText(fact.text).every((date) => sourceDates.has(date));
         const sumsStand = sumsInText(fact.text).every((sum) => sourceSums.has(sum));
-        const namesStand = keyNames.some((name) => fact.text.includes(name)) || keyNames.length === 0
-          || fact.text.split(/\s+/).some((word) => item.source.includes(word) && word.length > 3);
-        expect(inSource || (datesStand && sumsStand && namesStand), `${item.id} ${fact.id} ${fact.text}`).toBe(true);
+        const mentionedNames = item.similarNames.filter((name) => fact.text.includes(name));
+        const namesStand = mentionedNames.every((name) => keyNames.includes(name))
+          || keyNames.some((name) => fact.text.includes(name));
+        const keyValues = item.key.facts.flatMap((entry) => entry.kind === 'name'
+          ? entry.value.accepted
+          : [...entry.value.accepted, ...(datesInText(entry.expected).length > 0 || sumsInText(entry.expected).length > 0 ? [] : [entry.expected])]);
+        const carriesValue = keyValues.some((value) => fact.text.includes(value))
+          || datesInText(fact.text).length > 0 || sumsInText(fact.text).length > 0;
+        expect(inSource || (datesStand && sumsStand && namesStand && carriesValue),
+          `${item.id} ${fact.id} ${fact.text}`).toBe(true);
       }
     }
   });
@@ -172,6 +183,15 @@ describe('K2 fill B (1.62.0)', () => {
           const folded = text.toLowerCase();
           if (!subjects.every((word) => folded.includes(word))) continue;
           expect(datesInText(text), `${item.id}/${open.id} ${text}`).toEqual([]);
+        }
+        const cleanedFrom = open.from.split(item.scanErrors.brokenWord).join('').trim();
+        const openFacts = item.matter.facts.filter((fact) => fact.text.includes(cleanedFrom));
+        expect(openFacts.length, `${item.id}/${open.id} fact`).toBeGreaterThan(0);
+        for (const fact of openFacts) expect(datesInText(fact.text), `${item.id}/${open.id} ${fact.id}`).toEqual([]);
+        for (const entry of item.matter.chronology) {
+          const folded = `${entry.event} ${entry.dateText}`.toLowerCase();
+          if (!subjects.every((word) => folded.includes(word))) continue;
+          expect(entry.date, `${item.id}/${open.id} ${entry.id}`).toBeNull();
         }
       }
     }
@@ -214,19 +234,81 @@ describe('K2 fill B (1.62.0)', () => {
   });
 
   it('gives every change non-empty current text that holds what it alters and not the result', () => {
+    const FORBIDDEN_BEFORE: Record<string, string[]> = {
+      'k2-01-writ-stay/c2': ['asks for a stay', 'stay of the demolition notice'],
+      'k2-02-writ-long-order/c2': ['no date is given', 'without any date'],
+      'k2-03-appeal/c2': ['conviction rests on the store manager alone', 'store manager alone'],
+      'k2-04-notice-reply/c1': ['will deny', 'dishonour date is given', 'silent on the date of the alleged dishonour'],
+      'k2-05-writ-stay-hi/c2': ['रोक चाहता', 'रोक मांगता'],
+      'k2-06-writ-long-order-hi/c2': ['तारीख न होने का उल्लेख करें', 'तारीख का उल्लेख नहीं', 'अभी स्पष्ट नहीं'],
+    };
+    const bare = (text: string): string => text.toLowerCase().replace(/[.।]\s*$/u, '').trim();
     for (const item of cases) {
       for (const change of item.key.changes) {
-        expect(Array.isArray(change.currentText), `${item.id}/${change.id}`).toBe(true);
-        expect(change.currentText.length, `${item.id}/${change.id}`).toBeGreaterThan(0);
+        const id = `${item.id}/${change.id}`;
+        expect(Array.isArray(change.currentText), id).toBe(true);
+        expect(change.currentText.length, id).toBeGreaterThan(0);
         for (const paragraph of change.currentText) {
-          expect(paragraph.trim().length, `${item.id}/${change.id}`).toBeGreaterThan(0);
+          expect(paragraph.trim().length, id).toBeGreaterThan(0);
         }
         const before = change.currentText.join(' ');
-        expect(before.includes(change.expected), `${item.id}/${change.id} not the result`).toBe(false);
+        const folded = before.toLowerCase();
+        expect(folded.includes(bare(change.expected)), `${id} not the result`).toBe(false);
+        expect(folded.includes(bare(change.change)), `${id} not the instruction`).toBe(false);
+        for (const phrase of FORBIDDEN_BEFORE[id] ?? []) {
+          expect(folded, `${id} forbidden ${phrase}`).not.toContain(phrase.toLowerCase());
+        }
         for (const stem of changeStems(change.change)) {
-          expect(before.toLowerCase(), `${item.id}/${change.id} ${stem}`).toContain(stem);
+          expect(folded, `${id} ${stem}`).toContain(stem);
         }
       }
+    }
+  });
+
+  it('does not carry a scan error broken word into a matter fact', () => {
+    for (const item of cases) {
+      for (const fact of item.matter.facts) {
+        expect(fact.text, `${item.id} ${fact.id}`).not.toContain(item.scanErrors.brokenWord);
+      }
+    }
+  });
+
+  it('records on every fact the source it comes from', () => {
+    for (const item of cases) {
+      const sources = new Set(item.matter.facts.map((fact) => fact.source));
+      expect(item.matter.facts.every((fact) => fact.source !== undefined), item.id).toBe(true);
+      expect(sources.size, `${item.id} sources`).toBeGreaterThan(1);
+      expect(sources.has('impugned_order'), `${item.id} impugned order source`).toBe(true);
+    }
+  });
+
+  it('builds the new draft one app step at a time, each step read back by parseMatterBody', () => {
+    const source = readFileSync(join(__dirname, 'caseMatters.ts'), 'utf8');
+    expect((source.match(/parseMatterBody\(/g) ?? []).length).toBeGreaterThanOrEqual(6);
+    expect(source).not.toContain('const body: MatterBodyV1 = { ...matter, parties, facts, chronology, authorities }');
+  });
+
+  it('survives repairDraft and a save, reload and save again without a conflict copy', () => {
+    const at = '2027-01-01T09:00:00.000Z';
+    for (const item of cases) {
+      const record = {
+        schemaVersion: 1,
+        meta: {
+          id: 'd1', title: 'Invented draft', status: 'in_progress', dueDate: null, urgent: false, nextDate: null,
+          orderNote: '', paperSize: 'A4', docType: item.docTypeId, createdAt: at, updatedAt: at,
+          versions: { dev: 1 }, revision: 1, deleted: false,
+        },
+        body: JSON.parse(JSON.stringify(item.matter)),
+      } as unknown as DraftRecord;
+      const reloaded = repairDraft(JSON.parse(JSON.stringify(record)) as DraftRecord);
+      expect(JSON.parse(JSON.stringify(reloaded.body)), `${item.id} kept`).toEqual(JSON.parse(JSON.stringify(item.matter)));
+      const parsed = parseMatterBody(JSON.parse(JSON.stringify(reloaded.body)) as Record<string, unknown>);
+      expect(parsed.ok, `${item.id} reload parses`).toBe(true);
+      if (!parsed.ok) continue;
+      expect(JSON.parse(JSON.stringify(parsed.matter)), `${item.id} reload equal`).toEqual(JSON.parse(JSON.stringify(item.matter)));
+      const again = repairDraft(JSON.parse(JSON.stringify(reloaded)) as DraftRecord);
+      expect(JSON.parse(JSON.stringify(again.body)), `${item.id} second save`).toEqual(JSON.parse(JSON.stringify(reloaded.body)));
+      expect((again.meta as unknown as Record<string, unknown>).conflictOf, `${item.id} conflict`).toBeUndefined();
     }
   });
 });
