@@ -26,7 +26,7 @@ const EMPTY: PetitionJudgmentsSnapshot = {
 
 let snapshot: PetitionJudgmentsSnapshot = EMPTY
 const listeners = new Set<() => void>()
-let reviseHandler: ((title: string) => void) | null = null
+let reviseHandler: ((title: string, passage?: ReviseGroundsPassage) => void) | null = null
 
 const emit = (): void => {
   for (const listener of [...listeners]) listener()
@@ -79,16 +79,24 @@ export const clearReplaceAsk = (): void => {
 
 export const getPetitionJudgmentsSnapshot = (): PetitionJudgmentsSnapshot => snapshot
 
+/** Identifies the marked passage whose own row asked for the Grounds revision. */
+export interface ReviseGroundsPassage {
+  id: string
+  excerpt: string
+}
+
 /** The drafting hook listens here for "revise the Grounds using this passage". */
-export const setReviseGroundsHandler = (handler: ((title: string) => void) | null): (() => void) => {
+export const setReviseGroundsHandler = (
+  handler: ((title: string, passage?: ReviseGroundsPassage) => void) | null,
+): (() => void) => {
   reviseHandler = handler
   return () => {
     if (reviseHandler === handler) reviseHandler = null
   }
 }
 
-export const requestReviseGrounds = (title: string): void => {
-  reviseHandler?.(title)
+export const requestReviseGrounds = (title: string, passage?: ReviseGroundsPassage): void => {
+  reviseHandler?.(title, passage)
 }
 
 /** Moves the open draft to another stage by pressing its own stage tab. */

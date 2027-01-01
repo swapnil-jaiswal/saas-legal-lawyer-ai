@@ -306,7 +306,8 @@ export const JudgmentViewer: FC<JudgmentViewerProps & { backTo?: JudgmentBack }>
                   <div style={{ marginTop: 8 }}>
                     <p role="status" style={noticeStyle}>{t('authorities.petition.marked_not_in_petition')}</p>
                     <button type="button" className="btn-primary"
-                      onClick={() => { requestReviseGrounds(authority.title); requestCardsView(); goToDraftTab(); }}>
+                      onClick={() => { requestReviseGrounds(authority.title,
+                        { id: passage.id, excerpt: excerptOf(text, passage.start, passage.end) }); requestCardsView(); goToDraftTab(); }}>
                       {t('authorities.petition.revise_grounds')}
                     </button>
                   </div>
