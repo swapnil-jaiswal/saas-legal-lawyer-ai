@@ -1569,15 +1569,34 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
             : now !== null && (now.rev !== before.rev || now.text !== before.text);
         });
         if (listed !== undefined && !contextEdited && sameBatchWordsOnly(built.preview.json, listed.json)) {
-          // Only text the run itself wrote moved the context: pause once and show this body before it leaves.
-          stopWith(t('sections.draft_all.context_new'), true, 'paused');
+          const listedWarnings = warningsOf(latest.current, listed.json);
+          const newWarnings = warningsOf(latest.current, built.preview.json);
+          const newWarning = newWarnings.some((one) => !listedWarnings.includes(one));
+          const tickedListed = listedWarnings.length === 0 || b.ticks.get(sectionId) === batchBodyKey(listed.json);
+          if (!newWarning && tickedListed) {
+            // Only the run's own text moved the context and nothing else changed: go on, and list the body really sent.
+            b.items = b.items.map((item) => item.sectionId !== sectionId ? item : {
+              ...item, json: built.preview.json, warnings: newWarnings, check: newWarnings.length > 0 });
+            const nextTicks = new Map(b.ticks);
+            const sentKey = batchBodyKey(built.preview.json);
+            if (newWarnings.length > 0 && sentKey !== null) nextTicks.set(sectionId, sentKey);
+            else nextTicks.delete(sectionId);
+            b.ticks = nextTicks;
+            publishBatch({ ...b, phase: 'running', current: sectionId, done, message: null, canGoOn: false,
+              askJudgments: false });
+          } else if (newWarning) {
+            // A warning the listed request did not have: the check_note gate below pauses before sending.
+          } else {
+            stopWith(t('sections.draft_all.context_new'), true, 'paused');
+            showPreviewRef.current(sectionId, null);
+            return;
+          }
+        } else {
+          b.ticks = new Map();
+          stopWith(t('sections.draft_all.changed'), true, 'paused');
           showPreviewRef.current(sectionId, null);
           return;
         }
-        b.ticks = new Map();
-        stopWith(t('sections.draft_all.changed'), true, 'paused');
-        showPreviewRef.current(sectionId, null);
-        return;
       }
       if (!hasWordsNow(latest.current, sectionId)
         && warningsOf(latest.current, built.preview.json).length > 0

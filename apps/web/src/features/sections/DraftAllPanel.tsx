@@ -1,9 +1,10 @@
 // The Draft all panel: the requests as they stand now, one per section, the count line, progress, and the Stop, Go on
 // and Cancel presses. It reads the module store the drafting hook publishes to.
-import { useSyncExternalStore } from 'react';
+import { useEffect, useId, useRef, useSyncExternalStore } from 'react';
 import type { CSSProperties } from 'react';
 import { useT } from '../../i18n/language';
 import { draftAllActions, getDraftAll, subscribeDraftAll } from '../../app/draftAllStore';
+import type { DraftAllItem } from '../../app/draftAllStore';
 import { CheckedTick } from '../matter/CheckedTick';
 
 const panelStyle: CSSProperties = { border: '1px solid var(--line, #ccc)', borderRadius: 8, padding: 12,
@@ -17,12 +18,34 @@ const noteStyle: CSSProperties = { margin: 0, fontSize: 'var(--small-text, 13px)
 const warnListStyle: CSSProperties = { margin: 0, paddingLeft: 20, fontSize: 'var(--small-text, 13px)',
   color: 'var(--warn)', overflowWrap: 'anywhere' };
 
+const DraftAllTick = ({ item, t, disabled, reason }: { item: DraftAllItem;
+  t: (key: string) => string; disabled: boolean; reason: string | null }) => {
+  const reasonId = useId();
+  const host = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const input = host.current?.querySelector('input[type="checkbox"]');
+    if (input === null || input === undefined) return;
+    const base = (input.getAttribute('aria-describedby') ?? '').split(' ').filter((id) => id !== reasonId);
+    if (reason !== null) base.push(reasonId);
+    input.setAttribute('aria-describedby', base.filter((id) => id !== '').join(' '));
+  });
+  return (
+    <div ref={host}>
+      <CheckedTick disabled={disabled} state={{ needed: true, checked: item.ticked, waits: !item.ticked,
+        set: (next) => draftAllActions.setTicked(item.sectionId, next) }} t={t} />
+      {reason === null ? null : <p id={reasonId} style={noteStyle}>{reason}</p>}
+    </div>
+  );
+};
+
 export const DraftAllPanel = () => {
   const t = useT();
   const view = useSyncExternalStore(subscribeDraftAll, getDraftAll, getDraftAll);
   if (view.phase === 'idle' && view.message === null) return null;
   const running = view.phase === 'running';
   const showList = view.phase === 'preview' || running || view.phase === 'paused' || view.phase === 'stopped';
+  const tickReason = view.phase === 'running' ? t('sections.draft_all.tick_running')
+    : view.phase === 'paused' || view.phase === 'stopped' ? t('sections.draft_all.tick_paused') : null;
   return (
     <section aria-label={t('sections.draft_all.title')} style={panelStyle}>
       <h2 style={{ margin: 0, fontSize: '1rem' }}>{t('sections.draft_all.title')}</h2>
@@ -46,8 +69,7 @@ export const DraftAllPanel = () => {
                   <ul aria-label={t('sections.draft_all.warnings_label')} style={warnListStyle}>
                     {item.warnings.map((warning, at) => <li key={`${item.sectionId}-${at}`}>{warning}</li>)}
                   </ul>
-                  <CheckedTick state={{ needed: true, checked: item.ticked, waits: !item.ticked,
-                    set: (next) => draftAllActions.setTicked(item.sectionId, next) }} t={t} />
+                  <DraftAllTick item={item} t={t} disabled={view.phase !== 'preview'} reason={tickReason} />
                 </>
               ) : null}
             </li>

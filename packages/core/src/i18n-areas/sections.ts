@@ -442,6 +442,16 @@ export const sectionsWords: UiCatalogue = {
     hi: 'इस पाठ में अब इस चाल में पहले तैयार किए गए खंड का पाठ जुड़ा है। भेजने से पहले पाठ देखें, फिर आगे बढ़ें दबाएँ।',
   },
   // translator: check
+  'sections.draft_all.tick_running': {
+    en: 'You can tick this when the run has stopped.',
+    hi: 'चाल रुकने पर आप इस पर निशान लगा सकते हैं।', // translator: check
+  },
+  // translator: check
+  'sections.draft_all.tick_paused': {
+    en: 'Press Go on. The list opens again and you can tick it there.',
+    hi: 'आगे बढ़ें दबाएँ। सूची फिर से खुलेगी और आप वहाँ उस पर निशान लगा सकते हैं।', // translator: check
+  },
+  // translator: check
   'sections.draft_all.check_note': {
     en: 'A body stopped with a warning that needs a tick. Tick it in the list before going on.',
     hi: 'एक पाठ चेतावनी के साथ रुका है जिस पर निशान लगाना है। आगे बढ़ने से पहले सूची में उस पर निशान लगाएँ।',
