@@ -179,6 +179,20 @@ describe('K7 verdict table', () => {
     expect(sumEqual.outcome).toBe('no clear difference')
   })
 
+  it('a function whose deciding question has no cases takes no K4 rows for its vetoes or cost', () => {
+    const k4Rows: K4Result[] = [
+      k4('c1', 'new side', 1, count(), count({ fact: { wrong: 2 } })),
+      k4('c1', 'new side', 2, count(), count({ fact: { wrong: 2 } })),
+      k4('c1', 'old side', 1, count(), count()),
+      k4('c1', 'old side', 2, count(), count()),
+    ]
+    const result = verdict(rule({ Grounds: 'grounds-main' }), k4Rows, [], selfTest())[0]!
+    expect(result.wonMinusLost).toBe(0)
+    expect(result.outcome).toBe('no clear difference')
+    expect(result.vetoes).toEqual([])
+    expect(result.cost).toBeUndefined()
+  })
+
   it('row 3: won minus lost at least 4 of 6 and above chance is clearly better', () => {
     const cases = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6']
     const k5 = votesFor(cases, 'grounds-main', ['new side', 'new side', 'new side', 'new side', 'new side', 'old side'])
