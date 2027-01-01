@@ -7,6 +7,7 @@ import type { MatterBodyV1, SectionDraft } from '@arzi/core/matter'
 import { emptyMatter } from '@arzi/core/matterOps'
 import { UiLangProvider } from '../../i18n/language'
 import { JudgmentViewer } from './JudgmentViewer'
+import { DraftViewSwitch } from '../sections/PaperSheet'
 import { publishPetitionJudgments, resetPetitionJudgments, setReviseGroundsHandler } from './petitionJudgmentsStore'
 
 const AT = '2026-12-30T10:00:00.000Z'
@@ -65,6 +66,15 @@ describe('JudgmentViewer: a marked passage outside the petition', () => {
     expect(within(rows[0]!).queryByText('Marked, but not yet in your petition.')).not.toBeInTheDocument()
     expect(within(rows[1]!).getByText('Marked, but not yet in your petition.')).toBeInTheDocument()
     expect(within(rows[1]!).getByRole('button', { name: 'Revise Grounds using this passage' })).toBeInTheDocument()
+  })
+
+  it('shows the draft cards so the replace confirmation is not hidden in the reading view', () => {
+    publishPetitionJudgments('m5', matter('Invented ground that does not cite it.'))
+    setReviseGroundsHandler(vi.fn())
+    const onView = vi.fn()
+    render(<><JudgmentViewer {...props} /><DraftViewSwitch view="sheet" onView={onView} /></>)
+    fireEvent.click(screen.getByRole('button', { name: 'Revise Grounds using this passage' }))
+    expect(onView).toHaveBeenCalledWith('cards')
   })
 
   it('says the petition notice and revise button in Hindi', () => {
