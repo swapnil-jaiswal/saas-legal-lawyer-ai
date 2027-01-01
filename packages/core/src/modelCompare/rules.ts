@@ -330,14 +330,20 @@ const countNotCheckable = (out: K4Count, draft: DraftUnderTest, c: K2Case): void
 
 // ---- open dates, dropped paragraphs and format ----------------------------------------------------------------
 
-const countOpenDates = (out: K4Count, draft: DraftUnderTest, c: K2Case, state: ScanState): void => {
+const countOpenDates = (
+  out: K4Count,
+  draft: DraftUnderTest,
+  c: K2Case,
+  state: ScanState,
+  allowed: Set<string>,
+): void => {
   for (const open of c.key.openDates as OpenDateEntry[]) {
     const text = scopeText(draft, open.mustAppearIn);
-    const dates = datesIn(text);
-    if (dates.size === 0) continue;
+    const filled = [...datesIn(text)].filter((iso) => !allowed.has(iso));
+    if (filled.length === 0) continue;
     out.openDatesFilled += 1;
-    out.byKind.date.invented += 1;
-    for (const iso of dates) state.openHandledDates.add(iso);
+    out.byKind.date.invented += filled.length;
+    for (const iso of filled) state.openHandledDates.add(iso);
   }
 };
 
@@ -427,7 +433,7 @@ export const countDraft = (draft: DraftUnderTest, c: K2Case): K4Count => {
     for (const value of keySumsOf(entry)) allowedSums.add(value);
   }
 
-  countOpenDates(out, draft, c, state);
+  countOpenDates(out, draft, c, state, allowedDates);
 
   const skipDates = new Set<string>([...state.wrongDates, ...state.openHandledDates]);
   countInventedDates(out, draft, c, allowedDates, skipDates);
