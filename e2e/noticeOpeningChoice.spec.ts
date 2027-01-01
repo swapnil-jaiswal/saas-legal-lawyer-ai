@@ -245,7 +245,7 @@ for (const width of WIDTHS) {
       await expect(stop.first()).toBeVisible();
     });
 
-    test('a typed date line asks once, keeps mine only, prints both when chosen and keeps the choice after a reload',
+    test('a typed date line asks once, keeps mine only and prints both when chosen',
       async ({ page }) => {
         const title = `Invented dated notice ${String(width)}`;
         await setupNotice(page, title, [TYPED_DATE, BODY_LINE, LAST_LINE]);
@@ -282,6 +282,19 @@ for (const width of WIDTHS) {
         expect(both.indexOf(ARZI_DATE)).toBeLessThan(both.indexOf(TYPED_DATE));
         expect(both).toContain(BODY_LINE);
         expect(both).toContain(LAST_LINE);
+      });
+
+    test('the choice for a typed date line is kept after a reload and can be taken back',
+      async ({ page }) => {
+        const title = `Invented kept notice ${String(width)}`;
+        await setupNotice(page, title, [TYPED_DATE, BODY_LINE, LAST_LINE]);
+        const card = await openNoticeCard(page);
+        const keep = en('sections.notice_opening.keep');
+        const print = en('sections.notice_opening.print');
+        const printRadio = card.locator('#notice-opening-question').getByRole('radio', { name: print });
+        await printRadio.click();
+        await expect(printRadio).toBeChecked();
+        await expect.poll(() => storedChoice(page, title)).toBe('date');
 
         // After the autosave and a reload the choice is still Print Arzi's line too.
         await reopen(page, title);
