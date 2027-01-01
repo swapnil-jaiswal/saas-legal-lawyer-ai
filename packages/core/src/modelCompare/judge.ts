@@ -73,7 +73,7 @@ export function readAnswer(raw: string, req: K5Request): K5Answer {
   const rawChoice = choiceMatch?.[1]?.toLowerCase();
   const choice = rawChoice === 'x' ? 'X' : rawChoice === 'y' ? 'Y' : undefined;
   if (choice !== 'X' && choice !== 'Y') {
-    return { questionId: req.questionId, choice: 'same', quote };
+    return { questionId: req.questionId, choice: 'same', quote: '' };
   }
   if (quote.length === 0) {
     return { questionId: req.questionId, choice: 'same', quote: '' };
@@ -81,7 +81,7 @@ export function readAnswer(raw: string, req: K5Request): K5Answer {
   const chosen = choice === 'X' ? req.x : req.y;
   const lines = chosen.split('\n').map((line) => line.trim());
   if (!lines.includes(quote)) {
-    return { questionId: req.questionId, choice: 'same', quote };
+    return { questionId: req.questionId, choice: 'same', quote: '' };
   }
   return { questionId: req.questionId, choice, quote };
 }
