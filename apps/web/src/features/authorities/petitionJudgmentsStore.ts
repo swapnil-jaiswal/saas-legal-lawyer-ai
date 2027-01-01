@@ -16,10 +16,12 @@ export interface PetitionJudgmentsSnapshot {
   outside: readonly MarkedOutsidePetition[]
   /** True once the advocate answered the one offer before the Grounds are drafted. */
   offerAnswered: boolean
+  /** A revise asked from a passage that must confirm before it replaces the advocate's own words. */
+  replaceAsk: { sectionId: string; instruction: string } | null
 }
 
 const EMPTY: PetitionJudgmentsSnapshot = {
-  matterId: null, groundsDrafted: false, marked: false, outside: [], offerAnswered: false,
+  matterId: null, groundsDrafted: false, marked: false, outside: [], offerAnswered: false, replaceAsk: null,
 }
 
 let snapshot: PetitionJudgmentsSnapshot = EMPTY
@@ -32,7 +34,8 @@ const emit = (): void => {
 
 const same = (a: PetitionJudgmentsSnapshot, b: PetitionJudgmentsSnapshot): boolean =>
   a.matterId === b.matterId && a.groundsDrafted === b.groundsDrafted && a.marked === b.marked
-  && a.offerAnswered === b.offerAnswered && a.outside.length === b.outside.length
+  && a.offerAnswered === b.offerAnswered && a.replaceAsk?.sectionId === b.replaceAsk?.sectionId
+  && a.replaceAsk?.instruction === b.replaceAsk?.instruction && a.outside.length === b.outside.length
   && a.outside.every((one, index) => {
     const other = b.outside[index]
     return other !== undefined && one.authorityId === other.authorityId && one.passageId === other.passageId
@@ -48,6 +51,7 @@ export const publishPetitionJudgments = (matterId: string, matter: MatterBodyV1)
     marked: hasMarkedPassage(matter),
     outside: marksOutsidePetition(matter),
     offerAnswered: reset ? false : snapshot.offerAnswered,
+    replaceAsk: reset ? null : snapshot.replaceAsk,
   }
   if (same(snapshot, next)) return
   snapshot = next
@@ -58,6 +62,18 @@ export const publishPetitionJudgments = (matterId: string, matter: MatterBodyV1)
 export const answerJudgmentsOffer = (): void => {
   if (snapshot.offerAnswered) return
   snapshot = { ...snapshot, offerAnswered: true }
+  emit()
+}
+
+/** Asks the card to confirm a revise that would replace the advocate's own words. */
+export const askReplaceGrounds = (sectionId: string, instruction: string): void => {
+  snapshot = { ...snapshot, replaceAsk: { sectionId, instruction } }
+  emit()
+}
+
+export const clearReplaceAsk = (): void => {
+  if (snapshot.replaceAsk === null) return
+  snapshot = { ...snapshot, replaceAsk: null }
   emit()
 }
 
