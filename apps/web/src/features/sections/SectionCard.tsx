@@ -14,7 +14,8 @@ import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { BoxDictation } from '../dictation/BoxDictation';
 import { useDictationRevealer } from '../dictation/dictationBar';
-import { answerJudgmentsOffer, goToAuthoritiesTab, usePetitionJudgments } from '../authorities/petitionJudgmentsStore';
+import { answerJudgmentsOffer, clearReplaceAsk, goToAuthoritiesTab, usePetitionJudgments } from '../authorities/petitionJudgmentsStore';
+import { offersJudgments } from '@arzi/core/petitionJudgments';
 import './paperSheet.css';
 
 /**
@@ -254,13 +255,18 @@ export const SectionCard = ({
   // Before the Grounds are drafted, judgments are offered once: go to Authorities or draft without them. The answer is
   // shared, so neither a second card nor a draft-all run asks the same question again. Only model sections that take
   // authorities ask; a card without the list (a screen without the workspace) keeps its old look.
-  const groundsCard = spec.id === 'grounds' || (spec.id as string) === 'grounds_of_appeal';
   const listedAuthorities = authorities ?? [];
   const markedAuthorities = listedAuthorities.filter((entry) => entry.passages.length > 0).length;
   const groundsHaveWords = current !== null
     && current.paragraphs.map((paragraph) => paragraph.text).join('\n').trim() !== '';
-  const offerJudgments = canGenerate && authorities !== undefined && groundsCard && !groundsHaveWords
-    && markedAuthorities === 0 && !judgments.offerAnswered;
+  const offerJudgments = offersJudgments({
+    sectionId: spec.id as string,
+    canGenerate,
+    hasAuthorityList: authorities !== undefined,
+    groundsHaveWords,
+    markedPassages: markedAuthorities > 0,
+    offerAnswered: judgments.offerAnswered,
+  });
   const offerWords = offerJudgments
     ? t(listedAuthorities.length === 0 ? 'authorities.offer.add'
       : listedAuthorities.length === 1 ? 'authorities.offer.mark_one' : 'authorities.offer.mark_many',
@@ -634,6 +640,25 @@ export const SectionCard = ({
               {t('paragraph_edit.ask_go')}
             </button>
             <button type="button" ref={keepWordsRef} onClick={stayInCard}>{t('paragraph_edit.ask_stay')}</button>
+          </div>
+        </div>
+      ) : null}
+      {canGenerate && mine && judgments.replaceAsk?.sectionId === (spec.id as string) ? (
+        <div role="group" aria-label={t('paragraph_edit.ask_heading')} className="callout callout--warn"
+          style={{ ...fieldStyle, marginTop: 12 }}>
+          <p style={{ ...labelStyle, fontWeight: 600 }}>{t('paragraph_edit.ask_heading')}</p>
+          <p className="muted" style={emptyStyle}>{t('paragraph_edit.ask_body')}</p>
+          <div style={buttonRowStyle}>
+            <button type="button" disabled={busy} onClick={() => {
+              const asked = judgments.replaceAsk;
+              clearReplaceAsk();
+              if (asked !== null) onRevise(asked.instruction);
+            }}>
+              {t('paragraph_edit.ask_go')}
+            </button>
+            <button type="button" onClick={() => { clearReplaceAsk(); stayInCard(); }}>
+              {t('paragraph_edit.ask_stay')}
+            </button>
           </div>
         </div>
       ) : null}
