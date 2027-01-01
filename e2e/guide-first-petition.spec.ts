@@ -166,6 +166,8 @@ test('the guide from sign-in to the backup, step by step', async ({ page }) => {
   await page.getByLabel('Place', { exact: true }).fill('Invented Qorvath');
   await page.getByLabel('Date', { exact: true }).fill('10 February 2027');
   await page.getByLabel('Date', { exact: true }).blur();
+  // A new writ petition states whether an earlier petition was filed; the download stops while it states nothing.
+  await page.getByRole('radio', { name: 'No earlier petition was filed', exact: true }).check();
 
   // Minutes 8 to 10: read the masked text.
   await openStep(page, 'The order and the facts');

@@ -189,7 +189,7 @@ type AuthoritiesHeldProps = Omit<AuthoritiesPanelProps, 'onSearch'> & {
    * marker is the only way an advocate can clear a citation that holds the download back.
    */
   ikNotConnected?: boolean;
-  /** The judgment whose marked passage is not yet in the petition: offers "Revise Grounds using this passage" beside the badge. */
+  /** The judgment whose marked passage is not yet in the petition: offers a plain link to its marked passages beside the badge. */
   reviseGroundsId?: string | null;
   onReviseGrounds?(authorityId: string, title: string): void;
 };
@@ -710,10 +710,11 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
                   {entry.passages.length > 0 ? (
                     <span className="badge badge--ok" style={badgeStyle}>{t('authorities.passage_marked')}</span>
                   ) : null}
+                  {/* "Revise Grounds using this passage" stands once, in the Marked passages list beside the marked words;
+                      here a plain link opens that judgment so its marked passages show. */}
                   {reviseGroundsId === entry.authority.id && onReviseGrounds !== undefined ? (
-                    <button type="button" className="btn-primary"
-                      onClick={() => onReviseGrounds(entry.authority.id, entry.authority.title)}>
-                      {t('next_step.revise_grounds')}
+                    <button type="button" className="btn-quiet" onClick={() => onOpen(entry.authority.id)}>
+                      {t('authorities.see_marked_passages')}
                     </button>
                   ) : null}
                   <button type="button" onClick={() => { listHeadingRef.current?.focus({ preventScroll: true }); onRemove(entry.authority.id); }}>

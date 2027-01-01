@@ -554,6 +554,12 @@ export const fillRequiredSections = async (page: Page, title: string,
             ['counselFor', 'Invented Side'], ['place', 'Invented Town'], ['date', '1 of Invented Month, 2030']]) {
             if (typeof details[key] !== 'string' || details[key].trim() === '') details[key] = value;
           }
+          // A new writ petition states whether an earlier petition was filed (1.60.0); a test that never chose keeps
+          // the plain statement that none was, unless an earlier case is recorded.
+          const refs = Array.isArray(base.earlierProceedingRefs) ? base.earlierProceedingRefs : [];
+          if ((body.docTypeId ?? 'petition') === 'petition' && details.earlierPetition === undefined && refs.length === 0) {
+            details.earlierPetition = 'none_filed';
+          }
         }
         const parties = (Array.isArray(base.parties) ? base.parties : []).map((one) => ({ ...one }));
         if (parties.length > 0) {
