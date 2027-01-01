@@ -67,6 +67,51 @@ describe('buildNextState: factsConfirmed and nextNeedsFact', () => {
     expect(nextStep(state).key).not.toBe('next_step.confirm_one_fact');
   });
 
+  it('counts a typed date as a confirmed fact, as the drafting gate does', () => {
+    const notice = ALL_DEFINITIONS.find((definition) => definition.id === 'notice_ni_138') ?? null;
+    const state = buildNextState({ docType: 'notice_ni_138', definition: notice, blockingCount: 0,
+      lastDownloaded: null,
+      matter: body({ parties: named(), bareFacts: 'Invented words.', facts: [fact('f1', 'proposed')],
+        dateValues: { notice_date: '2026-11-01' },
+        sections: { notice_subject: sectionDraft('notice_subject') } as unknown as MatterBodyV1['sections'] }) });
+    expect(state.nextNeedsFact).toBe(true);
+    expect(state.factsConfirmed).toBe(1);
+    expect(nextStep(state).key).toBe('next_step.facts_one');
+  });
+
+  it('a stored date fact whose date field was cleared is not counted, as the drafting gate drops it', () => {
+    const notice = ALL_DEFINITIONS.find((definition) => definition.id === 'notice_ni_138') ?? null;
+    const state = buildNextState({ docType: 'notice_ni_138', definition: notice, blockingCount: 0,
+      lastDownloaded: null,
+      matter: body({ parties: named(), bareFacts: 'Invented words.',
+        facts: [{ id: 'date:notice_date', text: 'Date of the notice: 1 October 2026.', source: 'advocate',
+          status: 'confirmed', quote: null, createdAt: NOW }],
+        dateValues: { notice_date: '' },
+        sections: { notice_subject: sectionDraft('notice_subject') } as unknown as MatterBodyV1['sections'] }) });
+    expect(state.factsConfirmed).toBe(0);
+    expect(state.nextNeedsFact).toBe(true);
+    expect(nextStep(state).key).toBe('next_step.confirm_one_fact');
+  });
+
+  it('a cheque notice with cheque_amount answered and no stored confirmed fact keeps today line', () => {
+    const notice = ALL_DEFINITIONS.find((definition) => definition.id === 'notice_ni_138') ?? null;
+    const state = buildNextState({ docType: 'notice_ni_138', definition: notice, blockingCount: 0,
+      lastDownloaded: null,
+      matter: body({ parties: named(), bareFacts: 'Invented words.', facts: [fact('f1', 'proposed')],
+        docAnswers: { cheque_amount: '250000' } }) });
+    expect(state.factsConfirmed).toBe(1);
+    expect(nextStep(state).key).toBe('next_step.before_send');
+    expect(nextStep(state).button).toBe('next_step.btn_review_sending');
+    const nextBody = buildNextState({ docType: 'notice_ni_138', definition: notice, blockingCount: 0,
+      lastDownloaded: null,
+      matter: body({ parties: named(), bareFacts: 'Invented words.', facts: [fact('f1', 'proposed')],
+        docAnswers: { cheque_amount: '250000' },
+        sections: { notice_subject: sectionDraft('notice_subject') } as unknown as MatterBodyV1['sections'] }) });
+    expect(nextBody.nextNeedsFact).toBe(true);
+    expect(nextBody.factsConfirmed).toBe(1);
+    expect(nextStep(nextBody).key).toBe('next_step.facts_one');
+  });
+
   it('nextNeedsFact is false when the paper has no definition', () => {
     const state = buildNextState({ docType: 'petition', matter: body({ parties: named(),
       bareFacts: 'Invented words.', facts: [fact('f1', 'proposed')] }), definition: null, blockingCount: 0,
