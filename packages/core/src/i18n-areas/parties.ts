@@ -22,6 +22,13 @@ export const partiesWords: UiCatalogue = {
   'parties.register.move_up': { en: 'Move up', hi: 'ऊपर ले जाएँ' },
   'parties.register.move_down': { en: 'Move down', hi: 'नीचे ले जाएँ' },
   'parties.register.remove': { en: 'Remove', hi: 'हटाएँ' },
+  // Under the only petitioner row's name when the paper prints the earlier-petition sentence and the name may hold
+  // several persons. It only asks; today's count stands preselected and no choice prints as today.
+  // translator: check
+  'parties.register.row_persons_question': { en: 'Is this one person or several?', hi: 'क्या यह एक व्यक्ति है या कई?' },
+  'parties.register.row_persons_one': { en: 'One', hi: 'एक' },
+  // translator: check
+  'parties.register.row_persons_several': { en: 'Several', hi: 'कई' },
 
   // The role a party has. The value stored in the matter stays the code's own word in either language.
   'parties.role.petitioner': { en: 'Petitioner', hi: 'याचिकाकर्ता' },
