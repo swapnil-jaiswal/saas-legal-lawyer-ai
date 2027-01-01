@@ -124,7 +124,7 @@ const UNKNOWN = 'Something went wrong. Try again, and tell the person who runs t
 export type EarlierPetitionStopKey = 'earlier_petition_none_filed' | 'earlier_petition_no_statement';
 const EXTRA_TEXTS: Readonly<Record<EarlierPetitionStopKey, string>> = {
   earlier_petition_none_filed: "Case details says 'none filed' and Earlier proceedings has an earlier case or answer. Undo 'none filed' or empty the other.",
-  earlier_petition_no_statement: "The document states nothing about earlier petitions. Case details, earlier petition and Earlier proceedings, written answer: undo 'none filed' or empty the other.",
+  earlier_petition_no_statement: "Earlier petition: Case details, earlier petition and Earlier proceedings, written answer must agree. Change the choice, answer or recorded case.",
 };
 const textFor = (key: MessageKey | EarlierPetitionStopKey): string =>
   key === 'earlier_petition_none_filed' || key === 'earlier_petition_no_statement'
