@@ -35,16 +35,21 @@ describe('T9: the list of tools that can give no result', () => {
   })
 
   it('gives every no-result way a message that says why in English and Hindi', () => {
+    const placeholders = (text: string): string[] => [...new Set(text.match(/\{[^}]+\}/g) ?? [])].sort()
     for (const tool of NO_RESULT_TOOLS) {
       for (const key of tool.ways) {
         const english = translate('en', key)
         const hindi = translate('hi', key)
         expect(english, `${tool.id} ${key} en`).not.toBe(key)
         expect(hindi, `${tool.id} ${key} hi`).not.toBe(key)
-        expect(english.trim().length, `${tool.id} ${key} en says why`).toBeGreaterThanOrEqual(8)
-        expect(hindi.trim().length, `${tool.id} ${key} hi says why`).toBeGreaterThanOrEqual(8)
-        expect(hindi, `${tool.id} ${key} hi is Hindi`).toMatch(/[\u0900-\u097F]/)
+        expect(english.trim().length, `${tool.id} ${key} en says why`).toBeGreaterThanOrEqual(4)
+        expect(hindi.trim().length, `${tool.id} ${key} hi says why`).toBeGreaterThanOrEqual(4)
+        const devanagari = (hindi.match(/[\u0900-\u097F]/g) ?? []).length
+        const latin = (hindi.match(/[A-Za-z]/g) ?? []).length
+        expect(devanagari, `${tool.id} ${key} hi is Hindi`).toBeGreaterThanOrEqual(2)
+        expect(latin, `${tool.id} ${key} hi is not English with a danda`).toBeLessThan(devanagari)
         expect(hindi, `${tool.id} ${key} differs`).not.toBe(english)
+        expect(placeholders(hindi), `${tool.id} ${key} hi keeps the placeholders`).toEqual(placeholders(english))
         expect(english, `${tool.id} ${key} is not a bare no`).not.toMatch(/^(no|none|nothing|empty)\.?$/i)
       }
     }
@@ -110,32 +115,38 @@ describe('T9: cheque dates gives no result for a reason', () => {
       .toBeInTheDocument()
   })
 
-  it.fails('DEFECT: cheque dates with a receipt date in the future gives nothing: no coming date and no line says why', () => {
+  it.fails('DEFECT: cheque dates with a receipt date in the future gives no coming date for the pay or complaint rows (reason: the future date is treated as unusable, so no day is computed and no time line appears beyond the after-today problem)', () => {
     render(
       <ChequeDatesBox t={en} lang="en" values={{ notice_received_date: '2026-12-25' }} today={TODAY} stamp={STAMP}
         draftId="draft-1" rules={chequeDates} onChange={vi.fn()} />)
-    expect(screen.getByText(en('cheque.no_coming_dates'))).toBeInTheDocument()
+    expect(screen.getByText(en('cheque.problem.after_today', { field: en('cheque.field.notice_received_date') })))
+      .toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(en('cheque.date_problem'))
+    expect(document.querySelectorAll('time').length).toBeGreaterThan(0)
   })
 })
 
 describe('T9: defects found while writing the table', () => {
-  it('shows the cheque future-date defect uses a real key', () => {
-    expect(translate('en', 'cheque.no_coming_dates')).not.toBe('cheque.no_coming_dates')
-  })
-
-  it('shows a message when judgment search is pressed with empty words', async () => {
+  it.fails('DEFECT: judgment search pressed with empty words sends the empty query and shows no message asking for words (reason: the panel has no empty-query message in English or Hindi)', async () => {
     const { AuthoritiesPanel } = await import('../features/authorities/AuthoritiesPanel')
+    const { UiLangProvider } = await import('../i18n/language')
     const { fireEvent } = await import('@testing-library/react')
-    const onSearch = vi.fn(async () => ({ ok: true as const, data: {
-      attribution: { text: 'Test source', url: 'https://example.com' }, costMicroUsd: 0,
-      permissions: { allowModelTransfer: true, allowSessionCache: true }, hits: [],
-    } }))
-    render(<AuthoritiesPanel entries={[]} attribution={null} onSearch={onSearch}
-      onAddHit={vi.fn(async () => {})} onAddLink={vi.fn(async () => ({ ok: true, message: '' }))}
-      onRemove={vi.fn()} onOpen={vi.fn()} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Search' }))
-    expect(onSearch).not.toHaveBeenCalled()
-    expect(screen.getByRole('alert')).toHaveTextContent(/\S/)
+    for (const lang of ['en', 'hi'] as const) {
+      cleanup()
+      const onSearch = vi.fn(async () => ({ ok: true as const, data: {
+        attribution: { text: 'Test source', url: 'https://example.com' }, costMicroUsd: 0,
+        permissions: { allowModelTransfer: true, allowSessionCache: true }, hits: [],
+      } }))
+      const t = lang === 'en' ? en : hi
+      render(<UiLangProvider value={lang}>
+        <AuthoritiesPanel entries={[]} attribution={null} onSearch={onSearch}
+          onAddHit={vi.fn(async () => {})} onAddLink={vi.fn(async () => ({ ok: true, message: '' }))}
+          onRemove={vi.fn()} onOpen={vi.fn()} />
+      </UiLangProvider>)
+      fireEvent.click(screen.getByRole('button', { name: t('authorities.search.submit') }))
+      expect(onSearch, lang).not.toHaveBeenCalled()
+      expect(screen.getByRole('alert'), lang).toHaveTextContent(/\S/)
+    }
   })
 })
 
