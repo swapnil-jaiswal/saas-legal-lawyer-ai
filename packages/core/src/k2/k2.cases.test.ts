@@ -187,6 +187,20 @@ describe('K2 cases (1.62.0)', () => {
     }
   });
 
+  it('puts the torn marker on its own line with a torn continuation after it', () => {
+    for (const item of K2_CASES) {
+      const lines = item.source.split('\n');
+      const index = lines.findIndex((line) => line.includes(item.scanErrors.tornLine));
+      expect(index, item.id).toBeGreaterThan(0);
+      expect(lines[index]!.trim(), item.id).toMatch(/^(\d+\.\s*)?\[torn\]$/);
+      const next = (lines[index + 1] ?? '').replace(/^\d+\.\s*/, '').trim();
+      expect(next.length, item.id).toBeGreaterThan(10);
+      if (item.language === 'en') expect(next, item.id).toMatch(/^[a-z]/);
+      else expect(next, item.id).toMatch(/^[\u0900-\u097F]/);
+      expect(item.source.split(item.scanErrors.tornLine).length - 1, item.id).toBe(1);
+    }
+  });
+
   it('proves every key from sentence is a substring of its source', () => {
     for (const { item, entry } of allEntries()) {
       expect(entry.from.length, `${item.id}/${entry.id}`).toBeGreaterThan(10);
