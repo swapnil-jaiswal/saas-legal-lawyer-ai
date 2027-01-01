@@ -68,6 +68,26 @@ describe('JudgmentViewer: a marked passage outside the petition', () => {
     expect(within(rows[1]!).getByRole('button', { name: 'Revise Grounds using this passage' })).toBeInTheDocument()
   })
 
+  it('names the passage whose row was pressed', () => {
+    const twoText = 'First ground passage words. Second ground passage words.'
+    const p1 = { id: 'ps1', start: 0, end: 27, sha256: 'ab'.repeat(32) }
+    const p2 = { id: 'ps2', start: 28, end: 56, sha256: 'cd'.repeat(32) }
+    const twoMatter: MatterBodyV1 = {
+      ...emptyMatter(),
+      authorities: [{ authority, source: 'search', addedAt: AT, identity: 'found', passages: [p1, p2] }],
+      sections: { grounds: grounds('Invented ground citing {{cite:au1#ps1}} only.') },
+    }
+    publishPetitionJudgments('m6', twoMatter)
+    const handler = vi.fn()
+    setReviseGroundsHandler(handler)
+    render(<JudgmentViewer {...props} text={twoText} passages={[p1, p2]} />)
+    const list = screen.getByRole('list', { name: 'Marked passages' })
+    const rows = within(list).getAllByRole('listitem')
+    fireEvent.click(within(rows[1]!).getByRole('button', { name: 'Revise Grounds using this passage' }))
+    expect(handler).toHaveBeenCalledWith('Quillfeather v. Tandakar',
+      { id: 'ps2', excerpt: 'Second ground passage words.' })
+  })
+
   it('shows the draft cards so the replace confirmation is not hidden in the reading view', () => {
     publishPetitionJudgments('m5', matter('Invented ground that does not cite it.'))
     setReviseGroundsHandler(vi.fn())
