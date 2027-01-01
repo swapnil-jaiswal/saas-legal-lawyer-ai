@@ -158,7 +158,8 @@ describe('SectionCard asks before drafting again with nothing changed', () => {
   });
 
   it('a reopened draft asks on the next press the same way', async () => {
-    const row = { model: 'invented-model', status: 'drafted', staleBecause: null, ownWords: false, instruction: '' };
+    const row: Pick<Row, 'model' | 'status' | 'staleBecause' | 'ownWords' | 'instruction'> = {
+      model: 'invented-model', status: 'drafted', staleBecause: null, ownWords: false, instruction: '' };
     const first = setup(row);
     await userEvent.click(draftButton(first.card));
     expect(first.card.getByRole('group', { name: Q_EN })).toBeInTheDocument();
