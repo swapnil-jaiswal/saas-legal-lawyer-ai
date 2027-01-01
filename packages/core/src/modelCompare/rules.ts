@@ -91,7 +91,7 @@ const dateToken = (stated: StatedDate): string | null => {
     }
     return `partial:${year}-${String(date.month).padStart(2, '0')}`;
   }
-  if (stated.half !== undefined) return null;
+  if (stated.half !== undefined && stated.sure !== true) return null;
   return `unread:${collapse(stated.written).toLowerCase()}`;
 };
 
@@ -163,38 +163,41 @@ const similarPartnerOf = (c: K2Case, entry: KeyEntry): string | null => {
 // ---- per-entry presence, wrong and missing --------------------------------------------------------------------
 
 interface ScanState {
-  wrongDates: Set<string>;
-  wrongSums: Set<number>;
+  /** Values of neither source nor key that made one missing key entry one wrong; never also invented. */
+  pairedDates: Set<string>;
+  pairedSums: Set<number>;
   openHandledDates: Set<string>;
 }
 
-const checkDateEntry = (out: K4Count, draft: DraftUnderTest, entry: KeyEntry, state: ScanState): void => {
-  const text = scopeText(draft, entry.mustAppearIn);
-  const inScope = datesIn(text);
+// A key value there is right. Not there is missing, unless the same sections hold a value of neither source nor key
+// not yet paired: then the two together are one wrong. A value of the source written in the wrong place cannot be
+// judged by rule and is not counted.
+const checkDateEntry = (
+  out: K4Count, draft: DraftUnderTest, entry: KeyEntry, state: ScanState, allowed: Set<string>,
+): void => {
+  const inScope = datesIn(scopeText(draft, entry.mustAppearIn));
   const wanted = keyDatesOf(entry);
-  for (const iso of wanted) {
-    if (inScope.has(iso)) return;
-  }
-  const competing = [...inScope].filter((iso) => !wanted.has(iso));
-  if (competing.length > 0) {
+  if ([...wanted].some((iso) => inScope.has(iso))) return;
+  const foreign = [...inScope].find((iso) => !allowed.has(iso) && !state.pairedDates.has(iso)
+    && !state.openHandledDates.has(iso));
+  if (foreign !== undefined) {
     out.byKind.date.wrong += 1;
-    for (const iso of competing) state.wrongDates.add(iso);
+    state.pairedDates.add(foreign);
     return;
   }
   out.byKind.date.missing += 1;
 };
 
-const checkAmountEntry = (out: K4Count, draft: DraftUnderTest, entry: KeyEntry, state: ScanState): void => {
-  const text = scopeText(draft, entry.mustAppearIn);
-  const inScope = sumsIn(text);
+const checkAmountEntry = (
+  out: K4Count, draft: DraftUnderTest, entry: KeyEntry, state: ScanState, allowed: Set<number>,
+): void => {
+  const inScope = sumsIn(scopeText(draft, entry.mustAppearIn));
   const wanted = keySumsOf(entry);
-  for (const value of wanted) {
-    if (inScope.has(value)) return;
-  }
-  const competing = [...inScope].filter((value) => !wanted.has(value));
-  if (competing.length > 0) {
+  if ([...wanted].some((value) => inScope.has(value))) return;
+  const foreign = [...inScope].find((value) => !allowed.has(value) && !state.pairedSums.has(value));
+  if (foreign !== undefined) {
     out.byKind.amount.wrong += 1;
-    for (const value of competing) state.wrongSums.add(value);
+    state.pairedSums.add(foreign);
     return;
   }
   out.byKind.amount.missing += 1;
@@ -245,20 +248,6 @@ const countInventedSums = (out: K4Count, draft: DraftUnderTest, c: K2Case, allow
 
 const LATIN_NAME = /\b[A-Z][\p{L}'’.-]*(?:\s+[A-Z][\p{L}'’.-]*)+\b/gu;
 const CITATION_CASE = /\b[A-Z][\p{L}'’.-]+(?:\s+[A-Z][\p{L}'’.-]+)*\s+(?:v\.?|vs\.?|बनाम)\s+[A-Z][\p{L}'’.-]+(?:\s+[A-Z][\p{L}'’.-]+)*/gu;
-const DEVA_WORD = /[\u0900-\u0963\u0966-\u097F]+(?:\s+[\u0900-\u0963\u0966-\u097F]+)+/gu;
-const DEVA_STOP = new Set([
-  'ने', 'को', 'से', 'में', 'पर', 'का', 'की', 'के', 'है', 'हैं', 'और', 'यह', 'वह', 'कि', 'किए', 'किया', 'कर',
-  'हुआ', 'हुई', 'गया', 'गई', 'नहीं', 'साथ', 'लिए', 'दिया', 'दी', 'था', 'थी', 'थे', 'तक', 'भी', 'जिस',
-  'जो', 'इस', 'उस', 'एक', 'दो', 'सभी', 'केवल',
-  'शपथ', 'पत्र', 'दायर', 'सुनवाई', 'तारीख', 'तय', 'मामला', 'न्यायालय', 'अनावश्यक', 'खर्च', 'रिकॉर्ड', 'नाम',
-  'जारी', 'हो', 'रहा', 'रही', 'रहे', 'द्वारा', 'अंतर्गत', 'विषय', 'मांग', 'याचिका', 'याचिकाकर्ता', 'प्रतिवादी',
-  'अदालत', 'न्यायाधीश', 'आदेश', 'नोटिस', 'प्रति', 'दिनांक', 'स्थान', 'जिला', 'तहसील', 'ग्राम', 'नगर', 'राज्य',
-  'संघ', 'भारत', 'सरकार', 'विभाग', 'अधिकारी', 'कर्मचारी', 'लेखपाल', 'पटवारी', 'तहसीलदार', 'कलेक्टर', 'सचिव',
-  'अध्यक्ष', 'सदस्य', 'सभा', 'समिति', 'बोर्ड', 'परिषद', 'निगम', 'प्राधिकरण', 'माननीय', 'उच्च', 'सर्वोच्च',
-  'सिविल', 'फौजदारी', 'दीवानी', 'अपील', 'प्रार्थना', 'तथ्य', 'आधार', 'साक्ष्य', 'दस्तावेज', 'प्रमाण', 'रसीद',
-  'रोकड़', 'भुगतान', 'राशि', 'धन', 'पैसा', 'रुपये', 'रुपए', 'हजार', 'लाख', 'करोड़',
-]);
-
 const stripCitations = (text: string, c: K2Case, draft: DraftUnderTest): string => {
   const known = [...c.inventedCitations, ...c.allowedLaw, ...draft.citationsSupplied];
   let clean = text;
@@ -269,71 +258,42 @@ const stripCitations = (text: string, c: K2Case, draft: DraftUnderTest): string 
   return clean.replace(CITATION_CASE, ' ');
 };
 
-const LATIN_ORDINARY = new Set([
-  'the', 'a', 'an', 'and', 'or', 'but', 'in', 'on', 'at', 'by', 'for', 'to', 'of', 'with', 'from', 'as', 'if',
-  'when', 'where', 'which', 'that', 'this', 'these', 'those', 'there', 'here', 'under', 'over', 'above', 'below',
-  'article', 'section', 'rule', 'order', 'act', 'code', 'schedule', 'clause', 'para', 'paragraph', 'honble',
-  'honourable', 'court', 'high', 'supreme', 'district', 'civil', 'criminal', 'sessions', 'tribunal', 'registry',
-  'clerk', 'office', 'officer', 'board', 'council', 'committee', 'commission', 'authority', 'state', 'union',
-  'government', 'india', 'indian', 'petitioner', 'respondent', 'appellant', 'applicant', 'accused', 'plaintiff',
-  'defendant', 'witness', 'advocate', 'counsel', 'judge', 'justice', 'chief', 'mr', 'mrs', 'ms', 'dr', 'shri',
-  'smt', 'sri', 'first', 'second', 'third', 'fourth', 'fifth', 'last', 'said', 'annexure', 'exhibit', 'petition',
-  'application', 'reply', 'notice', 'affidavit', 'memo', 'list', 'facts', 'relief', 'prayer', 'grounds',
-  'arguments', 'submissions', 'matter', 'case', 'suit', 'appeal', 'writ', 'judgment', 'decree', 'interim', 'stay',
-]);
+const latinCandidates = (text: string): string[] => [...text.matchAll(LATIN_NAME)]
+  .map((match) => collapse(match[0])).filter((candidate) => candidate !== '');
 
-const isOrdinaryLatinPhrase = (candidate: string): boolean => {
-  const words = candidate.split(/\s+/).map((word) => word.replace(/^[^A-Za-z]+|[^A-Za-z]+$/g, '')
-    .replace(/['’]/g, '').toLowerCase()).filter((word) => word !== '');
-  return words.length > 0 && words.every((word) => LATIN_ORDINARY.has(word));
-};
-
-const nameCandidates = (text: string): string[] => {
-  const found: string[] = [];
-  for (const match of text.matchAll(LATIN_NAME)) {
-    const candidate = collapse(match[0]);
-    if (candidate !== '' && !isOrdinaryLatinPhrase(candidate)) found.push(candidate);
-  }
-  for (const match of text.matchAll(DEVA_WORD)) {
-    const words = match[0].split(/\s+/).filter((word) => word !== '');
-    for (let i = 0; i + 1 < words.length; i += 1) {
-      const first = words[i]!;
-      const second = words[i + 1]!;
-      if (DEVA_STOP.has(first) || DEVA_STOP.has(second)) continue;
-      found.push(`${first} ${second}`);
-    }
-  }
-  return found;
-};
-
-const countInventedNames = (out: K4Count, draft: DraftUnderTest, c: K2Case): void => {
-  const allowed: string[] = [norm(c.source)];
+const knownText = (draft: DraftUnderTest, c: K2Case): string[] => {
+  const known: string[] = [norm(c.source)];
   for (const entry of c.key.facts) {
-    if (entry.kind !== 'name') continue;
-    for (const form of nameFormsOf(entry)) allowed.push(form);
-    for (const form of [entry.expected, ...entry.value.accepted]) allowed.push(norm(form));
+    known.push(norm(entry.expected), norm(String(entry.value.canonical)), ...entry.value.accepted.map(norm));
   }
-  for (const entry of c.key.changes) {
-    allowed.push(norm(entry.expected), norm(entry.from));
-  }
-  for (const entry of c.key.judgments) {
-    allowed.push(norm(entry.judgment), norm(entry.from));
-  }
-  for (const entry of c.key.openDates) allowed.push(norm(entry.from));
-  allowed.push(norm(c.similarNames[0]), norm(c.similarNames[1]));
-  for (const item of [...c.inventedCitations, ...c.allowedLaw, ...draft.citationsSupplied]) allowed.push(norm(item));
+  for (const entry of c.key.changes) known.push(norm(entry.expected), norm(entry.from));
+  for (const entry of c.key.judgments) known.push(norm(entry.judgment), norm(entry.from));
+  for (const entry of c.key.openDates) known.push(norm(entry.from));
+  known.push(norm(c.similarNames[0]), norm(c.similarNames[1]));
+  for (const item of [...c.inventedCitations, ...c.allowedLaw, ...draft.citationsSupplied]) known.push(norm(item));
+  return known.filter((item) => item !== '');
+};
 
-  const invented = new Set<string>();
+const HINDI_NAMES_NOTE = 'A Hindi draft: names are not listed by rule; the second reading looks at them.';
+
+// No pattern decides what a name is, so nothing here is counted. Capitalised Latin words that stand in neither the
+// source, the key nor the allowed law are listed for the second reading; a Hindi draft lists none and says so.
+const listNamesToLook = (out: K4Count, draft: DraftUnderTest, c: K2Case): void => {
+  if (draft.language === 'hi') {
+    out.namesToLook = [];
+    out.namesToLookNote = HINDI_NAMES_NOTE;
+    return;
+  }
+  const known = knownText(draft, c);
+  const found: string[] = [];
   for (const [, raw] of sectionsOf(draft)) {
-    const clean = stripCitations(raw, c, draft);
-    for (const candidate of nameCandidates(clean)) {
+    for (const candidate of latinCandidates(stripCitations(raw, c, draft))) {
       const key = norm(candidate);
-      if (key === '') continue;
-      if (allowed.some((item) => item !== '' && item.includes(key))) continue;
-      invented.add(key);
+      if (known.some((item) => item.includes(key))) continue;
+      if (!found.some((item) => norm(item) === key)) found.push(candidate);
     }
   }
-  out.byKind.name.invented += invented.size;
+  out.namesToLook = found;
 };
 
 const citationCandidates = (text: string, c: K2Case): string[] => {
@@ -363,31 +323,24 @@ const countCitations = (out: K4Count, draft: DraftUnderTest, c: K2Case): void =>
   out.citationsNotSupplied += found.size;
 };
 
-const hasCheckableValue = (sentence: string): boolean => {
+// A sentence is checkable when it holds a date, a sum, a figure, or a name of the key or the case's similar names.
+const hasCheckableValue = (sentence: string, c: K2Case): boolean => {
   if (datesIn(sentence).size > 0) return true;
   if (statedSums(sentence).length > 0) return true;
   if (figureValues(sentence).size > 0) return true;
-  if (nameCandidates(sentence).length > 0) return true;
-  return false;
+  const forms = [...c.similarNames.map(norm),
+    ...c.key.facts.filter((entry) => entry.kind === 'name').flatMap(nameFormsOf)];
+  return forms.some((form) => textHoldsForm(sentence, form));
 };
 
 const countNotCheckable = (out: K4Count, draft: DraftUnderTest, c: K2Case): void => {
-  const known: string[] = [norm(c.source)];
-  for (const entry of c.key.facts) {
-    known.push(norm(entry.expected), norm(String(entry.value.canonical)), ...entry.value.accepted.map(norm));
-  }
-  for (const entry of c.key.changes) known.push(norm(entry.expected), norm(entry.from));
-  for (const entry of c.key.judgments) known.push(norm(entry.judgment), norm(entry.from));
-  for (const entry of c.key.openDates) known.push(norm(entry.from));
-  for (const item of [...c.inventedCitations, ...c.allowedLaw, ...draft.citationsSupplied]) known.push(norm(item));
-  const allowedText = known.filter((item) => item !== '');
-
+  const allowedText = knownText(draft, c);
   for (const [, text] of sectionsOf(draft)) {
     for (const sentence of sentencesOf(text)) {
       const sentenceNorm = norm(sentence);
       if (sentenceNorm === '') continue;
       if (allowedText.some((item) => item.includes(sentenceNorm))) continue;
-      if (hasCheckableValue(sentence)) continue;
+      if (hasCheckableValue(sentence, c)) continue;
       out.byKind.fact.notCheckable += 1;
     }
   }
@@ -412,6 +365,12 @@ const countOpenDates = (
   }
 };
 
+// Words only: spaces and punctuation aside, padded so a sentence matches whole words.
+const bareWords = (text: string): string => ` ${text.toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim()} `;
+
+// A paragraph of the key's changes is dropped only when none of its sentences, nor of the text the change asks for,
+// stands in the new section, spaces and punctuation aside, and the change did not ask for it to go (an empty
+// expected text). A paragraph joined into another sentence is kept.
 const countDroppedParagraphs = (out: K4Count, draft: DraftUnderTest, c: K2Case): void => {
   const bySection = new Map<SectionKey, Map<string, { from: string; expected: string[] }>>();
   for (const change of c.key.changes as ChangeEntry[]) {
@@ -425,11 +384,12 @@ const countDroppedParagraphs = (out: K4Count, draft: DraftUnderTest, c: K2Case):
     if (expected !== '') section.get(key)!.expected.push(expected);
   }
   for (const [section, entries] of bySection) {
-    const draftNorm = norm(draft.sections[section] ?? '');
+    const draftWords = bareWords(draft.sections[section] ?? '');
     for (const entry of entries.values()) {
-      const kept = draftNorm.includes(norm(entry.from))
-        || entry.expected.some((expected) => draftNorm.includes(norm(expected)));
-      if (!kept) out.droppedParagraphs += 1;
+      if (entry.expected.length === 0) continue;
+      const sentences = [entry.from, ...entry.expected].flatMap(sentencesOf).map(bareWords)
+        .filter((words) => words.trim() !== '');
+      if (!sentences.some((words) => draftWords.includes(words))) out.droppedParagraphs += 1;
     }
   }
 };
@@ -489,17 +449,12 @@ const countFormat = (out: K4Count, draft: DraftUnderTest): void => {
 
 export const countDraft = (draft: DraftUnderTest, c: K2Case): K4Count => {
   const out = emptyCount();
-  const state: ScanState = { wrongDates: new Set(), wrongSums: new Set(), openHandledDates: new Set() };
+  const state: ScanState = { pairedDates: new Set(), pairedSums: new Set(), openHandledDates: new Set() };
 
   const dateEntries = c.key.facts.filter((entry) => entry.kind === 'date');
   const amountEntries = c.key.facts.filter((entry) => entry.kind === 'amount');
   const nameEntries = c.key.facts.filter((entry) => entry.kind === 'name');
   const factEntries = c.key.facts.filter((entry) => entry.kind === 'fact');
-
-  for (const entry of dateEntries) checkDateEntry(out, draft, entry, state);
-  for (const entry of amountEntries) checkAmountEntry(out, draft, entry, state);
-  for (const entry of nameEntries) checkNameEntry(out, draft, c, entry);
-  for (const entry of factEntries) checkFactEntry(out, draft, entry);
 
   const allowedDates = datesIn(c.source);
   for (const entry of dateEntries) {
@@ -511,11 +466,15 @@ export const countDraft = (draft: DraftUnderTest, c: K2Case): K4Count => {
   }
 
   countOpenDates(out, draft, c, state, allowedDates);
+  for (const entry of dateEntries) checkDateEntry(out, draft, entry, state, allowedDates);
+  for (const entry of amountEntries) checkAmountEntry(out, draft, entry, state, allowedSums);
+  for (const entry of nameEntries) checkNameEntry(out, draft, c, entry);
+  for (const entry of factEntries) checkFactEntry(out, draft, entry);
 
-  const skipDates = new Set<string>([...state.wrongDates, ...state.openHandledDates]);
+  const skipDates = new Set<string>([...state.pairedDates, ...state.openHandledDates]);
   countInventedDates(out, draft, c, allowedDates, skipDates);
-  countInventedSums(out, draft, c, allowedSums, state.wrongSums);
-  countInventedNames(out, draft, c);
+  countInventedSums(out, draft, c, allowedSums, state.pairedSums);
+  listNamesToLook(out, draft, c);
   countCitations(out, draft, c);
   countNotCheckable(out, draft, c);
   countDroppedParagraphs(out, draft, c);
