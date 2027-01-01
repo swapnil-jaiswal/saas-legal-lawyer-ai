@@ -445,11 +445,13 @@ export const compareFinalWord = (produced: string, word: string, facts: Confirme
     const already = seen.get(key) ?? 0
     seen.set(key, already + 1)
     // A running header sits at the start of a page and repeats across pages: its extra copies are
-    // dropped. A copy at the very end or next to itself is new words and is listed.
+    // dropped. One extra copy is a duplicated paragraph and is listed; a copy at the very end or
+    // next to itself is new words and is listed too.
     const next = index + 1 < wordRaw.length ? wordRaw[index + 1]! : null
     const startsPage = next !== null && headerLineKey(next) !== key
+    const extra = total - allowed
     const headerRepeat = key !== '' && key !== lastKeptKey && startsPage
-      && total >= 2 && total > allowed && already >= allowed
+      && extra >= 2 && total >= 2 && already >= allowed
     if (headerRepeat) continue
     wordLines.push(line)
     lastKeptKey = key
