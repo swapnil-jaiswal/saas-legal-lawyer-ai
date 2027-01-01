@@ -1,59 +1,46 @@
 // The details_missing message is shown for every file that has a blank case detail, not only a counter affidavit.
-// It names what to fill in, where each field is filled in (the step the repair button names), and no document or
-// field that the file at hand does not use. Invented data only.
+// It names what to fill in and where each field is filled in (the step the repair button names), in the same few
+// words in English and Hindi, and no document or field that the file at hand does not use. Invented data only.
 import { describe, expect, it } from 'vitest'
 import { messageFor, messageIn } from './messages'
 
 describe('the details_missing message is fit for every file', () => {
-  it('does not name a counter affidavit or a notice to a file that needs neither', () => {
-    const text = messageFor('details_missing')
-    expect(text).not.toMatch(/counter affidavit/i)
-    expect(text).not.toMatch(/\bnotice\b/i)
-    expect(text).toMatch(/Party register/i)
-    expect(text).toMatch(/under Brief/i)
+  it('does not name a counter affidavit, a notice or the notice addresses to a file that needs none of them', () => {
+    for (const text of [messageFor('details_missing'), messageIn('hi', 'details_missing')]) {
+      expect(text).not.toMatch(/counter affidavit|\bnotice\b|sender|addressee/i)
+      expect(text).not.toContain('प्रेषक')
+      expect(text).not.toContain('प्रेषिती')
+    }
   })
 })
 
 describe('the English details_missing message sends each field to its own Brief step', () => {
-  it('puts court details in Case details under the Court and counsel step, not in Parties', () => {
-    const text = messageFor('details_missing')
-    expect(text).toMatch(/Case details \(Court and counsel\)/i)
-    expect(text).not.toMatch(/Case details and the Party register/i)
+  it('reads exactly as chosen', () => {
+    expect(messageFor('details_missing')).toBe(
+      'Some details are missing. Fill them under Brief: court and counsel in Case details; age, parentage and address in Parties.')
   })
 
-  it('names the Party register row and its fields in Parties, under Brief', () => {
+  it('puts court and counsel in Case details and the particulars in Parties, under Brief', () => {
     const text = messageFor('details_missing')
-    expect(text).toMatch(/Party register row \(age, parentage, address\) in Parties, under Brief/i)
-  })
-})
-
-describe('the details_missing message names the addresses in both languages alike', () => {
-  it('English names the sender and addressee addresses named here, as Hindi does', () => {
-    const text = messageFor('details_missing')
-    expect(text).toMatch(/sender\/addressee addresses named here/i)
-  })
-
-  it('Hindi names प्रेषक व प्रेषिती के पते and uses प्रेषिती, not ग्राही', () => {
-    const text = messageIn('hi', 'details_missing')
-    expect(text).toContain('प्रेषक व प्रेषिती के पते')
-    expect(text).not.toContain('ग्राही')
+    expect(text).toMatch(/under Brief/)
+    expect(text).toMatch(/court and counsel in Case details/)
+    expect(text).toMatch(/age, parentage and address in Parties/)
+    expect(text).not.toMatch(/court and counsel in Parties/i)
   })
 })
 
 describe('the Hindi details_missing message sends each field to its own Brief step', () => {
-  it('names the Court and counsel step as the screen does, beside मुकदमे का विवरण', () => {
+  it('names the Court and counsel step as the screen does, beside मुकदमे का विवरण, and the particulars in पक्षकार', () => {
     const text = messageIn('hi', 'details_missing')
     expect(text).toContain('"मुकदमे का विवरण"')
     expect(text).toContain('न्यायालय और अधिवक्ता')
-    expect(text).toContain('"पक्षकार" में')
+    expect(text).toContain('आयु, माता-पिता का नाम और पता "पक्षकार" में')
   })
 
-  it('uses the screen labels and keeps the blank-line advice', () => {
+  it('uses the screen labels: सार for Brief, and no वंश or ग्राही', () => {
     const text = messageIn('hi', 'details_missing')
-    expect(text).not.toContain('वंश')
-    expect(text).toContain('प्रेषिती')
-    expect(text).toContain('खाली पंक्ति')
     expect(text).toContain('सार')
-    expect(text).toContain('पक्षकार रजिस्टर')
+    expect(text).not.toContain('वंश')
+    expect(text).not.toContain('ग्राही')
   })
 })

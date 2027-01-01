@@ -50,7 +50,7 @@ A search result is shown to you and is not sent to the drafting step, which is w
 
 The court heading, the cause title and the signature block come from the format and from the case details you typed.
 
-A field you left empty prints a line to write on. The app says so first, and names the Brief step where each one stands: "Fill Case details (Court and counsel) and the Party register row (age, parentage, address) in Parties, under Brief, plus sender/addressee addresses named here.".
+A field you left empty prints a line to write on. The app says so first, and names the Brief step where each one stands: "Some details are missing. Fill them under Brief: court and counsel in Case details; age, parentage and address in Parties.".
 
 It never guesses a court, a bench, an enrolment number or a date.
 
