@@ -429,11 +429,10 @@ describe('Hindi buildDocument', () => {
       // on the new-layout English draft; the court heading stays the stripped typed court.
       // injunction_application: L1's paperLayout mark (4b21c5a1e) and S68's new-draft date line default; retaken at this join.
       injunction_application: '863f73f7366fe65560181f0601ad1f1dbe84243987d22546b1b030f868c9fa64',
-      // The notice prints one date line, the Dated line at the head of its opening block; the signature Date line
-      // of the advocate's block at the foot is no longer printed (decision on the date-line rule).
-      // Retaken for a new draft (paperLayout 2): the notice prints its opening blocks and one date line (bf67d9c5).
-      notice_tpa_106: 'a2cdcbc83a4cc7fb159decac54b61f9b9e33243fd03c12d0db57705af3e6b3ff',
-      notice_ni_138: '789ffe2e1b51ae918ceab2e85338c3cc17f125d7fa13a697b05c07690240f4cd',
+      // The notice now prints its sender line and each entered date as plain lines under the opening heading.
+      // Retaken for that notice print change: the rest of the document is unchanged.
+      notice_tpa_106: 'b85b896e87ae8692320a52d714aebf034f07bbce91cbee5cbfa65642337f69d4',
+      notice_ni_138: '65f9db6604887ebabdf7e9a7ad23a4a7d35cafc6a0b77bfe3ef8e739dfe8b106',
       // Joined pieces: the verification is a clause without a number in the three pleadings, and a link to a
       // verification paragraph prints the blank and blocks the download (verification references).
       // Retaken after 8ea01015c: the printed lines of the new-layout replication moved only where the probe diff
