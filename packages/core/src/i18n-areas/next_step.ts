@@ -57,7 +57,7 @@ export const nextStepWords: UiCatalogue = {
   'next_step.saved_today': { en: 'Saved today, {time}.', hi: 'आज {time} बजे सहेजा गया।' }, // translator: check
   'next_step.saved_yesterday': { en: 'Saved yesterday, {time}.', hi: 'कल {time} बजे सहेजा गया।' }, // translator: check
   'next_step.saved_on': { en: 'Saved on {date}, {time}.', hi: '{date} को {time} बजे सहेजा गया।' }, // translator: check
-  'next_step.confirm_one_fact': { en: 'Confirm at least one fact in Check facts and dates.', hi: 'तथ्य और तारीखें जाँचें में कम से कम एक तथ्य की पुष्टि करें।' }, // translator: check
+  'next_step.confirm_one_fact': { en: 'Confirm at least one fact in the "Check facts and dates" step.', hi: 'कम से कम एक तथ्य की पुष्टि "तथ्य और तारीखें जाँचें" चरण में करें।' }, // translator: check
   'next_step.btn_check_facts': { en: 'Check facts and dates', hi: 'तथ्य और तारीखें जाँचें' }, // translator: check
   'next_step.sample': { en: 'Sample', hi: 'नमूना' }, // translator: check
 }
