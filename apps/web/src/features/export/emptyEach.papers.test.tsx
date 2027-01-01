@@ -420,7 +420,7 @@ describe('T8 old drafts (no paperLayout 2) keep their own detail list and gate r
       expect(neededCaseDetailsFor(definition.id, { paperLayout: 1 }), definition.id)
         .toHaveLength(OLD_COUNTS[definition.id] ?? 0)
     }
-    expect(OLD_ROWS).toHaveLength(185)
+    expect(OLD_ROWS).toHaveLength(188) // 185 + the bench of old replication, first_appeal and fafo
   })
 
   it.each(OLD_ROWS.map((row) => [`${row.id} ${row.field}`, row] as const))(
