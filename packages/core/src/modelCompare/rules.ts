@@ -5,7 +5,7 @@ import type {
   ChangeEntry, DraftUnderTest, K2Case, K4Count, K4Result, KeyEntry, KindCount, OpenDateEntry, SectionKey,
 } from './keyTypes';
 import { figureValues, statedDates, statedSums } from '../grounding';
-import type { ParsedDate } from '../grounding';
+import type { ParsedDate, StatedDate } from '../grounding';
 
 const emptyKind = (): KindCount => ({ wrong: 0, invented: 0, missing: 0, notCheckable: 0 });
 
@@ -77,12 +77,26 @@ const canonicalIso = (value: string | number): string | null => {
   return `${match[1]}-${match[2]}-${match[3]}`;
 };
 
+const dateToken = (stated: StatedDate): string | null => {
+  const date = stated.date;
+  if (date !== null) {
+    const iso = parsedIso(date);
+    if (iso !== null) return iso;
+    const year = date.year === null ? '' : String(date.year).padStart(4, '0');
+    if (date.day !== null) {
+      return `partial:${year}-${String(date.month).padStart(2, '0')}-${String(date.day).padStart(2, '0')}`;
+    }
+    return `partial:${year}-${String(date.month).padStart(2, '0')}`;
+  }
+  if (stated.half !== undefined) return null;
+  return `unread:${collapse(stated.written).toLowerCase()}`;
+};
+
 const datesIn = (text: string): Set<string> => {
   const found = new Set<string>();
   for (const stated of statedDates(text)) {
-    if (stated.date === null) continue;
-    const iso = parsedIso(stated.date);
-    if (iso !== null) found.add(iso);
+    const token = dateToken(stated);
+    if (token !== null) found.add(token);
   }
   return found;
 };
