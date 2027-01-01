@@ -326,6 +326,16 @@ export const exportPanelWords: UiCatalogue = {
     en: 'The file is being made. Download is off until it is ready.',
     hi: 'फ़ाइल बन रही है। तैयार होने तक डाउनलोड बंद है।',
   },
+  // translator: check
+  // The second button under a blocked Download and the words it says aloud when it moves the focus to the first stop.
+  'export_panel.download_stops_button': {
+    en: 'Show what stops the download',
+    hi: 'डाउनलोड क्या रोक रहा है, दिखाएँ',
+  },
+  'export_panel.download_stops_first': {
+    en: 'First stop: {text}',
+    hi: 'पहली रुकावट: {text}',
+  },
   'export_panel.last_export': { en: 'Last export: {when}', hi: 'पिछला निर्यात: {when}' },
 
   // What the written file still needs, one line per kind, counted. Two keys: English counts one time and many

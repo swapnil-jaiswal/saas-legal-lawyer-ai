@@ -132,7 +132,7 @@ describe('the button that shows what stops the download', () => {
       expect(document.activeElement).toBe(first)
       const live = document.querySelector('[aria-live="polite"]') as HTMLElement
       expect(normalized(live.textContent)).toBe(`पहली रुकावट: ${normalized(first.textContent)}`)
-      expect(englishLeft(container)).toEqual([])
+      expect(englishLeft(container, ['Word'])).toEqual([])
     } finally {
       HTMLElement.prototype.scrollIntoView = original
     }

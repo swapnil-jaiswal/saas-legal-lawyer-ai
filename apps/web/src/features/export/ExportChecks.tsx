@@ -2,7 +2,7 @@
 // layout nobody has confirmed and the one Download with its reason. Both the version 1 panel and the panel of a
 // document type draw these, so the two screens can never say different words about the same file.
 // Nothing here knows a court, a paper size or a format value: every action is a prop and every word is a catalogue key.
-import { Fragment, useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from '../../ui/Icon';
 import { Fold } from '../../ui/Fold';
 import type { CSSProperties, FC } from 'react';
@@ -846,7 +846,8 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; defi
   const earlierStopKey = item.id === 'earlier_petition' && item.status === 'block' && earlierStop === null
     ? 'earlier_petition_no_statement' : null;
   return (
-    <li className={tone === '' ? undefined : tone} style={{ ...itemStyle, ...(tone === '' ? passRowStyle : needRowStyle) }}>
+    <li className={tone === '' ? undefined : tone} style={{ ...itemStyle, ...(tone === '' ? passRowStyle : needRowStyle) }}
+      data-export-stop={item.status === 'block' ? '' : undefined}>
       <div style={headStyle}>
         <span style={{ display: 'inline-flex', color: statusColour }}>
           <Icon name={statusIcon} size={18} />
@@ -1276,14 +1277,14 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
           );
           if (!rich) {
             return (
-              <li key={item.id} style={blockerItemStyle}>
+              <li key={item.id} style={blockerItemStyle} data-export-stop="">
                 <span className="check-verdict__blocker" style={blockerNameStyle}>{t(checkName(item.id))}</span>
                 {repairButtons}
               </li>
             );
           }
           return (
-            <li key={item.id} className="callout callout--danger" style={blockerItemStyle}>
+            <li key={item.id} className="callout callout--danger" style={blockerItemStyle} data-export-stop="">
               <div style={headStyle}>
                 <span style={{ display: 'inline-flex', color: 'var(--danger)' }}>
                   <Icon name="circle-x" size={18} />
@@ -1681,11 +1682,43 @@ export const DownloadAction: FC<{ canExport: boolean; busy: boolean; onExport():
   const reasonId = useId();
   const askId = useId();
   const [asked, setAsked] = useState(false);
+  // The stops this screen draws are marked by ExportChecks itself; the first one that is shown (never one inside
+  // [hidden]) is what the second button finds. A caller whose stop list lives in another file gets no button.
+  const [stopThere, setStopThere] = useState(false);
+  const [said, setSaid] = useState('');
   // The button is off while the file is made, and a browser then drops the keyboard focus to the page. It comes back
   // when the file is done only when it was lost because the button went off: the button itself had the keyboard, the
   // Check stage stayed in front the whole time and the advocate did not focus anything else in between.
   const button = useRef<HTMLButtonElement>(null);
   const restore = useRef(false);
+  const firstShownStop = (): HTMLElement | null => {
+    const scope: ParentNode = button.current?.closest('[role="tabpanel"]') ?? document;
+    for (const el of scope.querySelectorAll<HTMLElement>('[data-export-stop]')) {
+      if (el.closest('[hidden]') === null) return el;
+    }
+    return null;
+  };
+  useLayoutEffect(() => {
+    if (canExport || busy) { setStopThere(false); return; }
+    const check = (): void => {
+      const has = firstShownStop() !== null;
+      setStopThere((was) => (was === has ? was : has));
+    };
+    check();
+    if (typeof MutationObserver === 'undefined') return;
+    const watcher = new MutationObserver(check);
+    watcher.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
+    return () => { watcher.disconnect(); };
+  }, [canExport, busy]);
+  const showFirstStop = (): void => {
+    const el = firstShownStop();
+    if (el === null) { setSaid(''); return; }
+    if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
+    if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center' });
+    el.focus({ preventScroll: true });
+    const text = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+    setSaid(t('export_panel.download_stops_first', { text }));
+  };
   useEffect(() => {
     if (busy) {
       if (!restore.current) return;
@@ -1760,6 +1793,16 @@ export const DownloadAction: FC<{ canExport: boolean; busy: boolean; onExport():
         </button>
       )}
       {reason === null ? null : <p id={reasonId} style={{ ...lineStyle, marginTop: 6 }}>{reason}</p>}
+      {canExport || busy || !stopThere ? null : (
+        <>
+          <button type="button" className="btn-quiet" style={buttonStyle} onClick={showFirstStop}>
+            {t('export_panel.download_stops_button')}
+          </button>
+          <div aria-live="polite" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clipPath: 'inset(50%)' }}>
+            {said}
+          </div>
+        </>
+      )}
       {deliberate && asked ? (
         <div id={askId} role="region" aria-label={t('export_panel.download_anyway_ask')}
           className="callout callout--warn" style={{ ...pageStyle, marginTop: 8, padding: 12 }}>
