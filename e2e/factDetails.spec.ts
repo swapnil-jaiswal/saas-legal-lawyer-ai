@@ -19,6 +19,7 @@ import {
   ACCOUNT_SUB, addParty, BARE_FACTS, expectNoHorizontalScroll, fakeWorld, NAME_A, NAME_B, openNewDraft, openStep,
   openTab, reopenDraft, signIn,
 } from './fixtures/flow';
+import { answerNoNames } from './nameQuestion';
 
 /** The Draft stage opens on the paper sheet on a laptop; the section cards are behind "Edit sections". */
 const openCards = async (page: Page): Promise<void> => {
@@ -93,6 +94,7 @@ test('a detail missing from the drafted facts is named, may be left out, and is 
   await openStep(page, 'The order and the facts');
   await page.getByLabel('Bare facts').fill(DETAILS_NOTE);
   await page.getByRole('button', { name: 'Check what will be sent' }).click();
+  await answerNoNames(page.getByRole('dialog'));
   await page.getByRole('button', { name: 'Confirm and send' }).click();
   await expect.poll(() => world.sent.filter((sent) => sent.path === '/v1/model' && sent.body.includes('"task":"extract"')).length)
     .toBe(1);

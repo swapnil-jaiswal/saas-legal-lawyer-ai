@@ -46,6 +46,8 @@ There are three ways and all of them end in the same place: the party's "Other s
 
 ## Possible names in the preview of what is sent
 
+The sheet headed "This is what will be sent" may also ask "Is any of these a person's name?" with a short list of single words from your facts. Press "Hide" or "Not a name" for each word, or "Not names for all the rest" for the words you can see. In a new draft "Confirm and send" waits until the list is empty. Your answers stay with the draft, so a word is asked about once. The app does not ask about every name, so read the text yourself too.
+
 Before a section is sent, the sheet headed "What will be sent" may mark single words in the answers to a document type's questions and in confirmed facts. The block is headed "Possible names in your text". Each word carries the label "Possible name" and a "Hide" button. Nothing is hidden until you press it.
 
 The sheet says: "These words may be names. Press Hide to hide a word everywhere in this request. This list can miss a name, so still read your text before you send it.". The marks are a help, not a check. The list can miss a name, so read the text yourself before you press "Confirm and send". A marked word does not hold the send back.

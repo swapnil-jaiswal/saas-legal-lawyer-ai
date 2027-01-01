@@ -3,6 +3,7 @@
 // world is faked (fixtures/flow.ts). Invented names and facts only.
 import { expect, test } from '@playwright/test';
 import { addParty, fakeWorld, NAME_A, openStep, openTab, signIn, showDrafts } from './fixtures/flow';
+import { answerNoNames, NAME_QUESTION } from './nameQuestion';
 
 const DOC = 'substitution_application';
 const ANSWER = 'The heir is Ramesh today.';
@@ -38,7 +39,14 @@ test('a possible name in the send preview hides on a press and shows again', asy
   await page.getByRole('button', { name: 'Check what will be sent' }).click();
   const sheet = page.getByRole('dialog');
   await expect(sheet.getByRole('heading', { name: 'This is what will be sent' })).toBeVisible();
-  await sheet.getByRole('button', { name: 'Confirm and send' }).click();
+  // The single name is asked about first, and nothing is sent while the question is open.
+  const confirm = sheet.getByRole('button', { name: 'Confirm and send' });
+  await expect(sheet.getByRole('heading', { name: NAME_QUESTION })).toBeVisible();
+  await expect(confirm).toBeDisabled();
+  await expect(sheet.getByText('Answer the question about names first.')).toBeVisible();
+  expect(world.sent.filter((s) => s.body.includes('"task":"extract"'))).toHaveLength(0);
+  await answerNoNames(sheet);
+  await confirm.click();
   await expect(sheet).toBeHidden();
   await expect.poll(() => world.sent.filter((s) => s.body.includes('"task":"extract"')).length).toBe(1);
   await openTab(page, 'Entry');
@@ -93,5 +101,7 @@ test('a possible name in the send preview hides on a press and shows again', asy
   await expect(preview.getByLabel('Body to be sent')).toContainText('Suresh');
   await preview.getByRole('button', { name: 'Hide Suresh' }).click();
   await expect(preview.getByLabel('Body to be sent')).not.toContainText('Suresh');
+  // The answer stays with the draft in the browser: no request carries it.
+  expect(world.sent.filter((one) => one.body.includes('nameAnswers'))).toHaveLength(0);
   expect(world.escaped, 'no real network').toEqual([]);
 });

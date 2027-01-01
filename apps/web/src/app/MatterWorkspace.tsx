@@ -246,7 +246,7 @@ import { HindiShushaToggle } from '../features/hindi/HindiShushaToggle';
 import { HindiTypingGroup } from '../features/hindi/HindiTypingGroup';
 import { suggestHindiNames } from '../features/hindi/hindiNames';
 import { outgoingFreeTexts, outgoingNamesNotInRegister, requestFreeTexts, withOutgoingHidden } from '../drafting/docAnswerNames';
-import { findPossibleNamesIn } from '@arzi/core/possibleNames';
+import { findPossibleNamesIn, readNameAnswers, withNotNames } from '@arzi/core/possibleNames';
 import type { HindiSoundTyping } from './useHindiSound';
 import type { HindiShushaTyping } from './useHindiShusha';
 import { HINDI_SOUND_SCHEME } from '@arzi/core/hindiSound';
@@ -2417,6 +2417,20 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     const known = new Set(registerNames.map((name) => name.toLowerCase()));
     return suggestPlaces(maskSource).filter((place) => !known.has(place.toLowerCase()));
   }, [maskSource, registerNames]);
+  // Single words of the text about to be read that may be a person's name and that neither list above names. Each is
+  // asked once: the answer is kept with the draft under its own key, which every save and reopen keeps as it is.
+  const nameAnswers = useMemo(
+    () => readNameAnswers((matter as MatterBodyV1 & { nameAnswers?: unknown }).nameAnswers), [matter]);
+  const possibleNamesInPreview = useMemo(() => (!previewOpen ? []
+    : findPossibleNamesIn([preview.masked], {
+      exclude: [...registerNames, ...suggestedNotInRegister, ...suggestedPlaces, ...Object.keys(nameAnswers)],
+      limit: Number.MAX_SAFE_INTEGER,
+      sentenceStarts: true,
+    }).names), [previewOpen, preview.masked, registerNames, suggestedNotInRegister, suggestedPlaces, nameAnswers]);
+  const onNotNames = useCallback((words: readonly string[]): void => {
+    const next = withNotNames(nameAnswers, words);
+    if (next !== nameAnswers) edit({ ...matter, nameAnswers: next } as MatterBodyV1);
+  }, [edit, matter, nameAnswers]);
   // The words the advocate hid, as the preview's own list names them. They are never parties.
   const hiddenWords = useMemo(() => hiddenWordsOf(matter.parties).map((party) => ({ id: party.id, name: party.name })),
     [matter.parties]);
@@ -4982,6 +4996,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
           docType={matter.docTypeId ?? 'petition'}
           suggestedNotInRegister={suggestedNotInRegister}
           suggestedPlaces={suggestedPlaces}
+          possibleNames={possibleNamesInPreview}
+          possibleNamesWait={isNewPaperLayout(matter)}
+          onNotNames={onNotNames}
           hiddenWords={hiddenWords}
           visibleParts={visibleInPreview}
           parties={[...realParties(matter.parties)]}

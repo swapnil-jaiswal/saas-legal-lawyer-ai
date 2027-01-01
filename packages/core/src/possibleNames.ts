@@ -226,6 +226,8 @@ export interface PossibleNameOptions {
   exclude?: Iterable<string>;
   /** Most names to return; default {@link MAX_POSSIBLE_NAME_MARKS}. */
   limit?: number;
+  /** Also give a capitalised word at the start of a sentence that no word list holds. Used where the advocate is asked. */
+  sentenceStarts?: boolean;
 }
 
 export interface PossibleNameResult {
@@ -437,7 +439,7 @@ export function findPossibleNames(text: string, options: PossibleNameOptions = {
           // Rule (b): at a sentence start only when the next word fits a name or the word occurs mid-sentence capped.
           const nextIndex = nextLetter[i] ?? -1;
           const next = nextIndex >= 0 ? tokens[nextIndex] : undefined;
-          mark = midCapKeys.has(key) || nextFitsName(text, token, next);
+          mark = options.sentenceStarts === true || midCapKeys.has(key) || nextFitsName(text, token, next);
         }
       }
     } else if (token.devanagari) {
@@ -477,7 +479,7 @@ export function findPossibleNamesIn(texts: readonly string[], options: PossibleN
   let total = 0;
   for (const text of texts) {
     if (typeof text !== 'string' || text === '') continue;
-    const found = findPossibleNames(text, { exclude: options.exclude, limit: Number.MAX_SAFE_INTEGER });
+    const found = findPossibleNames(text, { ...options, limit: Number.MAX_SAFE_INTEGER });
     for (const name of found.names) {
       const key = wordKey(name);
       if (seen.has(key)) continue;
@@ -487,4 +489,25 @@ export function findPossibleNamesIn(texts: readonly string[], options: PossibleN
     }
   }
   return { names, total, more: Math.max(0, total - names.length) };
+}
+
+/** How many words the person-name question shows before "Show all". */
+export const MAX_NAMES_SHOWN = 12;
+
+/** The words the advocate said are no person's name, kept with the draft: each word as its key, always 'not_name'. */
+export type NameAnswers = Readonly<Record<string, 'not_name'>>;
+
+/** Reads the stored answers safely: only keys whose value is the known answer are kept. */
+export function readNameAnswers(value: unknown): Record<string, 'not_name'> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return {};
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>)
+    .filter(([key, answer]) => key.trim() !== '' && answer === 'not_name')
+    .map(([key]) => [wordKey(key), 'not_name' as const]));
+}
+
+/** The stored answers with these words added, or the same object when every one of them is answered already. */
+export function withNotNames(answers: NameAnswers, words: readonly string[]): NameAnswers {
+  const fresh = words.map(wordKey).filter((key) => key.trim() !== '' && !Object.hasOwn(answers, key));
+  return fresh.length === 0 ? answers
+    : Object.fromEntries([...Object.keys(answers), ...fresh].map((key) => [key, 'not_name' as const]));
 }
