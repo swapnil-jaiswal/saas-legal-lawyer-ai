@@ -7,10 +7,11 @@ import type { MatterBodyV1, ModelSectionId } from '@arzi/core/matter';
 import type { CasePerson } from '@arzi/core/caseTypes';
 import { matterOf, personOf } from '@arzi/core/caseFixtures';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
+import { definitionFor } from '@arzi/core/buildDocument';
 import { revisionInForce } from '@arzi/core/sections';
 import type { BuildOutgoing, DraftingCore, DraftingResult, OutgoingBody } from '../contract';
 import type { DraftingOptions } from './useDrafting';
-import { useDrafting } from './useDrafting';
+import { subscribeLimitStops, useDrafting } from './useDrafting';
 import { draftAllActions, getDraftAll, resetDraftAllStore } from './draftAllStore';
 import { answerJudgmentsOffer, getPetitionJudgmentsSnapshot, resetPetitionJudgments } from '../features/authorities/petitionJudgmentsStore';
 import { UiLangProvider } from '../i18n/language';
@@ -69,6 +70,44 @@ const realMasking = async (): Promise<Pick<DraftingCore, 'buildMaskMapFromPartie
   return { buildMaskMapFromParties: (parties) => K.buildMaskMapFromParties([...parties]) };
 };
 
+// A core whose request context holds exactly the sections its definition names in contextFrom, so a chain of
+// sections each uses the words of the one before.
+const defCore = (doc: string): DraftingCore => ({
+  buildMaskMapFromParties: () => ({ entries: [{ original: VISIBLE, token: '[[PARTY_1]]' }] }),
+  buildSectionRequest: (i: { m: MatterBodyV1; matterId: string; requestId: string; sectionId: string;
+    instruction: string | null }) => {
+    const def = definitionFor(doc as never);
+    const keys = def?.sections.find((one) => one.key === i.sectionId)?.contextFrom ?? [];
+    const context = keys.flatMap((key) => {
+      const rev = revisionInForce(i.m.sections[key as ModelSectionId]);
+      return rev === null ? [] : rev.paragraphs.map((p) => ({ id: `c-${key}`, text: p.text }));
+    });
+    return { matterId: i.matterId, requestId: i.requestId, sectionId: i.sectionId, instruction: i.instruction,
+      parties: i.m.parties.map((_party, at) => `[[PARTY_${at + 1}]]`), context };
+  },
+} as unknown as DraftingCore);
+
+// A core whose request carries the parties, facts, dates and marked passages of the matter, so a change to any of
+// them between two sections changes the request itself and not only its context.
+const matterCore = (passages: () => string[]): DraftingCore => ({
+  buildMaskMapFromParties: () => ({ entries: [{ original: VISIBLE, token: '[[PARTY_1]]' }] }),
+  buildSectionRequest: (i: { m: MatterBodyV1; matterId: string; requestId: string; sectionId: string;
+    instruction: string | null }) => ({
+    matterId: i.matterId, requestId: i.requestId, sectionId: i.sectionId, instruction: i.instruction,
+    parties: i.m.parties.map((party) => `P${party.role.length}:${party.name.length}`),
+    facts: i.m.facts.map((fact) => fact.text),
+    dates: i.m.chronology.map((row) => `${row.dateText} ${row.event}`),
+    passages: passages(),
+    context: [i.m.bareFacts].map((text, index) => ({ id: `c-${index}`, text })),
+  }),
+} as unknown as DraftingCore);
+
+const draftedSection = (sectionId: ModelSectionId, text: string) => ({
+  sectionId, status: 'drafted', currentRev: 1, staleBecause: null,
+  revisions: [{ rev: 1, createdAt: AT, instruction: null, model: null, promptVersion: null,
+    paragraphs: [{ id: `p-${sectionId}`, text, factIds: [], basis: null }] }],
+});
+
 const build: BuildOutgoing = (op, req) =>
   ({ ok: true, body: { op, json: JSON.stringify(req) } as unknown as OutgoingBody<typeof op> });
 
@@ -114,6 +153,7 @@ const setup = (o: Setup = {}) => {
     { initialProps: { matter: o.matter ?? baseMatter() },
       wrapper: o.lang === undefined ? undefined
         : ({ children }: { children: React.ReactNode }) => createElement(UiLangProvider, { value: o.lang! }, children) });
+  const withMatter = (matter: MatterBodyV1): void => { current = matter; view.rerender({ matter }); };
   const answerFor = (sectionId: ModelSectionId, text = 'Answer words.'): DraftingResult => {
     const next: MatterBodyV1 = {
       ...current,
@@ -138,7 +178,7 @@ const setup = (o: Setup = {}) => {
     };
     return { ...answer, matter: next };
   };
-  return { ...view, runSectionFn, pending, current: () => current, answerFor, answerEmpty };
+  return { ...view, withMatter, runSectionFn, pending, current: () => current, answerFor, answerEmpty };
 };
 
 afterEach(() => { resetDraftAllStore(); resetPetitionJudgments(); });
@@ -907,6 +947,227 @@ describe('useDrafting: Draft all', () => {
     const calls = t.runSectionFn.mock.calls as unknown as [{ sectionId: string }][];
     expect(calls[1]?.[0].sectionId).toBe('grounds');
     expect(calls.filter((call) => call[0].sectionId === 'grounds').length).toBe(1);
+  });
+
+  it('pauses with check_note when the run Facts text holds a visible part of a registered name and the tick was for the listed Grounds part, then Go on, tick and Confirm sends it once', async () => {
+    const masking = await realMasking();
+    const core = { ...coreWith((m) => [
+      m.bareFacts,
+      ...Object.values(m.sections).flatMap((s) => {
+        const rev = revisionInForce(s);
+        return rev === null ? [] : rev.paragraphs.map((p) => p.text);
+      }),
+    ]), ...masking } as DraftingCore;
+    const matter = baseMatter({ parties: [
+      { id: 'pa', role: 'petitioner', order: 1, name: VISIBLE, aliases: [], description: '' },
+      { id: 'pb', role: 'respondent', order: 1, name: FULL_NAME, aliases: [], description: '' },
+    ], bareFacts: 'The receipt went to Tandakar at the counter.' });
+    const t = setup({ matter, core });
+    act(() => { draftAllActions.start(); });
+    expect(getDraftAll().phase).toBe('preview');
+    expect(getDraftAll().blocked).toBe(true);
+    for (const item of getDraftAll().items) act(() => { draftAllActions.setTicked(item.sectionId, true); });
+    expect(getDraftAll().blocked).toBe(false);
+    await act(async () => { confirmDraftAllForTest(t); });
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    await act(async () => { t.pending[0]!.resolve(t.answerFor('facts', 'The facts say Mirel signed the receipt.')); });
+    await waitFor(() => expect(getDraftAll().phase).toBe('paused'));
+    expect(getDraftAll().message).toMatch(/warning that needs a tick/i);
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    expect(t.current().sections.grounds).toBeUndefined();
+    expect(t.result.current.preview?.sectionId).toBe('grounds');
+    expect(getDraftAll().canGoOn).toBe(true);
+    t.rerender({ matter: t.current() });
+    act(() => { draftAllActions.goOn(); });
+    expect(getDraftAll().phase).toBe('preview');
+    expect(getDraftAll().blocked).toBe(true);
+    for (const item of getDraftAll().items) act(() => { draftAllActions.setTicked(item.sectionId, true); });
+    expect(getDraftAll().blocked).toBe(false);
+    await act(async () => { confirmDraftAllForTest(t); });
+    await waitFor(() => expect(t.runSectionFn).toHaveBeenCalledTimes(2));
+    const calls = t.runSectionFn.mock.calls as unknown as [{ sectionId: string }][];
+    expect(calls[1]?.[0].sectionId).toBe('grounds');
+    expect(calls.filter((call) => call[0].sectionId === 'grounds').length).toBe(1);
+  });
+
+  const chainMatter = (): MatterBodyV1 => baseMatter({ sections: {
+    affidavit: draftedSection('affidavit', 'The affidavit words.'),
+    verification: draftedSection('verification', 'The verification words.'),
+    synopsis: draftedSection('synopsis', 'The synopsis words.'),
+  } as never });
+
+  const runChain = async (lang?: UiLang) => {
+    const t = setup({ matter: chainMatter(), core: defCore('petition'), lang });
+    act(() => { draftAllActions.start(); });
+    expect(getDraftAll().phase).toBe('preview');
+    expect(getDraftAll().items.map((item) => item.sectionId)).toEqual(['facts', 'grounds', 'prayer']);
+    await act(async () => { confirmDraftAllForTest(t); });
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    await act(async () => { t.pending[0]!.resolve(t.answerFor('facts', 'The facts came.')); });
+    await waitFor(() => expect(t.runSectionFn).toHaveBeenCalledTimes(2));
+    expect(getDraftAll().phase).toBe('running');
+    expect(getDraftAll().message).toBeNull();
+    await act(async () => { t.pending[1]!.resolve(t.answerFor('grounds', 'The grounds stand.')); });
+    await waitFor(() => expect(t.runSectionFn).toHaveBeenCalledTimes(3));
+    expect(getDraftAll().phase).toBe('running');
+    expect(getDraftAll().message).toBeNull();
+    await act(async () => { t.pending[2]!.resolve(t.answerFor('prayer', 'The prayer is made.')); });
+    await waitFor(() => expect(getDraftAll().phase).toBe('done'));
+    const calls = t.runSectionFn.mock.calls as unknown as [{ sectionId: string; body?: { json: string } }][];
+    expect(calls.map((call) => call[0].sectionId)).toEqual(['facts', 'grounds', 'prayer']);
+    expect(calls[1]?.[0].body?.json).toContain('The facts came.');
+    expect(calls[2]?.[0].body?.json).toContain('The grounds stand.');
+    expect(t.runSectionFn).toHaveBeenCalledTimes(3);
+    return t;
+  };
+
+  it('3 sections, each uses the one before, one Confirm: 3 requests, no pause, phase done', async () => {
+    await runChain();
+  });
+
+  it('3 sections, each uses the one before, in a Hindi draft with the Hindi screen: 3 requests, no pause, phase done', async () => {
+    const t = await runChain('hi');
+    expect(getDraftAll().message).not.toBeNull();
+    expect(t.runSectionFn).toHaveBeenCalledTimes(3);
+  });
+
+  it('pauses with changed when the advocate edits section 1 after the run wrote it, before section 3 is sent', async () => {
+    const t = setup({ matter: chainMatter(), core: defCore('petition') });
+    act(() => { draftAllActions.start(); });
+    await act(async () => { confirmDraftAllForTest(t); });
+    await act(async () => { t.pending[0]!.resolve(t.answerFor('facts', 'The facts came.')); });
+    await waitFor(() => expect(t.runSectionFn).toHaveBeenCalledTimes(2));
+    const before = t.current();
+    const section = before.sections.facts as unknown as ReturnType<typeof draftedSection>;
+    const first = section.revisions[0]!;
+    t.withMatter({ ...before, sections: { ...before.sections, facts: { ...section, currentRev: 2,
+      revisions: [...section.revisions, { ...first, rev: 2, paragraphs: [{ id: 'p-facts',
+        text: 'The facts were changed by hand.', factIds: [], basis: null }] }] } } } as never);
+    await act(async () => { t.pending[1]!.resolve(t.answerFor('grounds', 'The grounds stand.')); });
+    await waitFor(() => expect(getDraftAll().phase).toBe('paused'));
+    expect(getDraftAll().message).toMatch(/changed/i);
+    expect(t.runSectionFn).toHaveBeenCalledTimes(2);
+    expect(t.current().sections.prayer).toBeUndefined();
+    expect(t.result.current.preview?.sectionId).toBe('prayer');
+    expect(t.result.current.preview?.json).toContain('changed by hand');
+  });
+
+  it('does not pause when the advocate edits a section that no later section uses', async () => {
+    const matter = baseMatter({ sections: { synopsis: draftedSection('synopsis', 'The synopsis words.') } as never });
+    const t = setup({ matter, core: defCore('petition') });
+    act(() => { draftAllActions.start(); });
+    expect(getDraftAll().phase).toBe('preview');
+    expect(getDraftAll().items.map((item) => item.sectionId))
+      .toEqual(['facts', 'grounds', 'prayer', 'affidavit', 'verification']);
+    await act(async () => { confirmDraftAllForTest(t); });
+    await act(async () => { t.pending[0]!.resolve(t.answerFor('facts', 'The facts came.')); });
+    await waitFor(() => expect(t.runSectionFn).toHaveBeenCalledTimes(2));
+    const before = t.current();
+    const section = before.sections.synopsis as unknown as ReturnType<typeof draftedSection>;
+    const first = section.revisions[0]!;
+    t.withMatter({ ...before, sections: { ...before.sections, synopsis: { ...section, currentRev: 2,
+      revisions: [...section.revisions, { ...first, rev: 2, paragraphs: [{ id: 'p-synopsis',
+        text: 'The synopsis was edited by hand.', factIds: [], basis: null }] }] } } } as never);
+    await act(async () => { t.pending[1]!.resolve(t.answerFor('grounds', 'The grounds stand.')); });
+    await waitFor(() => expect(t.runSectionFn).toHaveBeenCalledTimes(3));
+    expect(getDraftAll().phase).toBe('running');
+    expect(getDraftAll().message).toBeNull();
+  });
+
+  it('does not send the next section when the advocate has typed in it, and the typed words stay', async () => {
+    const t = setup({ matter: baseMatter(), core: defCore('petition') });
+    act(() => { draftAllActions.start(); });
+    await act(async () => { confirmDraftAllForTest(t); });
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    const before = t.current();
+    t.withMatter({ ...before, sections: { ...before.sections,
+      grounds: draftedSection('grounds', 'Words the advocate typed.') } as never });
+    await act(async () => { t.pending[0]!.resolve(t.answerFor('facts', 'The facts came.')); });
+    await waitFor(() => expect(getDraftAll().phase).toBe('paused'));
+    const calls = t.runSectionFn.mock.calls as unknown as [{ sectionId: string }][];
+    expect(calls.some((call) => call[0].sectionId === 'grounds')).toBe(false);
+    expect(calls.length).toBe(1);
+    expect(revisionInForce(t.current().sections.grounds)?.paragraphs.map((p) => p.text).join('\n'))
+      .toBe('Words the advocate typed.');
+  });
+
+  it.each([
+    ['party changed', (m: MatterBodyV1): MatterBodyV1 => ({ ...m, parties: [
+      { id: 'pa', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather Jr', aliases: [], description: '' }] })],
+    ['fact changed', (m: MatterBodyV1): MatterBodyV1 => ({ ...m, facts: m.facts.map((fact) => ({ ...fact,
+      text: 'A changed fact for this draft.' })) })],
+    ['date changed', (m: MatterBodyV1): MatterBodyV1 => ({ ...m, chronology: [{ id: 'c1', date: '2026-01-05',
+      dateText: '5 January 2026', event: 'An invented event', factIds: [], annexureId: null, quote: null,
+      status: 'confirmed' }] })],
+  ] as const)('pauses and sends nothing more when the %s during the run', async (_name, change) => {
+    const passages = ['First passage words.'];
+    const t = setup({ matter: baseMatter(), core: matterCore(() => passages) });
+    act(() => { draftAllActions.start(); });
+    expect(getDraftAll().phase).toBe('preview');
+    await act(async () => { confirmDraftAllForTest(t); });
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    t.withMatter(change(t.current()));
+    await act(async () => { t.pending[0]!.resolve(t.answerFor('facts', 'The facts came.')); });
+    await waitFor(() => expect(getDraftAll().phase).toBe('paused'));
+    expect(getDraftAll().message).toMatch(/changed/i);
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    expect(t.current().sections.grounds).toBeUndefined();
+  });
+
+  it('pauses and sends nothing more when the marked passage changes during the run', async () => {
+    const passages = ['First passage words.'];
+    const t = setup({ matter: baseMatter(), core: matterCore(() => passages) });
+    act(() => { draftAllActions.start(); });
+    await act(async () => { confirmDraftAllForTest(t); });
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    passages[0] = 'Second passage words.';
+    await act(async () => { t.pending[0]!.resolve(t.answerFor('facts', 'The facts came.')); });
+    await waitFor(() => expect(getDraftAll().phase).toBe('paused'));
+    expect(getDraftAll().message).toMatch(/changed/i);
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    expect(t.current().sections.grounds).toBeUndefined();
+  });
+
+  it('publishes the limit\u2019s own stop and sends no further request when the draft limit is reached in the middle', async () => {
+    const stops: unknown[] = [];
+    const off = subscribeLimitStops((stop) => { stops.push(stop); });
+    try {
+      const t = setup();
+      act(() => { draftAllActions.start(); });
+      await act(async () => { confirmDraftAllForTest(t); });
+      await act(async () => { t.pending[0]!.resolve(t.answerFor('facts', 'The facts came.')); });
+      await waitFor(() => expect(t.runSectionFn).toHaveBeenCalledTimes(2));
+      await act(async () => {
+        t.pending[1]!.resolve({ ok: false, code: 'limit_reached', message: 'limit', limit: 'day_drafts', untilMs: null } as never);
+      });
+      await waitFor(() => expect(getDraftAll().phase).toBe('stopped'));
+      expect(stops).toEqual([{ limit: 'day_drafts', untilMs: null }]);
+      expect(revisionInForce(t.current().sections.facts)).not.toBeNull();
+      expect(t.runSectionFn).toHaveBeenCalledTimes(2);
+      expect(getDraftAll().canGoOn).toBe(true);
+    } finally {
+      off();
+    }
+  });
+
+  it('keeps finished sections when the page is loaded again in the middle, sends nothing by itself and lists only the remaining ones', async () => {
+    const first = setup();
+    act(() => { draftAllActions.start(); });
+    await act(async () => { confirmDraftAllForTest(first); });
+    act(() => { draftAllActions.stop(); });
+    await act(async () => { first.pending[0]!.resolve(first.answerFor('facts', 'The facts came.')); });
+    await waitFor(() => expect(getDraftAll().phase).toBe('stopped'));
+    const saved = first.current();
+    expect(revisionInForce(saved.sections.facts)).not.toBeNull();
+    first.unmount();
+    resetDraftAllStore();
+    const second = setup({ matter: saved });
+    act(() => { draftAllActions.start(); });
+    expect(getDraftAll().phase).toBe('preview');
+    expect(getDraftAll().items.map((item) => item.sectionId))
+      .toEqual(['grounds', 'prayer', 'affidavit', 'verification', 'synopsis']);
+    expect(second.runSectionFn).not.toHaveBeenCalled();
+    expect(getDraftAll().canGoOn).toBe(false);
   });
 
   it('offers Confirm and send all only when every warned body is ticked, and sends when all are (D)', async () => {
