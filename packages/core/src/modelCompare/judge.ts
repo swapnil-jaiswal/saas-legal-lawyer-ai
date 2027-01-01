@@ -73,17 +73,17 @@ export function readAnswer(raw: string, req: K5Request): K5Answer {
   const rawChoice = choiceMatch?.[1]?.toLowerCase();
   const choice = rawChoice === 'x' ? 'X' : rawChoice === 'y' ? 'Y' : undefined;
   if (choice !== 'X' && choice !== 'Y') {
-    return { questionId: req.questionId, choice: 'same', quote: '' };
+    return { caseId: req.caseId, questionId: req.questionId, choice: 'same', quote: '' };
   }
   if (quote.length === 0) {
-    return { questionId: req.questionId, choice: 'same', quote: '' };
+    return { caseId: req.caseId, questionId: req.questionId, choice: 'same', quote: '' };
   }
   const chosen = choice === 'X' ? req.x : req.y;
   const lines = chosen.split('\n').map((line) => line.trim());
   if (!lines.includes(quote)) {
-    return { questionId: req.questionId, choice: 'same', quote: '' };
+    return { caseId: req.caseId, questionId: req.questionId, choice: 'same', quote: '' };
   }
-  return { questionId: req.questionId, choice, quote };
+  return { caseId: req.caseId, questionId: req.questionId, choice, quote };
 }
 
 function sideFor(answer: K5Answer, order: K5Order): Side | 'same' {
@@ -94,15 +94,14 @@ function sideFor(answer: K5Answer, order: K5Order): Side | 'same' {
 
 /**
  * Combines the answer to the 'old-new' request (a1) with the answer to the 'new-old' request (a2).
- * When both orders name the same side, that side wins; any disagreement or 'same' gives 'same'.
- *
- * Contract note (FOR CONTRACT in the report): K5Answer carries questionId only while K5Verdict needs caseId, so
- * caseId here is '' until K5Answer is given a caseId field (filled by readAnswer from req.caseId).
+ * When both orders name the same side, that side wins; any disagreement, 'same', or two answers of different
+ * questions or cases gives 'same'. The case id comes from the answers, which readAnswer fills from the request.
  */
 export function combine(a1: K5Answer, a2: K5Answer): K5Verdict {
   const first = sideFor(a1, 'old-new');
   const second = sideFor(a2, 'new-old');
-  const sameQuestion = a1.questionId === a2.questionId;
+  const caseId = a1.caseId ?? a2.caseId ?? '';
+  const sameQuestion = a1.questionId === a2.questionId && (a1.caseId ?? caseId) === (a2.caseId ?? caseId);
   const winner: Side | 'same' = sameQuestion && first !== 'same' && first === second ? first : 'same';
-  return { caseId: '', questionId: a1.questionId, winner };
+  return { caseId, questionId: a1.questionId, winner };
 }

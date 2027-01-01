@@ -78,7 +78,7 @@ describe('K5 blind judge input/output table', () => {
   it('row 3 answer X with a quote that stands word for word in X reads as choice X', () => {
     const req = buildRequest(CASE_EN, QUESTION, OLD_DRAFT, NEW_DRAFT, 'old-new');
     const answer = readAnswer(answerText('X', OLD_LINE), req);
-    expect(answer).toEqual({ questionId: QUESTION.id, choice: 'X', quote: OLD_LINE });
+    expect(answer).toEqual({ caseId: CASE_EN.id, questionId: QUESTION.id, choice: 'X', quote: OLD_LINE });
   });
 
   // Row 4: quote not in the chosen draft (one letter differs) | 'same'
@@ -103,6 +103,7 @@ describe('K5 blind judge input/output table', () => {
   it('row 5 choice same and unreadable answers carry no quote', () => {
     const req = buildRequest(CASE_EN, QUESTION, OLD_DRAFT, NEW_DRAFT, 'old-new');
     expect(readAnswer(answerText('same', OLD_LINE), req)).toEqual({
+      caseId: CASE_EN.id,
       questionId: QUESTION.id,
       choice: 'same',
       quote: '',
@@ -114,6 +115,7 @@ describe('K5 blind judge input/output table', () => {
   it('row 3 a lowercase choice letter is read as X or Y', () => {
     const req = buildRequest(CASE_EN, QUESTION, OLD_DRAFT, NEW_DRAFT, 'old-new');
     expect(readAnswer('CHOICE: x\nQUOTE: ' + OLD_LINE, req)).toEqual({
+      caseId: CASE_EN.id,
       questionId: QUESTION.id,
       choice: 'X',
       quote: OLD_LINE,

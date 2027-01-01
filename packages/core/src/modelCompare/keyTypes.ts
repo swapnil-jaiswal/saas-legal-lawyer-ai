@@ -168,6 +168,8 @@ export interface K5Request {
 }
 
 export interface K5Answer {
+  /** The case the request was built for, carried so the two orders combine into one verdict per case. */
+  caseId?: string
   questionId: string
   choice: 'X' | 'Y' | 'same'
   /** A line quoted from the chosen draft; it must stand word for word there, else the choice reads as 'same'. */
