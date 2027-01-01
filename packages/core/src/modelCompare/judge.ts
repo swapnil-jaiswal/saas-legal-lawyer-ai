@@ -100,6 +100,7 @@ function sideFor(answer: K5Answer, order: K5Order): Side | 'same' {
 export function combine(a1: K5Answer, a2: K5Answer): K5Verdict {
   const first = sideFor(a1, 'old-new');
   const second = sideFor(a2, 'new-old');
-  const winner: Side | 'same' = first !== 'same' && first === second ? first : 'same';
+  const sameQuestion = a1.questionId === a2.questionId;
+  const winner: Side | 'same' = sameQuestion && first !== 'same' && first === second ? first : 'same';
   return { caseId: '', questionId: a1.questionId, winner };
 }
