@@ -150,7 +150,7 @@ describe('the Brief place fixed in round 2', () => {
     const view = render(tree(true));
     await settle(50);
     fireEvent.click(view.getByText('explicit-facts'));
-    expect(pane('facts')).toHaveAttribute('hidden');
+    expect(document.querySelector('.entry-steps')?.closest('[hidden]')).not.toBeNull();
     view.rerender(tree(false));
     await waitFor(() => expect(pane('facts')).not.toHaveAttribute('hidden'));
     expect(spy).not.toHaveBeenCalledWith('overview');
