@@ -12,6 +12,7 @@ import type { BuildOutgoing, DraftingCore, DraftingResult, OutgoingBody } from '
 import type { DraftingOptions } from './useDrafting';
 import { useDrafting } from './useDrafting';
 import { draftAllActions, getDraftAll, resetDraftAllStore } from './draftAllStore';
+import { answerJudgmentsOffer, getPetitionJudgmentsSnapshot, resetPetitionJudgments } from '../features/authorities/petitionJudgmentsStore';
 import { UiLangProvider } from '../i18n/language';
 import type { UiLang } from '@arzi/core/signaturesNext';
 import type { DraftBlock } from '@arzi/core/referencePapers/contract';
@@ -138,7 +139,7 @@ const setup = (o: Setup = {}) => {
   return { ...view, runSectionFn, pending, current: () => current, answerFor, answerEmpty };
 };
 
-afterEach(() => { resetDraftAllStore(); });
+afterEach(() => { resetDraftAllStore(); resetPetitionJudgments(); });
 
 describe('useDrafting: Draft all', () => {
   it('shows one preview per undrafted section in order, with a note where context will be added, and sends nothing', async () => {
@@ -679,6 +680,29 @@ describe('useDrafting: Draft all', () => {
     expect(getDraftAll().phase).toBe('idle');
     expect(t.runSectionFn).not.toHaveBeenCalled();
     expect(t.result.current.error).toBeTruthy();
+  });
+
+  it('goes straight to Grounds when the Grounds card offer was already answered', async () => {
+    const t = setup({ matter: baseMatter({ authorities: [] }) });
+    act(() => { answerJudgmentsOffer(); });
+    act(() => { draftAllActions.start(); });
+    await act(async () => { confirmDraftAllForTest(t); });
+    await act(async () => { t.pending[0]!.resolve(t.answerFor('facts', 'The facts came.')); });
+    await waitFor(() => expect(t.runSectionFn).toHaveBeenCalledTimes(2));
+    expect(getDraftAll().askJudgments).toBe(false);
+    const calls = t.runSectionFn.mock.calls as unknown as [{ sectionId: string }][];
+    expect(calls[1]?.[0].sectionId).toBe('grounds');
+  });
+
+  it('records the draft-all answer so the Grounds card stops offering', async () => {
+    const t = setup({ matter: baseMatter({ authorities: [] }) });
+    act(() => { draftAllActions.start(); });
+    await act(async () => { confirmDraftAllForTest(t); });
+    await act(async () => { t.pending[0]!.resolve(t.answerFor('facts', 'The facts came.')); });
+    await waitFor(() => expect(getDraftAll().askJudgments).toBe(true));
+    expect(getPetitionJudgmentsSnapshot().offerAnswered).toBe(false);
+    act(() => { draftAllActions.withoutJudgments(); });
+    expect(getPetitionJudgmentsSnapshot().offerAnswered).toBe(true);
   });
 });
 

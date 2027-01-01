@@ -246,6 +246,8 @@ test('the guide from sign-in to the backup, step by step', async ({ page }) => {
   await selectInJudgment(page, PASSAGE);
   await page.getByRole('button', { name: 'Mark passage', exact: true }).click();
   await expect(page.getByRole('list', { name: 'Marked passages' })).toContainText(PASSAGE);
+  await expect(page.getByText('Marked, but not yet in your petition.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Revise Grounds using this passage', exact: true })).toBeVisible();
 
   // Redraft Grounds now that a marked passage is on the list, so the paragraph carries a citation.
   await openTab(page, 'Draft');

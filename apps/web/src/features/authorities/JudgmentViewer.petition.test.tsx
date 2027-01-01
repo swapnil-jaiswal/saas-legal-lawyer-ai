@@ -1,10 +1,11 @@
 // A passage marked after the Grounds were drafted: the viewer says it is not in the petition yet and offers to
 // revise the Grounds with it.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { Authority } from '@arzi/core/citations'
 import type { MatterBodyV1, SectionDraft } from '@arzi/core/matter'
 import { emptyMatter } from '@arzi/core/matterOps'
+import { UiLangProvider } from '../../i18n/language'
 import { JudgmentViewer } from './JudgmentViewer'
 import { publishPetitionJudgments, resetPetitionJudgments, setReviseGroundsHandler } from './petitionJudgmentsStore'
 
@@ -48,5 +49,28 @@ describe('JudgmentViewer: a marked passage outside the petition', () => {
     act(() => { publishPetitionJudgments('m2', matter('Invented ground citing {{cite:au1#ps1}} here.')) })
     rerender(<JudgmentViewer {...props} />)
     expect(screen.queryByText('Marked, but not yet in your petition.')).not.toBeInTheDocument()
+  })
+
+  it('marks only the passage that is outside the petition, row by row', () => {
+    const second = { id: 'ps2', start: 9, end: 17, sha256: 'cd'.repeat(32) }
+    const twoMarked: MatterBodyV1 = {
+      ...emptyMatter(),
+      authorities: [{ authority, source: 'search', addedAt: AT, identity: 'found', passages: [passage, second] }],
+      sections: { grounds: grounds('Invented ground citing {{cite:au1#ps1}} only.') },
+    }
+    publishPetitionJudgments('m3', twoMarked)
+    render(<JudgmentViewer {...props} passages={[passage, second]} />)
+    const list = screen.getByRole('list', { name: 'Marked passages' })
+    const rows = within(list).getAllByRole('listitem')
+    expect(within(rows[0]!).queryByText('Marked, but not yet in your petition.')).not.toBeInTheDocument()
+    expect(within(rows[1]!).getByText('Marked, but not yet in your petition.')).toBeInTheDocument()
+    expect(within(rows[1]!).getByRole('button', { name: 'Revise Grounds using this passage' })).toBeInTheDocument()
+  })
+
+  it('says the petition notice and revise button in Hindi', () => {
+    publishPetitionJudgments('m4', matter('Invented ground that does not cite it.'))
+    render(<UiLangProvider value="hi"><JudgmentViewer {...props} /></UiLangProvider>)
+    expect(screen.getByText('चिह्नित है, पर अभी आपकी याचिका में नहीं।')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'इस अंश का उपयोग करके आधार फिर से तैयार करें' })).toBeInTheDocument()
   })
 })
