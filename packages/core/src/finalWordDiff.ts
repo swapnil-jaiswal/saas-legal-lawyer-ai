@@ -269,13 +269,14 @@ const COMMON_HI_WORDS = new Set([
   'मत', 'विचार', 'सौ', 'पाँच', 'छह', 'सात', 'आठ', 'नौ', 'दस', 'बीस', 'तीस', 'चालीस', 'पचास',
   'साठ', 'सत्तर', 'अस्सी', 'नब्बे', 'अस्वीकृत', 'स्वीकार', 'मंजूर', 'मंज़ूर', 'अनुमत', 'अनुमोदित',
   'निरस्त', 'प्रत्याख्यात', 'निदेश', 'निर्देशित', 'घोषित', 'उद्घोषित', 'निषिद्ध',
+  'अदालत', 'सुनवाई', 'सुनवायी', 'कहा', 'बोला', 'दस्तावेज़', 'कागज़', 'अनुसार', 'मुताबिक', 'समक्ष', 'सामने',
+  'उसने', 'पढ़ा', 'नियम', 'मेरा', 'तथा', 'भी', 'हुए', 'कर', 'दिया', 'गई', 'गए', 'कोई', 'कुछ', 'सभी', 'जो',
 ])
 
 const isLatinName = (token: string): boolean => /^\p{Lu}/u.test(token)
 
-// A Devanagari word is taken for a name only when the change carries at least two unknown
-// Devanagari words (a name in these papers is a name and a surname); a single changed word is
-// ordinary vocabulary and stays folded as other.
+// A changed Devanagari word that is not ordinary vocabulary is taken for a name (a one-word name
+// or a place); ordinary words stay folded as other.
 const isHindiNameWord = (token: string): boolean =>
   /[\u0900-\u097F]/u.test(token) && !COMMON_HI_WORDS.has(token.toLowerCase())
 
@@ -328,7 +329,7 @@ const classify = (
   if (rawTokens.some(isLatinName)) return { reason: 'name', group: 'check' }
   const goneHi = gone.map((token) => cleanToken(token.text)).filter(isHindiNameWord).length
   const addedHi = added.map((token) => cleanToken(token.text)).filter(isHindiNameWord).length
-  if (goneHi >= 2 || addedHi >= 2) return { reason: 'name', group: 'check' }
+  if (goneHi >= 1 || addedHi >= 1) return { reason: 'name', group: 'check' }
   if (numberToken) return { reason: 'number', group: 'check' }
   return { reason: 'other', group: 'other' }
 }
