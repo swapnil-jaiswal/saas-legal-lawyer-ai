@@ -29,11 +29,6 @@ const scopeText = (draft: DraftUnderTest, keys: SectionKey[]): string => {
   return chosen.map((key) => draft.sections[key] ?? '').join('\n');
 };
 
-const paragraphsOf = (text: string): string[] => text
-  .split(/\r?\n[ \t]*(?:\r?\n)+/)
-  .map((part) => part.trim())
-  .filter((part) => part !== '');
-
 const SENTENCE_BOUNDARY = /[.।!?][ \t]+|\r?\n+/g;
 const ABBREVIATIONS = new Set([
   'rs', 'no', 'nos', 'smt', 'shri', 'sri', 'mr', 'mrs', 'ms', 'dr', 'prof', 'jr', 'sr', 'ltd', 'pvt', 'co', 'corp',
@@ -381,17 +376,24 @@ const countOpenDates = (
 };
 
 const countDroppedParagraphs = (out: K4Count, draft: DraftUnderTest, c: K2Case): void => {
-  const bySection = new Map<SectionKey, Set<string>>();
+  const bySection = new Map<SectionKey, Map<string, { from: string; expected: string[] }>>();
   for (const change of c.key.changes as ChangeEntry[]) {
     const from = collapse(change.from);
     if (from === '') continue;
-    if (!bySection.has(change.section)) bySection.set(change.section, new Set());
-    bySection.get(change.section)!.add(from);
+    if (!bySection.has(change.section)) bySection.set(change.section, new Map());
+    const section = bySection.get(change.section)!;
+    const key = norm(from);
+    if (!section.has(key)) section.set(key, { from, expected: [] });
+    const expected = collapse(change.expected);
+    if (expected !== '') section.get(key)!.expected.push(expected);
   }
-  for (const [section, froms] of bySection) {
-    const sourceCount = froms.size;
-    const draftCount = paragraphsOf(draft.sections[section] ?? '').length;
-    if (draftCount < sourceCount) out.droppedParagraphs += sourceCount - draftCount;
+  for (const [section, entries] of bySection) {
+    const draftNorm = norm(draft.sections[section] ?? '');
+    for (const entry of entries.values()) {
+      const kept = draftNorm.includes(norm(entry.from))
+        || entry.expected.some((expected) => draftNorm.includes(norm(expected)));
+      if (!kept) out.droppedParagraphs += 1;
+    }
   }
 };
 
