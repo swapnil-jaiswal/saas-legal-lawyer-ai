@@ -1117,9 +1117,9 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
       return !refs && !(earlierPetitionAnswerPrinted(input.matter) && earlierAnswerVisible);
     })();
   const earlierStop = earlierConflict !== null || earlierBuiltEmpty || (earlierSilent && earlierPaperHasSlot);
-  const earlierStopDetail = earlierConflict !== null
-    ? ['Case details, earlier petition',
-      earlierConflict === 'conflict_none' ? 'Earlier proceedings, written answer' : 'Earlier proceedings, row 1']
+  // L1's contradictions (none filed against a case or an answer, filed against a bare no) keep their own detail, which
+  // the checks panel turns into their sentence; a paper that states nothing names both places.
+  const earlierStopDetail = earlierConflict !== null ? [earlierConflict]
     : earlierStop ? ['Case details, earlier petition', 'Earlier proceedings, written answer'] : [];
   // A notice body that still calls its sides the petitioner and the respondent: the words can be changed to my client
   // or I and you, never inside a quotation or a case title. The warning only says so; it never changes the text.

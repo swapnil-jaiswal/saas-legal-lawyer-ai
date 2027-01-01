@@ -28,11 +28,12 @@ describe('an earlier-petition stop in the checks panel', () => {
     expect(screen.getAllByText(stop).length).toBeGreaterThan(0);
   });
 
-  it('shows the none-filed stop message when an earlier case is recorded', () => {
-    render(<ExportChecks gate={gateOf(item(['Case details, earlier petition', 'Earlier proceedings, row 1']))}
-      gateText={gateText} />);
-    const stop = messageIn('en', 'earlier_petition_none_filed');
-    expect(screen.queryByText(gateText('earlier_petition'))).toBeNull();
+  // L1's contradiction keeps its own detail code and sentence (base 238ed8a4).
+  it('shows the none-filed stop sentence when an earlier case is recorded', () => {
+    render(<ExportChecks gate={gateOf(item(['conflict_none_record']))} gateText={gateText} />);
+    const stop = translate('en', 'export_panel.earlier.conflict_none_recorded');
+    // As on the base: the check's own sentence stays, with L1's stop sentence under it.
+    expect(screen.getAllByText(gateText('earlier_petition')).length).toBeGreaterThan(0);
     expect(screen.getAllByText(stop).length).toBeGreaterThan(0);
   });
 

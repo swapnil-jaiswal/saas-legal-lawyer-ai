@@ -153,7 +153,11 @@ function checkRow(row: Row): void {
       const item = earlierItem(g)
       if (row.want === 'block') {
         expect(item?.status).toBe('block')
-        expect(item?.detail).toEqual([...row.places])
+        // L1's contradictions of a stored none_filed keep L1's detail code (base 238ed8a4); the no-statement stop names
+        // both places.
+        const l1Code = row.message === 'no_statement' ? null
+          : row.places.includes('Earlier proceedings, row 1') ? 'conflict_none_record' : 'conflict_none'
+        expect(item?.detail).toEqual(l1Code === null ? [...row.places] : [l1Code])
         expect(g.canExport).toBe(false)
         expect(g.blockedBy).toEqual(['earlier_petition'])
         const out = earlierOf(m, template)

@@ -245,7 +245,7 @@ describe('exportGate', () => {
       caseDetails: { earlierPetition: 'none_filed' }, earlierProceedingRefs: ['Invented case one'] } }))
     const earlier = stopped.items.find((one) => (one.id as string) === 'earlier_petition')
     expect(earlier?.status).toBe('block')
-    expect(earlier?.detail).toEqual(['Case details, earlier petition', 'Earlier proceedings, row 1'])
+    expect(earlier?.detail).toEqual(['conflict_none_record'])
     expect(stopped.canExport).toBe(false)
     const released = exportGate(input({ matter: { ...matter(requiredSections()), paperLayout: 2,
       caseDetails: { earlierPetition: 'none_filed' } } }))
@@ -260,7 +260,7 @@ describe('exportGate', () => {
       interview: [{ key: 'earlier_proceedings', answer: 'Invented W.P. No. 12 of 2020 was dismissed', notApplicable: false, answeredAt: AT }] } }))
     const earlier = g.items.find((one) => (one.id as string) === 'earlier_petition')
     expect(earlier?.status).toBe('block')
-    expect(earlier?.detail).toEqual(['Case details, earlier petition', 'Earlier proceedings, written answer'])
+    expect(earlier?.detail).toEqual(['conflict_none'])
     expect(g.canExport).toBe(false)
   })
 
@@ -283,7 +283,7 @@ describe('exportGate', () => {
       interview: [{ key: 'earlier_proceedings', answer: 'Invented W.P. No. 12 of 2020 was dismissed', notApplicable: false, answeredAt: AT }] } }))
     const earlier = g.items.find((one) => (one.id as string) === 'earlier_petition')
     expect(earlier?.status).toBe('block')
-    expect(earlier?.detail).toEqual(['Case details, earlier petition', 'Earlier proceedings, written answer'])
+    expect(earlier?.detail).toEqual(['conflict_none'])
   })
 
   it('names the recorded earlier case when none_filed disagrees with the case details alone', () => {
@@ -291,7 +291,7 @@ describe('exportGate', () => {
       caseDetails: { earlierPetition: 'none_filed' }, earlierProceedingRefs: ['Invented case one'] } }))
     const earlier = g.items.find((one) => (one.id as string) === 'earlier_petition')
     expect(earlier?.status).toBe('block')
-    expect(earlier?.detail).toEqual(['Case details, earlier petition', 'Earlier proceedings, row 1'])
+    expect(earlier?.detail).toEqual(['conflict_none_record'])
   })
 
   it('warns about an unanswered earlier petition choice when an earlier case is recorded', () => {
