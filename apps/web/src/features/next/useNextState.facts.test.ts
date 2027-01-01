@@ -48,12 +48,12 @@ describe('buildNextState: factsConfirmed and nextNeedsFact', () => {
     expect(nextStep(later).key).toBe('next_step.facts_one');
   });
 
-  it('a fact left out on purpose (not proposed, not confirmed) never counts as waiting', () => {
-    const leftOut = { ...fact('f1', 'proposed'), status: 'left_out' as unknown as 'proposed' };
+  it('each fact counts in exactly one of the two counters, confirmed or proposed', () => {
     const state = stateOf({ parties: named(), bareFacts: 'Invented words.',
-      facts: [fact('f0', 'confirmed'), leftOut] });
+      facts: [fact('f0', 'confirmed'), fact('f1', 'proposed')] });
     expect(state.factsConfirmed).toBe(1);
-    expect(state.factsUnconfirmed).toBe(0);
+    expect(state.factsUnconfirmed).toBe(1);
+    expect(state.factsConfirmed + state.factsUnconfirmed).toBe(2);
     expect(nextStep(state).key).toBe('next_step.before_send');
   });
 

@@ -123,7 +123,7 @@ function nextStepCore(state: NextState): NextStep {
       key: 'next_step.before_send', params: {}, button: 'polish_entry.check_sent' };
   }
   // No confirmed fact yet while the next section to draft needs one: confirm at least one first, or the draft
-  // refuses. A fact left out on purpose is neither proposed nor confirmed, so it never counts as waiting.
+  // refuses. A proposed fact is the one that waits for a check; a confirmed fact satisfies the gate.
   if (state.factsConfirmed === 0 && state.nextNeedsFact === true) {
     return { place: 'facts', stage: 'brief', focus: 'facts', count: Math.max(1, state.factsUnconfirmed),
       key: 'next_step.confirm_one_fact', params: {}, button: 'next_step.btn_check_facts' };

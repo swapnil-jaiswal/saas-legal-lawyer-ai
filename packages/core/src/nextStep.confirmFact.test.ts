@@ -1,5 +1,5 @@
 // The one line before the first send when nothing is drafted and no fact is confirmed yet, for the paper's next
-// section that needs a confirmed fact. A fact left out on purpose never counts as waiting. Only invented data.
+// section that needs a confirmed fact. A proposed fact waits for a check. Only invented data.
 import { describe, expect, it } from 'vitest'
 import { nextStep, type NextState } from './nextStep'
 import { translate } from './i18n'
