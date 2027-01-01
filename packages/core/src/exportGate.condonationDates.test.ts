@@ -38,12 +38,24 @@ const gateOf = (m: MatterBodyV1) => exportGate({
 const item = (g: ReturnType<typeof exportGate>, id: ExportGateItemId) => g.items.find((one) => one.id === id)
 
 describe('the typed order and knowledge dates of a condonation application', () => {
-  it('hold the download while the printed text does not hold them', () => {
+  // Decision: a condonation application warns on dates its printed text does not hold, never blocks, as live.
+  it('warns, never blocks, while the printed text does not hold the typed dates', () => {
     const g = gateOf(matter())
-    expect(item(g, 'dates_not_printed')).toEqual({ id: 'dates_not_printed', status: 'block',
+    expect(item(g, 'dates_not_printed')).toEqual({ id: 'dates_not_printed', status: 'warn',
       detail: ['Date of the order', 'Date of knowledge'] })
-    expect(g.canExport).toBe(false)
-    expect(g.blockedBy).toContain('dates_not_printed')
+    expect(g.blockedBy).not.toContain('dates_not_printed')
+  })
+
+  // Reviewer input: dates in the printed text in these forms are read, and the item never blocks.
+  it('never blocks on a condonation application for a written order date', () => {
+    for (const text of ['The order dated 03.03.26 was passed.',
+      'On 3 March and 9 March 2026 orders were passed.',
+      'The order was passed on third March 2026.',
+      'आदेश दिनांक ०३.०३.२६ को पारित हुआ']) {
+      const g = gateOf(matter(text))
+      expect(item(g, 'dates_not_printed')?.status, text).not.toBe('block')
+      expect(g.blockedBy, text).not.toContain('dates_not_printed')
+    }
   })
 
   it('pass when the printed text holds both dates in words', () => {

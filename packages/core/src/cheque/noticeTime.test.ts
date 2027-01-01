@@ -16,16 +16,29 @@ describe('the 30 days after the return memo', () => {
     expect(noticeTimeIssue(values({ notice_date: '2031-01-31' }), today)).toBeNull()
   })
 
-  it('day 31 is late, with the notice date and its last day', () => {
+  // Decision: a notice dated beyond the last day when counted only from the return memo is may-be-late, never
+  // certainly late; a truly late notice stays late.
+  it('day 31 is may-be-late when counted only from the return memo', () => {
     expect(noticeTimeIssue(values({ notice_date: '2031-02-01' }), today))
-      .toEqual({ kind: 'late', noticeDate: '2031-02-01', lastDay: '2031-01-31' })
+      .toEqual({ kind: 'maybe_late', noticeDate: '2031-02-01', lastDay: '2031-01-31' })
   })
 
   it('counts over a month end', () => {
     const monthEnd = { return_memo_date: '2031-01-31', notice_date: '2031-03-02' }
     expect(noticeTimeIssue(monthEnd, today)).toBeNull()
     expect(noticeTimeIssue({ ...monthEnd, notice_date: '2031-03-03' }, today))
-      .toEqual({ kind: 'late', noticeDate: '2031-03-03', lastDay: '2031-03-02' })
+      .toEqual({ kind: 'maybe_late', noticeDate: '2031-03-03', lastDay: '2031-03-02' })
+  })
+
+  // Reviewer input: return memo only, notice beyond its last day is may-be-late; with the information date
+  // filled the same late notice stays late.
+  it('calls a return-memo-only late notice may-be-late and a truly late notice late', () => {
+    const counted = { return_memo_date: '2026-10-01', bank_information_date: '', notice_date: '2026-11-05' }
+    expect(noticeTimeIssue(counted, '2026-12-01'))
+      .toEqual({ kind: 'maybe_late', noticeDate: '2026-11-05', lastDay: '2026-10-31' })
+    const late = { return_memo_date: '2026-10-01', bank_information_date: '2026-10-01', notice_date: '2026-11-05' }
+    expect(noticeTimeIssue(late, '2026-12-01'))
+      .toEqual({ kind: 'late', noticeDate: '2026-11-05', lastDay: '2026-10-31' })
   })
 })
 

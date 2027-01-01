@@ -127,23 +127,23 @@ describe('numbers read from the cause title whole', () => {
     expect(ticked('Respondent 1 व 2')).toEqual(['r1', 'r2'])
     expect(ticked('Respondent 1 से 3')).toEqual(['r1', 'r2', 'pr1'])
   })
-  it('ticks the whole side when a number cannot be read', () => {
-    expect(ticked('Respondent No. 0')).toEqual(['r1', 'r2', 'pr1'])
-    expect(ticked('Petitioner No. one')).toEqual(['p1', 'p2'])
+  it('ticks nobody when a number cannot be read', () => {
+    expect(ticked('Respondent No. 0')).toEqual([])
+    expect(ticked('Petitioner No. one')).toEqual([])
   })
-  it('ticks the whole side when a number is followed by letters', () => {
+  it('ticks nobody when a number is followed by an ordinal ending', () => {
     for (const words of ['Respondent No. 2a', 'Respondent No. 1st', 'Respondent No. 12th']) {
-      expect(ticked(words), words).toEqual(['r1', 'r2', 'pr1'])
+      expect(ticked(words), words).toEqual([])
     }
   })
-  it('stops the list at the other side’s word', () => {
+  it('ticks nobody when the list names the other side as well', () => {
     const p3 = party('p3', 'petitioner', 3, 'Invented Kiran')
     const tick = (counselFor: string): readonly string[] =>
       readVakalatnamaFields({ ...emptyMatter(), parties: [P1, P2, p3, R1, R2, proforma],
         caseDetails: { counselFor } }).clients
-    expect(tick('Petitioner No. 1 and Respondent No. 2')).toEqual(['p1'])
-    expect(tick('Petitioners No. 1 and 2 and Respondent No. 3')).toEqual(['p1', 'p2'])
-    expect(tick('याचिकाकर्ता सं. 1 एवं प्रतिवादी सं. 2')).toEqual(['p1'])
-    expect(tick('Respondent No. 1 and Petitioner No. 2')).toEqual(['r1'])
+    expect(tick('Petitioner No. 1 and Respondent No. 2')).toEqual([])
+    expect(tick('Petitioners No. 1 and 2 and Respondent No. 3')).toEqual([])
+    expect(tick('याचिकाकर्ता सं. 1 एवं प्रतिवादी सं. 2')).toEqual([])
+    expect(tick('Respondent No. 1 and Petitioner No. 2')).toEqual([])
   })
 })

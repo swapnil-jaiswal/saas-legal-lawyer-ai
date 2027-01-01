@@ -7,6 +7,8 @@ import { chequeDates } from './rules'
 export type NoticeTimeIssue =
   /** The typed notice date is after the last day the rules give. */
   | { kind: 'late'; noticeDate: IsoDate; lastDay: IsoDate }
+  /** The notice date is after the last day only when counted from the return memo: not certainly late. */
+  | { kind: 'maybe_late'; noticeDate: IsoDate; lastDay: IsoDate }
   /** A typed date cannot be used, so the dates cannot be right. */
   | { kind: 'date_problem'; problem: ChequeDateProblem }
   /** The dates needed to check the notice time are not there. */
@@ -27,7 +29,9 @@ export const noticeTimeIssue = (values: ChequeDateValues, today: IsoDate,
   if (notice === undefined) return { kind: 'unchecked' }
   const typedNotice = (values.notice_date ?? '').trim()
   if (notice.day !== null && (notice.status === 'done_late' || view.warnings.includes('notice_planned_late'))) {
-    return { kind: 'late', noticeDate: notice.doneOn ?? typedNotice, lastDay: notice.day }
+    const issue = { noticeDate: notice.doneOn ?? typedNotice, lastDay: notice.day }
+    // Counted only from the return memo, the notice is not certainly late: it may be late, never out of time.
+    return notice.counted?.returnMemoUsed === true ? { kind: 'maybe_late', ...issue } : { kind: 'late', ...issue }
   }
   if (notice.status === 'done_in_time') return null
   // A notice dated on or before the last day is in time, also when it is dated ahead.

@@ -9,6 +9,8 @@ export interface DraftAllItem {
   json: string;
   /** Null when nothing will be added to this body before it is sent. */
   note: string | null;
+  /** True when this body has a warning that its own section sheet would show, so it is checked there first. */
+  check: boolean;
 }
 
 export type DraftAllPhase = 'idle' | 'preview' | 'running' | 'paused' | 'stopped' | 'done';
@@ -34,11 +36,13 @@ export interface DraftAllView {
   next: DraftAllNext | null;
   /** True while the run waits for the answer about adding judgments before Grounds. */
   askJudgments: boolean;
+  /** True when at least one listed body needs a check in its own sheet; Confirm and send all is then not offered. */
+  blocked: boolean;
 }
 
 export const IDLE_DRAFT_ALL: DraftAllView = {
   phase: 'idle', items: [], current: null, done: 0, total: 0, message: null, canGoOn: false, canStop: false,
-  next: null, askJudgments: false,
+  next: null, askJudgments: false, blocked: false,
 };
 
 type Listener = () => void;
@@ -71,11 +75,16 @@ export interface DraftAllControl {
 
 let control: DraftAllControl | null = null;
 
-/** Registers the live hook's control; the returned function unregisters it when the hook goes away. */
-export const registerDraftAll = (next: DraftAllControl): (() => void) => {
+/**
+ * Registers the live hook's control; the returned function unregisters it when the hook goes away and says whether
+ * this registration was still the live one, so only the live hook resets the shared view.
+ */
+export const registerDraftAll = (next: DraftAllControl): (() => boolean) => {
   control = next;
   return () => {
-    if (control === next) control = null;
+    if (control !== next) return false;
+    control = null;
+    return true;
   };
 };
 

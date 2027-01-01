@@ -29,9 +29,11 @@ describe('earlierPetitionStatement', () => {
   const answer = { key: 'earlier_proceedings' as const,
     answer: 'The order has not been challenged in any earlier proceeding.', notApplicable: false, answeredAt: '2026-01-05T09:00:00.000Z' }
 
-  it('keeps none_filed when the interview answer says no earlier proceeding, with no recorded case', () => {
+  // Decision: with none_filed chosen, any written answer that is not itself a plain no is a conflict: neither
+  // line prints and the existing conflict warning stands.
+  it('calls none_filed with a written sentence answer a conflict, with no recorded case', () => {
     const m = matter({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer] })
-    expect(earlierPetitionStatement(m)).toBe('none_filed')
+    expect(earlierPetitionStatement(m)).toBe('conflict')
   })
 
   it('still calls none_filed a conflict when an earlier case is recorded', () => {
@@ -40,13 +42,15 @@ describe('earlierPetitionStatement', () => {
     expect(earlierPetitionStatement(m)).toBe('conflict')
   })
 
-  it('reads a written no answer as none_filed when the choice was not made', () => {
-    expect(earlierPetitionStatement(matter({ paperLayout: 2, interview: [answer] }))).toBe('none_filed')
+  // Decision: a written answer sets none_filed only when the whole answer is one of the fixed short list; a
+  // sentence is left open.
+  it('leaves a written sentence answer unread when the choice was not made', () => {
+    expect(earlierPetitionStatement(matter({ paperLayout: 2, interview: [answer] }))).toBe('unset')
   })
 
-  it('reads a written Hindi no answer as none_filed when the choice was not made', () => {
+  it('leaves a written Hindi sentence answer unread when the choice was not made', () => {
     const hindi = { ...answer, answer: 'इस आदेश को किसी पूर्व कार्यवाही में चुनौती नहीं दी गई है।' }
-    expect(earlierPetitionStatement(matter({ paperLayout: 2, interview: [hindi] }))).toBe('none_filed')
+    expect(earlierPetitionStatement(matter({ paperLayout: 2, interview: [hindi] }))).toBe('unset')
   })
 
   it('leaves an affirmative written answer unanswered without a filed choice', () => {
@@ -102,7 +106,7 @@ describe('earlierPetitionStatement', () => {
   })
 
   it.each([
-    'No', 'None', 'No earlier petition was filed.', 'नहीं', 'कोई नहीं',
+    'No', 'No.', 'None', 'None filed', 'Nil', 'नहीं', 'नहीं।', 'कोई नहीं',
   ])('reads a plain no as none_filed when the choice was not made: %j', (text) => {
     const m = matter({ paperLayout: 2, interview: [{ ...answer, answer: text }] })
     expect(earlierPetitionChoice(m)).toBe('none_filed')
@@ -165,9 +169,43 @@ describe('earlierPetitionChoice: a written answer on a new draft', () => {
     expect(earlierPetitionChoice(asked(answer))).toBe(wanted)
   })
 
-  it('states none_filed for a new draft with a written no answer, and prints the answer', () => {
+  // Decision: an answer that produced the none_filed choice is not printed again as its own paragraph.
+  it('states none_filed for a new draft with a written no answer, and does not print that answer again', () => {
     expect(earlierPetitionStatement(asked('No'))).toBe('none_filed')
-    expect(earlierPetitionAnswerPrinted(asked('No'))).toBe(true)
+    expect(earlierPetitionAnswerPrinted(asked('No'))).toBe(false)
+  })
+
+  it('still prints a written answer that did not produce a none_filed choice', () => {
+    const filed = matter({ paperLayout: 2, caseDetails: { earlierPetition: 'filed' },
+      earlierProceedingRefs: ['Invented W.P. No. 12 of 2024'], interview: written('Invented written answer.') })
+    expect(earlierPetitionStatement(filed)).toBe('filed')
+    expect(earlierPetitionAnswerPrinted(filed)).toBe(true)
+  })
+
+  // Decision: with none_filed chosen, a written answer that is not itself a plain no is a conflict.
+  it.each([
+    'Yes. Writ Petition No. 123 of 2024 against the same order was dismissed on 3 March 2025.',
+    'I filed an earlier petition on 4 May.',
+    'मैंने 4 मई को पहले एक याचिका दायर की थी।',
+    'The order has not been challenged.',
+    'No earlier petition was not filed',
+  ])('calls none_filed with a written non-plain-no answer a conflict: %j', (text) => {
+    const m = matter({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: written(text) })
+    expect(earlierPetitionStatement(m)).toBe('conflict')
+    expect(earlierPetitionAnswerPrinted(m)).toBe(false)
+  })
+
+  it('keeps none_filed with a fixed-list written no answer and no recorded case', () => {
+    for (const text of ['No', 'No.', 'None', 'None filed', 'Nil', 'नहीं', 'नहीं।', 'कोई नहीं']) {
+      const m = matter({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: written(text) })
+      expect(earlierPetitionStatement(m), text).toBe('none_filed')
+      expect(earlierPetitionAnswerPrinted(m), text).toBe(false)
+    }
+  })
+
+  it('keeps an old draft with none_filed and a written sentence answer as live', () => {
+    const m = matter({ caseDetails: { earlierPetition: 'none_filed' }, interview: written('The order has not been challenged.') })
+    expect(earlierPetitionStatement(m)).toBe('conflict')
   })
 
   it('leaves an old draft with the same written no answer as no choice', () => {

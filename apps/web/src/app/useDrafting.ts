@@ -54,7 +54,13 @@ import { indiaDay } from '@arzi/core/indiaTime';
 import { contextLang, resolveContextText } from '@arzi/core/contextRefs';
 import { draftNumerals } from '@arzi/core/draftLanguage';
 import { basisOf } from '@arzi/core/oneBasis';
-import { useT } from '../i18n/language';
+import { useT, useUiLang } from '../i18n/language';
+import { previewMask, suggestNames, visibleNameParts } from '@arzi/core/masking';
+import { textOfBody } from '../drafting/bodyText';
+import { extractText } from '../drafting/runExtract';
+import { suggestHindiNames } from '../features/hindi/hindiNames';
+import { blockLine } from '@arzi/core/referencePapers/coverageText';
+import type { DraftBlock } from '@arzi/core/referencePapers/contract';
 import { UI_CATALOGUE, translate } from '@arzi/core/i18n';
 import type { T } from '../contractNext';
 import type { UnsavedEdits } from './unsavedEdits';
@@ -340,6 +346,8 @@ export interface DraftingOptions {
   applyGuardedMatter?(guarded: MatterBodyV1, base: MatterBodyV1): boolean;
   /** The paper's name questions: saved choices, leaves, and the card that holds a request while a word is open. */
   nameGate?: NameGate;
+  /** Why reference papers hold drafting now, from the workspace's gate; empty or absent lets drafting go on. */
+  papersBlocks?: readonly DraftBlock[] | (() => readonly DraftBlock[]);
   /** Opens the Preview the facts are read from. Used once the name card is answered, so the paid call still waits for
    *  the advocate's own press on the text as it now stands. Absent: the reading runs again by itself. */
   openExtractPreview?(): void;
@@ -597,6 +605,9 @@ export const buildDocRequest = (i: { matter: MatterBodyV1; matterId: string; doc
 export const useDrafting = (o: DraftingOptions): Drafting => {
   // Every answer this hook gives is a catalogue line, read in the interface language the workspace is showing.
   const t = useT();
+  const uiLang = useUiLang();
+  const papersBlocksRef = useRef(o.papersBlocks);
+  papersBlocksRef.current = o.papersBlocks;
   const { matterId, matter, template, runSectionFn, runExtractFn, core, client, deps, passageText, passageState,
     currentLine, editLine, refreshMe, signal, abortRequest, docType: chosenDocType, unsaved = null, keptStore = null,
     people = null, caseBlockedMessage = null, applyGuardedMatter, nameGate } = o;
@@ -1214,7 +1225,33 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   }
   const batchRef = useRef<BatchState | null>(null);
   const batchStop = useRef(false);
+  // True while this hook is mounted and its registration live: a closed draft's late answer never writes the panel.
+  const live = useRef(true);
+  // The revision and text of each context section as the run itself wrote it, so a later edit stops the next send.
+  const runWrote = useRef<Map<ModelSectionId, { rev: number; text: string }> | null>(null);
+  const wordsNowOf = (m: MatterBodyV1, sectionId: ModelSectionId): { rev: number; text: string } | null => {
+    const revision = revisionInForce(m.sections[sectionId]);
+    if (revision === null) return null;
+    return { rev: revision.rev, text: revision.paragraphs.map((p) => p.text).join('\n') };
+  };
+  // The same checks the single section's sheet shows: visible parts of a registered name, number warnings, and names
+  // the register does not hold.
+  const needsCheckOf = useCallback((m: MatterBodyV1, json: string): boolean => {
+    const words = textOfBody(json);
+    if (visibleNameParts(words, m.parties).length > 0) return true;
+    if (previewMask(words, core.buildMaskMapFromParties(m.parties)).warnings.length > 0) return true;
+    const known = new Set(m.parties.flatMap((party) => [party.name, ...party.aliases]).map((name) => name.toLowerCase()));
+    const source = extractText(m);
+    return [...suggestNames(source), ...suggestHindiNames(source)].some((name) => !known.has(name.toLowerCase()));
+  }, [core]);
+  const papersHold = useCallback((): string | null => {
+    const given = papersBlocksRef.current;
+    const blocks = typeof given === 'function' ? given() : given ?? [];
+    return blocks.length === 0 ? null
+      : [t('reference_papers.block_heading'), ...blocks.map((block) => blockLine(uiLang, block))].join(' ');
+  }, [t, uiLang]);
   const publishBatch = useCallback((b: BatchState): void => {
+    if (!live.current || stopped()) return;
     batchRef.current = b;
     const nextId = b.phase === 'stopped' && b.done > 0
       ? b.order.find((id) => !b.sent.has(id) && !hasWordsNow(latest.current, id)) ?? null
@@ -1224,9 +1261,10 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     const view: DraftAllView = {
       phase: b.phase, items: b.items, current: b.current, done: b.done, total: b.total, message: b.message,
       canGoOn: b.canGoOn, canStop: b.phase === 'running', next, askJudgments: b.askJudgments === true,
+      blocked: b.items.some((item) => item.check),
     };
     setDraftAll(view);
-  }, []);
+  }, [stopped]);
   const hasWordsNow = (m: MatterBodyV1, sectionId: ModelSectionId): boolean => {
     const revision = revisionInForce(m.sections[sectionId]);
     return revision !== null && revision.paragraphs.some(paragraphPrints);
@@ -1297,6 +1335,11 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setError(extractingRef.current ? t(WAIT_FOR_EXTRACTION) : t(WAIT_TO_SEND));
       return;
     }
+    const held = papersHold();
+    if (held !== null) {
+      setError(held);
+      return;
+    }
     clearStatus();
     setFault(null);
     setPreview(null);
@@ -1329,16 +1372,19 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       }
       const title = definition?.sections.find((one) => one.key === sectionId)?.title ?? sectionId;
       items.push({ sectionId, title: titleInLang(title), json: built.preview.json,
-        note: noteOf(m, definition, order, sectionId) });
+        note: noteOf(m, definition, order, sectionId), check: needsCheckOf(m, built.preview.json) });
       previews.set(sectionId, built.preview);
     }
     const sent = batchRef.current?.sent ?? new Set<ModelSectionId>();
+    const blocked = items.some((item) => item.check);
     publishBatch({ phase: 'preview', order, items, previews, done: 0, total: order.length, current: null,
-      message: null, canGoOn: false, sent, judgmentsAsked: batchRef.current?.judgmentsAsked });
-  }, [buildBatchOne, chosenDocType, clearStatus, deps, noteOf, publishBatch, t, titleInLang]);
+      message: blocked ? t('sections.draft_all.check_message') : null, canGoOn: false, sent,
+      judgmentsAsked: batchRef.current?.judgmentsAsked });
+  }, [buildBatchOne, chosenDocType, clearStatus, deps, needsCheckOf, noteOf, papersHold, publishBatch, t, titleInLang]);
 
   const startDraftAll = useCallback((): void => {
     batchStop.current = false;
+    runWrote.current = null;
     if (batchRef.current !== null) batchRef.current = null;
     openBatchPreview();
   }, [openBatchPreview]);
@@ -1360,6 +1406,14 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     running.current = true;
     let done = b.done;
     const sent = b.sent;
+    if (runWrote.current === null) runWrote.current = new Map();
+    const written = runWrote.current;
+    for (const id of Object.keys(latest.current.sections) as ModelSectionId[]) {
+      if (!written.has(id)) {
+        const w = wordsNowOf(latest.current, id);
+        if (w !== null) written.set(id, w);
+      }
+    }
     publishBatch({ ...b, phase: 'running', current: sections[0] ?? null, done, message: null, canGoOn: false,
       askJudgments: false });
     const stopWith = (message: string, canGoOn: boolean, phase: DraftAllPhase): void => {
@@ -1383,6 +1437,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
           return;
         }
       }
+      const held = papersHold();
+      if (held !== null) { setError(held); stopWith(held, true, 'stopped'); return; }
       setBusy(sectionId);
       publishBatch({ ...b, phase: 'running', current: sectionId, done, message: null, canGoOn: false,
         askJudgments: false });
@@ -1420,9 +1476,32 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
         showPreviewRef.current(sectionId, null);
         return;
       }
+      if (!hasWordsNow(latest.current, sectionId)) {
+        const typeNow = chosenDocType ?? latest.current.docTypeId;
+        const defNow = definitionFor(typeNow ?? 'petition');
+        const contextKeys = defNow?.sections.find((one) => one.key === sectionId)?.contextFrom ?? [];
+        const contextEdited = contextKeys.some((key) => {
+          const before = written.get(key as ModelSectionId);
+          if (before === undefined) return false;
+          const now = wordsNowOf(latest.current, key as ModelSectionId);
+          return now !== null && (now.rev !== before.rev || now.text !== before.text);
+        });
+        if (contextEdited) {
+          stopWith(t('sections.draft_all.changed'), true, 'paused');
+          showPreviewRef.current(sectionId, null);
+          return;
+        }
+        if (needsCheckOf(latest.current, built.preview.json)) {
+          stopWith(t('sections.draft_all.check_note'), true, 'paused');
+          showPreviewRef.current(sectionId, null);
+          return;
+        }
+      }
       sent.add(sectionId);
       const outcome = await sendPreview(built.preview, true, (next) => { latest.current = next; });
       if (outcome === 'ok') {
+        const wroteNow = wordsNowOf(latest.current, sectionId);
+        if (wroteNow !== null) written.set(sectionId, wroteNow);
         if (hasWordsNow(latest.current, sectionId)) { done += 1; continue; }
         sent.delete(sectionId);
         stopWith(t('sections.draft_all.stopped'), true, 'stopped');
@@ -1437,7 +1516,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     running.current = false;
     publishBatch({ ...b, phase: 'done', current: null, done, message: t('sections.draft_all.done'), canGoOn: false,
       askJudgments: false });
-  }, [buildBatchOne, chosenDocType, deps, passageText, possibleNamesOf, publishBatch, sendPreview, stopped, t]);
+  }, [buildBatchOne, chosenDocType, deps, needsCheckOf, papersHold, passageText, possibleNamesOf, publishBatch,
+    sendPreview, stopped, t]);
 
   const addJudgmentsDraftAll = useCallback((): void => {
     const b = batchRef.current;
@@ -1456,13 +1536,16 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   const confirmDraftAll = useCallback((): void => {
     const b = batchRef.current;
     if (b === null || b.phase !== 'preview' || running.current) return;
+    if (b.items.some((item) => item.check)) return;
+    const held = papersHold();
+    if (held !== null) { setError(held); return; }
     const sections = b.order.filter((id) => !b.sent.has(id) && !hasWordsNow(latest.current, id));
     if (sections.length === 0) {
       publishBatch({ ...b, phase: 'done', message: t('sections.draft_all.done') });
       return;
     }
     void runBatch(b, sections);
-  }, [publishBatch, runBatch, t]);
+  }, [papersHold, publishBatch, runBatch, t]);
 
   const stopDraftAll = useCallback((): void => {
     batchStop.current = true;
@@ -1489,9 +1572,11 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
 
   const previewSectionDraftAll = useCallback((sectionId: ModelSectionId): boolean => {
     if (running.current || stopped()) return false;
+    const held = papersHold();
+    if (held !== null) { setError(held); return false; }
     showPreviewRef.current(sectionId, null);
     return true;
-  }, [stopped]);
+  }, [papersHold, stopped]);
 
   const draftAllControlRef = useRef({ start: startDraftAll, stop: stopDraftAll, goOn: goOnDraftAll, cancel: cancelDraftAll,
     confirm: confirmDraftAll, addJudgments: addJudgmentsDraftAll, withoutJudgments: withoutJudgmentsDraftAll,
@@ -1500,6 +1585,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     confirm: confirmDraftAll, addJudgments: addJudgmentsDraftAll, withoutJudgments: withoutJudgmentsDraftAll,
     previewSection: previewSectionDraftAll };
   useEffect(() => {
+    live.current = true;
     const off = registerDraftAll({
       start: () => draftAllControlRef.current.start(),
       stop: () => draftAllControlRef.current.stop(),
@@ -1511,10 +1597,11 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       previewSection: (sectionId) => draftAllControlRef.current.previewSection(sectionId),
     });
     return () => {
-      off();
+      live.current = false;
+      const wasCurrent = off();
       batchStop.current = true;
       batchRef.current = null;
-      setDraftAll(IDLE_DRAFT_ALL);
+      if (wasCurrent) setDraftAll(IDLE_DRAFT_ALL);
     };
   }, []);
 

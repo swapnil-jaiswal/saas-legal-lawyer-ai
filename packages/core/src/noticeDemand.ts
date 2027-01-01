@@ -225,6 +225,10 @@ const clearDemandOfParagraph = (paragraph: string): { blank: boolean } | null =>
   return null
 }
 
+/** True when the body holds a recognized demand whose sum place is still blank. */
+export const demandAmountBlank = (texts: readonly string[]): boolean =>
+  texts.some((text) => clearDemandOfParagraph(text)?.blank === true);
+
 /** Clear, unclear or none, judged over the whole body. */
 export const demandState = (texts: readonly string[]): DemandState => {
   if (!has15Days(texts.join('\n'))) return 'none'

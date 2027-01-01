@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { DraftAllPanel } from './DraftAllPanel';
+import { UiLangProvider } from '../../i18n/language';
 import { draftAllActions, resetDraftAllStore, setDraftAll, IDLE_DRAFT_ALL } from '../../app/draftAllStore';
 
 vi.mock('../../app/draftAllStore', async (original) => {
@@ -21,8 +22,8 @@ describe('DraftAllPanel', () => {
 
   it('lists each request body with its note, the count line and progress', () => {
     setDraftAll({ ...IDLE_DRAFT_ALL, phase: 'preview', total: 2, done: 0, items: [
-      { sectionId: 'facts', title: 'Facts', json: '{"sectionId":"facts"}', note: null },
-      { sectionId: 'grounds', title: 'Grounds', json: '{"sectionId":"grounds"}', note: 'Words from Facts will be added before this section is sent.' },
+      { sectionId: 'facts', title: 'Facts', json: '{"sectionId":"facts"}', note: null, check: false },
+      { sectionId: 'grounds', title: 'Grounds', json: '{"sectionId":"grounds"}', note: 'Words from Facts will be added before this section is sent.', check: false },
     ] });
     render(<DraftAllPanel />);
     expect(screen.getByText('2 sections will be drafted, one request each.')).toBeInTheDocument();
@@ -34,7 +35,7 @@ describe('DraftAllPanel', () => {
 
   it('says plainly that later sections also carry text drafted earlier and marked passages', () => {
     setDraftAll({ ...IDLE_DRAFT_ALL, phase: 'preview', total: 1, done: 0, items: [
-      { sectionId: 'facts', title: 'Facts', json: '{"sectionId":"facts"}', note: null },
+      { sectionId: 'facts', title: 'Facts', json: '{"sectionId":"facts"}', note: null, check: false },
     ] });
     render(<DraftAllPanel />);
     expect(screen.getByText(/later sections also carry text drafted earlier in the run and marked passages/i))
@@ -65,6 +66,28 @@ describe('DraftAllPanel', () => {
     expect(draftAllActions.goOn).toHaveBeenCalledTimes(1);
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(draftAllActions.cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('withholds Confirm and send all when a listed body needs a check and opens that section\'s own sheet', async () => {
+    setDraftAll({ ...IDLE_DRAFT_ALL, phase: 'preview', total: 2, done: 0, blocked: true, items: [
+      { sectionId: 'facts', title: 'Facts', json: '{"sectionId":"facts"}', note: null, check: true },
+      { sectionId: 'grounds', title: 'Grounds', json: '{"sectionId":"grounds"}', note: null, check: false },
+    ] });
+    render(<DraftAllPanel />);
+    expect(screen.queryByRole('button', { name: 'Confirm and send all' })).not.toBeInTheDocument();
+    expect(screen.getByText(/needs a check/i)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Open Facts' }));
+    expect(draftAllActions.previewSection).toHaveBeenCalledWith('facts');
+    expect(draftAllActions.confirm).not.toHaveBeenCalled();
+  });
+
+  it('names the checked section and its button in Hindi', () => {
+    setDraftAll({ ...IDLE_DRAFT_ALL, phase: 'preview', total: 1, done: 0, blocked: true, items: [
+      { sectionId: 'facts', title: 'तथ्य', json: '{"sectionId":"facts"}', note: null, check: true },
+    ] });
+    render(<UiLangProvider value="hi"><DraftAllPanel /></UiLangProvider>);
+    expect(screen.queryByRole('button', { name: 'पुष्टि करके सभी भेजें' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'तथ्य खोलें' })).toBeInTheDocument();
   });
 
   it('offers the next section after one was drafted and only opens its preview', async () => {

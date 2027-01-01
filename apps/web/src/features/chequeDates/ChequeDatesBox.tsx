@@ -74,7 +74,11 @@ const statusSentence = (step: ChequeStep, today: IsoDate, settings: ChequeDateSe
     if (step.status === 'done_late') return step.counted?.returnMemoUsed === true ? t('cheque.status.done_late_memo', date) : t('cheque.status.done_late', date);
     return step.id === 'notice' && settings.noticeMustBe === 'sent' ? t('cheque.status.notice_in_time', date) : t('cheque.status.done_in_time', date);
   }
-  if (step.status === 'disputed' && step.disputedUntil !== null) return t('cheque.status.disputed', { date: words(step.disputedUntil) });
+  if (step.status === 'disputed' && step.disputedUntil !== null) {
+    return step.id === 'complaint_by'
+      ? t('cheque.status.complaint_disputed', { date: words(step.disputedUntil) })
+      : t('cheque.status.disputed', { date: words(step.disputedUntil) });
+  }
   if (step.status === 'closed') return t('cheque.status.closed');
   if (step.id === 'complaint_from' && step.status === 'ahead') return today >= step.day ? t('cheque.status.from') : t('cheque.status.not_yet');
   if (step.id === 'pay') return step.status === 'passed' ? t('cheque.status.pay_over') : t('cheque.status.pay_running');

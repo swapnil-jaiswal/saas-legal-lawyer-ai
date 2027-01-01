@@ -401,6 +401,21 @@ export const sectionsWords: UiCatalogue = {
     hi: 'पूर्वावलोकन के बाद अनुरोध बदल गया। उसे देखें और पुष्टि करके भेजें दबाएँ।',
   },
   // translator: check
+  'sections.draft_all.check_note': {
+    en: 'This section has a warning that needs a check before it is sent. Open it and see the warning, hide the word or tick to confirm.',
+    hi: 'इस खंड को भेजने से पहले एक चेतावनी की जाँच चाहिए। इसे खोलें, चेतावनी देखें, शब्द छिपाएँ या पुष्टि के लिए निशान लगाएँ।',
+  },
+  // translator: check
+  'sections.draft_all.check_message': {
+    en: 'Some sections have a warning that needs a check in their own sheet. Confirm and send all is not offered until each is checked there.',
+    hi: 'कुछ खंडों में ऐसी चेतावनी है जिसकी जाँच उनकी अपनी शीट में चाहिए। जब तक हर एक वहाँ जाँचा न जाए, पुष्टि करके सभी भेजें नहीं दिया जाता।',
+  },
+  // translator: check
+  'sections.draft_all.open_section': {
+    en: 'Open {section}',
+    hi: '{section} खोलें',
+  },
+  // translator: check
   'sections.draft_all.names': {
     en: 'A name question or a new name came up. Answer it before going on.',
     hi: 'नाम का प्रश्न या नया नाम आया है। आगे बढ़ने से पहले उसका उत्तर दें।',

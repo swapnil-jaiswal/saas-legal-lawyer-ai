@@ -14,9 +14,11 @@ export interface NextLineProps {
   /** The stage on screen: on Check the Download button itself is the one filled button, so a download step keeps its words alone.
    * The workspace's own stage adds the Authorities screen, which never draws a download. */
   stage?: NextStage | 'authorities';
+  /** Set while the facts are being read: the line's button waits so a held Enter never opens a second sheet. */
+  busy?: boolean;
 }
 
-export function NextLine({ state, t, onGo, onAlt, stage }: NextLineProps) {
+export function NextLine({ state, t, onGo, onAlt, stage, busy = false }: NextLineProps) {
   const step = nextStep(state);
   const line = t(step.key, step.params);
   const onCheck = stage === 'check';
@@ -50,7 +52,8 @@ export function NextLine({ state, t, onGo, onAlt, stage }: NextLineProps) {
   return (
     <div ref={setBar} className="next-line" data-next-place={step.place} data-next-focus={step.focus}>
       <p className="next-line__text">{line}</p>
-      <button type="button" className="btn-primary next-line__go" onClick={() => onGo(step)}>{label}</button>
+      <button type="button" className="btn-primary next-line__go" disabled={busy}
+        onClick={() => { if (!busy) onGo(step); }}>{label}</button>
       {step.alt === 'draft_without_judgments' && onAlt !== undefined ? (
         <a href="#draft-without-judgments" className="next-line__alt"
           onClick={(event) => { event.preventDefault(); onAlt(step); }}>

@@ -458,9 +458,10 @@ describe('exportGate: the texts the file prints', () => {
     for (const refs of [[], ['A made-up earlier matter']]) {
       expect(item(answered('filed', refs), 'citations')?.detail, String(refs.length)).toEqual(['Earlier proceedings, written answer'])
     }
-    // A new draft: with no choice the advocate's answer still prints; none_filed prints the template statement and it.
+    // A new draft: with no choice the advocate's answer still prints; none_filed with a sentence answer is a
+    // conflict and prints neither line, so nothing is read.
     expect(item(answered(undefined, [], 2), 'citations')?.detail).toEqual(['Earlier proceedings, written answer'])
-    expect(item(answered('none_filed', [], 2), 'citations')?.detail).toEqual(['Earlier proceedings, written answer'])
+    expect(item(answered('none_filed', [], 2), 'citations')?.detail).toEqual([])
     // An old draft: no choice, or a choice the record contradicts, prints nothing, so nothing is read.
     for (const choice of [undefined, 'none_filed'] as const) {
       expect(item(answered(choice, []), 'citations')?.detail, String(choice)).toEqual([])

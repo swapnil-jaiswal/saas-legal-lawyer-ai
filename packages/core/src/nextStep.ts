@@ -99,14 +99,15 @@ function nextStepCore(state: NextState): NextStep {
     return { place: 'order', stage: 'brief', focus: 'order', count: 1,
       key: 'next_step.first_visit', params: {}, button: 'next_step.btn_start_first' };
   }
-  const sides = state.petitioners + state.respondents;
-  // Order and facts given, no party: both sides first, so their names are hidden before anything is sent.
-  if (sides === 0) {
+  // Order and facts given, no party on either side: both sides first, so their names are hidden before anything is sent.
+  if (state.petitioners === 0 && state.respondents === 0) {
     return { place: 'parties', stage: 'brief', focus: 'petitioner', count: 2,
       key: 'next_step.both_sides', params: {}, button: 'next_step.btn_add_parties' };
   }
-  // One side only: only for papers with a cause title or two sides; the paper's own word for the missing side.
-  if (sides === 1 && (state.hasTwoSides ?? state.docKind !== 'vakalatnama')) {
+  // One side has no named party, however many the other side has: only for papers with a cause title or two sides; the
+  // paper's own word for the missing side.
+  if ((state.petitioners === 0 || state.respondents === 0)
+    && (state.hasTwoSides ?? state.docKind !== 'vakalatnama')) {
     const missing = state.petitioners < 1 ? { word: first, focus: 'petitioner' } : { word: second, focus: 'respondent' };
     return { place: 'parties', stage: 'brief', focus: missing.focus, count: 1,
       key: 'next_step.one_side', params: {},

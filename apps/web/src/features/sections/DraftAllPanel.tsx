@@ -38,12 +38,20 @@ export const DraftAllPanel = () => {
               <strong>{item.title}</strong>
               <pre style={bodyStyle}>{item.json}</pre>
               {item.note === null ? null : <p style={noteStyle}>{item.note}</p>}
+              {item.check ? (
+                <>
+                  <p style={noteStyle}>{t('sections.draft_all.check_note')}</p>
+                  <button type="button" onClick={() => draftAllActions.previewSection(item.sectionId)}>
+                    {t('sections.draft_all.open_section', { section: item.title })}
+                  </button>
+                </>
+              ) : null}
             </li>
           ))}
         </ul>
       ) : null}
       <div style={rowStyle}>
-        {view.phase === 'preview' ? (
+        {view.phase === 'preview' && !view.blocked ? (
           <button type="button" onClick={() => draftAllActions.confirm()}>{t('sections.draft_all.confirm')}</button>
         ) : null}
         {running ? (

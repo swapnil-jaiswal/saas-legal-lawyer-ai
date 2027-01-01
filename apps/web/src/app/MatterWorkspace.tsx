@@ -2173,6 +2173,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     caseBlockedMessage,
     applyGuardedMatter,
     nameGate: nameQuestions.gate,
+    papersBlocks: () => papersBlocks,
     openExtractPreview: () => { setPreviewOpen(true); },
   });
   // The reading of facts is a paid call like a section, and leaving loses its answer the same way.
@@ -2887,13 +2888,6 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const lineLive = nextLineStep.button !== null
     && nextLineStep.place !== 'download' && nextLineStep.place !== 'word_check';
   const goNext = useNextGo({ setStage, setStep, requestReveal, setDraftView });
-  // A step handed by the Continue card opens its place and takes the focus, once per nonce (gf77 point 1).
-  const goStepSeen = useRef(0);
-  useEffect(() => {
-    if (p.goStep === undefined || p.goStep.nonce === goStepSeen.current) return;
-    goStepSeen.current = p.goStep.nonce;
-    goNext(p.goStep.step);
-  }, [p.goStep, goNext]);
 
   // The annexure warnings of this draft, and the details the advocate records: the rules are the ones this device
   // holds for the court the file prints for, while the dismissals and the records belong to the draft's own body and
@@ -3387,8 +3381,12 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // Revising the Grounds with a marked passage: opens the "What will be sent" sheet for a revision of the Grounds with
   // the instruction already written; the advocate may change it, and nothing goes out without Confirm.
   const reviseGrounds = useCallback((title: string): void => {
-    const instruction = t('next_step.revise_grounds_instruction', { title });
-    drafting.setInstruction('grounds', instruction);
+    const sentence = t('next_step.revise_grounds_instruction', { title });
+    const standing = drafting.instructions.grounds ?? '';
+    // Keep the words already typed and add the sentence after them, never twice; the combined words are both what the
+    // box shows and what the draft is asked with.
+    const instruction = withKeepInstruction(standing, sentence);
+    if (instruction !== standing.trim()) drafting.setInstruction('grounds', instruction);
     setStage('draft');
     setDraftView('cards');
     startDraft('grounds', instruction);
@@ -3410,6 +3408,16 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     }
     goNext(step);
   }, [reviseGrounds, goNext, goStage, markedTitle, nextSectionKey, setStage, setStep, setDraftView, startDraft]);
+  // A step handed by the Continue card goes through the very function of the next line's own button, with the step as
+  // the line reads it now, and starts no request of its own; once per nonce (gf77 point 1).
+  const goStepSeen = useRef(0);
+  useEffect(() => {
+    if (p.goStep === undefined || p.goStep.nonce === goStepSeen.current) return;
+    goStepSeen.current = p.goStep.nonce;
+    const saved = p.goStep.step;
+    const live = nextLineStep.place === saved.place && nextLineStep.key === saved.key ? nextLineStep : saved;
+    onNextGo(live);
+  }, [p.goStep, nextLineStep, onNextGo]);
   // Draft without judgments: remembered for this draft and starts that draft in the same press, as the send branch
   // does (startDraft opens the normal "What will be sent" preview), so one press carries on.
   const onNextAlt = useCallback((step: NextStep): void => {
@@ -3849,9 +3857,9 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // The notice under section 138, only with the dates switch on: a late notice or dates that cannot be right make it
   // Not ready; not enough dates only warns that the time could not be checked. The time comes from the rules module.
   const chequeNotice = chequeBoxOn ? noticeTimeIssue(matter.dateValues ?? {}, liveDay) : null;
-  const chequePoint: OpenPoint | null = chequeNotice?.kind === 'late'
+  const chequePoint: OpenPoint | null = chequeNotice?.kind === 'late' || chequeNotice?.kind === 'maybe_late'
     ? { key: 'cheque_late', kind: 'cheque', sectionIds: [],
-      cheque: { issue: 'late', noticeDate: chequeNotice.noticeDate, lastDay: chequeNotice.lastDay } }
+      cheque: { issue: chequeNotice.kind, noticeDate: chequeNotice.noticeDate, lastDay: chequeNotice.lastDay } }
     : chequeNotice?.kind === 'date_problem'
       ? { key: 'cheque_dates', kind: 'cheque', sectionIds: [],
         cheque: { issue: 'date_problem', problem: chequeNotice.problem } }
@@ -4429,7 +4437,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             {t('doctype.unconfirmed')}
           </span>
         )}>
-        <NextLine state={nextState} t={t} onGo={onNextGo} onAlt={onNextAlt} stage={stage} />
+        <NextLine state={nextState} t={t} onGo={onNextGo} onAlt={onNextAlt} stage={stage} busy={drafting.extracting} />
         {/* The single Dictate button: the one language of the draft lives in the review bar. */}
         <DictationToolbar inFront={inFront} />
         <StageStepper stage={stage} done={stageDone} onStage={goStage} />
@@ -4964,10 +4972,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       <SideSheet open={previewOpen} title={t('polish_q5.sheet_title')} onClose={() => setPreviewOpen(false)}
         width={640} closeLabel={t('stagesix_parties.close')}>
         {casePreviewNote === null ? null : (
-          <p role={casePreviewBlocked ? 'alert' : 'status'} className="callout callout--info">{casePreviewNote}</p>
+          <p id="extract-preview-case-note" role={casePreviewBlocked ? 'alert' : 'status'}
+            className="callout callout--info">{casePreviewNote}</p>
         )}
         <MaskPreview
           preview={preview}
+          blocked={casePreviewBlocked}
+          {...(casePreviewNote === null ? {} : { blockedNoteId: 'extract-preview-case-note' })}
           docType={matter.docTypeId ?? 'petition'}
           suggestedNotInRegister={suggestedNotInRegister}
           suggestedPlaces={suggestedPlaces}

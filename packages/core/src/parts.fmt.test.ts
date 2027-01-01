@@ -479,10 +479,9 @@ describe('FM1: the declaration on an earlier petition follows the choice alone',
       interview: [{ key: 'earlier_proceedings', answer: 'Zq answer', notApplicable: false, answeredAt: AT }] })
     const printed = texts(run('earlier_proceedings', { m }).blocks).join('\n')
     expect(printed).not.toMatch(/Zq case 1|Zq answer/)
-    // A new draft keeps the answer written beside the template's none_filed statement.
+    // A new draft with a sentence answer and none_filed chosen is a conflict: neither case nor answer prints.
     const fresh = texts(run('earlier_proceedings', { m: { ...m, paperLayout: 2 } }).blocks).join('\n')
-    expect(fresh).not.toMatch(/Zq case 1/)
-    expect(fresh).toContain('Zq answer')
+    expect(fresh).not.toMatch(/Zq case 1|Zq answer/)
   })
 
   it('prints the template lines alone when the template carries no statement for none_filed', () => {

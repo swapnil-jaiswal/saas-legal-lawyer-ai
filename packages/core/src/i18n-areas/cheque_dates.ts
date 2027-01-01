@@ -101,6 +101,8 @@ export const chequeDatesWords: UiCatalogue = {
   // translator: check
   'cheque.status.disputed': { en: 'This day has passed. It may still be open until {date}, but that is disputed.', hi: 'यह दिन बीत चुका है। यह {date} तक खुला हो सकता है, पर यह विवादित है।' },
   // translator: check
+  'cheque.status.complaint_disputed': { en: 'The safe day has passed and the calendar month may still be running. Check at once: the last day may be {date}.', hi: 'सुरक्षित दिन बीत चुका है और कैलेंडर महीना अभी चल सकता है। तुरंत जाँचें: अंतिम दिन {date} हो सकता है।' },
+  // translator: check
   'cheque.status.closed': { en: 'The time to file has closed: see the last day below.', hi: 'परिवाद दाखिल करने का समय बंद हो चुका है: नीचे अंतिम दिन देखें।' },
   // translator: check
   'cheque.memo_note': { en: 'Counted from the return memo, because the date of the bank’s information is blank.', hi: 'वापसी मेमो से गिनती, क्योंकि बैंक की सूचना की तिथि खाली है।' },

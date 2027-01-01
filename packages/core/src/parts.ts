@@ -10,7 +10,7 @@ import type { CaseDetails, DocumentId } from './matter';
 import type { DocBlock, DocParagraph, DocRun, DocTable, ExportWarning } from './document';
 import type { InterviewKey, MatterBodyV1, Party, PartyRole } from './matter';
 import type { PartContext, PartValues } from './export';
-import { deponentEntry, deponentOnRegister, deponentOnRegisterFor, earlierPetitionChoice, otherPartyDeponentIsAdded } from './filingChoices';
+import { deponentEntry, deponentOnRegister, deponentOnRegisterFor, earlierPetitionAnswerPrinted, earlierPetitionChoice, earlierPetitionStatement, otherPartyDeponentIsAdded } from './filingChoices';
 import { formatPaperDate, labelsByCount, paperChoicesOf } from './paperChoices';
 import { caseNumberFor } from './caseNumber';
 import { draftNumerals } from './draftLanguage';
@@ -632,19 +632,19 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
       if (choice === 'filed') {
         return done(block(spec, answers('earlier_proceedings', spec.align, ctx.matter.earlierProceedingRefs)));
       }
-      const statement = t.parts.noEarlierPetition;
-      if (choice === 'none_filed') {
+      const noneFiled = t.parts.noEarlierPetition;
+      if (choice === 'none_filed' && earlierPetitionStatement(ctx.matter) === 'none_filed') {
         // One petitioner is "the petitioner", not "the petitioners", in English and in a Hindi draft alike. The
         // template line is the court's wording and is not edited: the word is put right as it prints.
-        const said = statement === undefined ? [] : lines(statement);
+        const said = noneFiled === undefined ? [] : lines(noneFiled);
         const sole = isNewPaperLayout(ctx.matter)
           && register.petitioners.reduce((count, p) => count + countInRow(p.name), 0) === 1;
         const fixed = sole ? said.map((p) => ({ ...p, runs: p.runs.map((run) =>
           ({ ...run, text: run.text.replace(/\bpetitioners\b/g, 'petitioner') })) })) : said;
-        // An old draft prints the template's statement alone, as 1.57.0 did; a new draft also prints the answer written.
+        // An answer that produced the none_filed choice is not printed again as its own paragraph.
         return done(block(spec, [
           ...fixed,
-          ...(isNewPaperLayout(ctx.matter) ? answers('earlier_proceedings', spec.align) : []),
+          ...(earlierPetitionAnswerPrinted(ctx.matter) ? answers('earlier_proceedings', spec.align) : []),
         ]));
       }
       return done([]);

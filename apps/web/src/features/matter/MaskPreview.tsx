@@ -404,8 +404,17 @@ export const HiddenWordsNotice = ({ hiddenWords = [], onShowWord }: HiddenWordsP
   );
 };
 
-export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps & HeldWordProps> = ({
+/** A block the workspace sets while the sheet is open: the note beside the sheet says why, and it describes the button. */
+export interface BlockedProps {
+  blocked?: boolean;
+  /** The id of the note that says why Confirm and send waits. */
+  blockedNoteId?: string;
+}
+
+export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps & HeldWordProps & BlockedProps> = ({
   preview,
+  blocked: blockedByWorkspace = false,
+  blockedNoteId,
   suggestedNotInRegister,
   docType,
   suggestedPlaces = [],
@@ -422,7 +431,7 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps & HeldWordProp
   onHidePart,
   heldWord,
   onHeldWord,
-}: MaskPreviewProps & HideNamePartProps & HeldWordProps) => {
+}: MaskPreviewProps & HideNamePartProps & HeldWordProps & BlockedProps) => {
   const t = useT();
   const headingId = useId();
   const suggestionsId = useId();
@@ -459,7 +468,11 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps & HeldWordProp
   // A word typed into the box and not yet hidden would leave with the text: nothing is sent until it is hidden or the
   // box is cleared.
   const wordWaits = word.trim() !== '';
-  const blocked = stale || leaks || checked.waits || wordWaits;
+  const cannotSend = stale || leaks || checked.waits || wordWaits || blockedByWorkspace;
+  // The button is described by the word that waits, and by the workspace's note while that block is set.
+  const describedBy = [wordWaits ? waitsId : null,
+    blockedByWorkspace && blockedNoteId !== undefined ? blockedNoteId : null]
+    .filter((id): id is string => id !== null).join(' ');
   const partyList = parties ?? NO_PARTIES;
   const newNames = applicationSidesOfParty(partyList[0]);
   const labels = useMemo(() => tokenLabels(partyList, t, docType === '' ? undefined : docType, newNames),
@@ -530,12 +543,12 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps & HeldWordProp
         type="button"
         className="btn-primary"
         style={styles.button}
-        aria-describedby={wordWaits ? waitsId : undefined}
+        aria-describedby={describedBy === '' ? undefined : describedBy}
         onClick={() => {
-          if (blocked) return;
+          if (cannotSend) return;
           onConfirm();
         }}
-        disabled={blocked}
+        disabled={cannotSend}
       >
         {t('masking.confirm')}
       </button>

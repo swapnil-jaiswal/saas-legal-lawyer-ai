@@ -37,7 +37,7 @@ import { deponentEntry, deponentOnRegister, deponentOnRegisterFor, earlierPetiti
 import { BLANK_DETAIL, printedDeponentFor } from './parts';
 import { counterAffidavitVerificationWarnings } from './counterAffidavitCheck';
 import { requiredDateKind } from './doctypes';
-import { amountText, demandState, DEMAND_AMOUNT_BLANK, isBlankAppDemand, markedFigures } from './noticeDemand';
+import { amountText, demandAmountBlank, demandState, DEMAND_AMOUNT_BLANK, isBlankAppDemand, markedFigures } from './noticeDemand';
 import { chequeDemand as typedChequeDemand, readAmount, readAmountLegacy } from './amountWords';
 import { UI_CATALOGUE } from './i18n';
 import { partySideReport } from './partySides';
@@ -90,6 +90,8 @@ const AMOUNT_DEMAND_NOTE = (): string => UI_CATALOGUE['export_panel.detail.amoun
 // all the check says Nothing entered, never Pass.
 const bodyChequeDemand = (m: MatterBodyV1, document: DocumentId, paragraphs: readonly string[]): { status: 'pass' | 'warn' | 'block' | 'empty'; detail: readonly string[] } => {
   if (paragraphs.some((text) => isBlankAppDemand(text))) return { status: 'block', detail: [DEMAND_AMOUNT_BLANK] };
+  // A new notice whose recognized demand still leaves its sum blank blocks the download, whatever its wording.
+  if (isNewPaperLayout(m) && demandAmountBlank(paragraphs)) return { status: 'block', detail: [DEMAND_AMOUNT_BLANK] };
   const figures = markedFigures(paragraphs);
   // A notice whose body holds no marked figure is compared by its typed answers, as before the demand section was
   // read, when both answers are typed or the body carries no demand at all (an untouched demand then follows the
@@ -103,6 +105,9 @@ const bodyChequeDemand = (m: MatterBodyV1, document: DocumentId, paragraphs: rea
     const demandRaw = raw('demand_amount')
     if (paragraphs.some((text) => hasVisibleText(text)) && demandState(paragraphs) === 'none') {
       return typedChequeDemand(m, document);
+    }
+    if (isNewPaperLayout(m) && demandState(paragraphs) !== 'none') {
+      return { status: 'warn', detail: [AMOUNT_DEMAND_NOTE()] };
     }
     if (chequeRaw !== '' && demandRaw !== '') {
       const left = readAmount(chequeRaw)
@@ -1119,11 +1124,9 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     // the count, before the download. The file is written either way.
     dates_unconfirmed: { status: leftOut.length > 0 ? 'warn' : 'pass', detail: leftOut },
     // A date the advocate entered for this document kind that the printed text does not hold in any written form: the
-    // file would go out without it. Advisories only, and nothing is computed from a date.
-    // A condonation application has no printed place for its typed dates, so the file waits until the text holds
-    // them rather than going out behind "Ready to download." Every other type keeps the advisory warning.
-    dates_not_printed: { status: unprintedDates.length > 0
-      ? (document === 'condonation_application' ? 'block' : 'warn') : 'pass', detail: unprintedDates },
+    // file would go out without it. Advisories only, and nothing is computed from a date. A condonation application
+    // warns as every other type does and never blocks, as live did.
+    dates_not_printed: { status: unprintedDates.length > 0 ? 'warn' : 'pass', detail: unprintedDates },
     format_unconfirmed: { status: input.unconfirmed.length > 0 ? 'warn' : 'pass', detail: [...input.unconfirmed] },
     import_pending: { status: input.importPending ? 'block' : 'pass', detail: [] },
     // The notice demand checks only warn; the app's own blank demand paragraph is the one block, in the amount item.

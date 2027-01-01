@@ -43,10 +43,11 @@ describe('who starts ticked', () => {
       expect(ticked(words), words).toEqual(['r1', 'r2'])
     }
   })
-  it('follows the side named first', () => {
-    for (const words of ['Appellant (defendant below)', 'Petitioner against respondent No. 1', 'Appellant']) {
-      expect(ticked(words), words).toEqual(['p1', 'p2'])
+  it('names one side only: left-over words or two sides tick nobody', () => {
+    for (const words of ['Appellant (defendant below)', 'Petitioner against respondent No. 1']) {
+      expect(ticked(words), words).toEqual([])
     }
+    expect(ticked('Appellant')).toEqual(['p1', 'p2'])
   })
   it('is the respondents for an application to vacate the interim order', () => {
     expect(readVakalatnamaFields(matter({ docTypeId: 'interim_order_application' })).clients).toEqual(['r1', 'r2'])

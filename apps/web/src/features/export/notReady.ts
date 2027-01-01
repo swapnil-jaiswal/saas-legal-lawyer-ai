@@ -22,7 +22,7 @@ export interface OpenPoint {
   side?: RenamedSide;
   why?: 'fact' | 'case' | 'basis' | 'verification';
   /** Only on the section 138 notice: a late notice with its two dates, or a date that cannot be used. */
-  cheque?: { issue: 'late'; noticeDate: string; lastDay: string }
+  cheque?: { issue: 'late' | 'maybe_late'; noticeDate: string; lastDay: string }
     | { issue: 'date_problem'; problem: ChequeDateProblem };
 }
 

@@ -10,52 +10,14 @@ import { isNewPaperLayout } from './paperLayout';
 // The answer to a yes/no question that says yes in the words the answer box accepts.
 const PLAIN_YES = /^\s*(yes|y|हाँ|हां)(?![\p{L}\p{M}])(?!\s*(?:[-/]|or\b|no\b))/iu;
 
-// The whole answer to the earlier-proceedings question is a plain no: a no word on its own, or one fixed
-// negative sentence with no further words added, in English or Hindi. Any answer with more words (a pending
-// earlier petition, a case number, another assertion) is not read as a declaration and stays for the advocate.
-const PLAIN_NO_ANSWER = new RegExp(
-  '^\\s*(?:' +
-    '(?:no|none|नहीं|नही)(?:[\\s,.;:।!]*(?:no|none|नहीं|नही))*' +
-  '|' +
-    '(?:the\\s+order\\s+)?(?:has\\s+|have\\s+)?not\\s+(?:been\\s+)?challenged' +
-    '(?:\\s+in\\s+any\\s+earlier\\s+(?:proceeding|petition|case|application)s?)?' +
-  '|' +
-    'no\\s+earlier\\s+(?:proceeding|petition|case|application)s?\\s+' +
-    '(?:(?:was|were|has\\s+been|have\\s+been)\\s+)?(?:not\\s+)?' +
-    '(?:filed|instituted|challenged|moved|preferred|presented|appealed)' +
-  '|' +
-    'इस\\s+आदेश\\s+को\\s+किसी\\s+पूर्व\\s+(?:कार्यवाही|याचिका)\\s+में\\s+चुनौती\\s+नहीं\\s+दी\\s+गई(?:\\s+है)?' +
-  '|' +
-    '(?:कोई\\s+)?नहीं(?:\\s+दी(?:\\s+गई)?)?' +
-  '|' +
-    'कोई\\s+पूर्व\\s+(?:कार्यवाही|याचिका)\\s+(?:दाखिल\\s+)?नहीं(?:\\s+हुई)?' +
-  ')\\s*[.।!?]*\\s*$', 'iu');
+// The whole answer to the earlier-proceedings question is a plain no only when it is one of the fixed short
+// list, English or Hindi. Any other answer, a sentence or extra words included, is not read as a declaration
+// and stays for the advocate.
+const PLAIN_NO_ANSWER = /^\s*(?:no|no\.|none|none\s+filed|nil|नहीं|नहीं।|कोई\s+नहीं)\s*$/iu;
 
-// A clause that states a step taken on an earlier petition (filed, pending, challenged, dismissed, moved, preferred,
-// appealed) in English or Hindi. Each step word is affirmative unless a negative word stands right before it
-// (English) or right after it (Hindi); a negative elsewhere in the clause does not cover it, and clauses split
-// on a dash, a colon, a sentence end and the common joiners so "No —" cannot hide the step that follows.
-const CLAUSE_SPLIT = /[;,\n।:—–.!?]+|\b(?:and|but|however|while|whereas)\b|और|किंतु|लेकिन|परंतु|परन्तु/iu;
-const AFFIRMATIVE_CLAUSE = /\b(?:filed|filing|pending|challenged|challenge|dismissed|moved|preferred|instituted|presented|appealed|appeal|assailed)\b|चुनौती|दाखिल|दायर|अपील|लंबित/iu;
-const NEGATED_BEFORE = /(?:\b(?:not|never|no|neither|nor|without|cannot|can't|didn't|doesn't|wasn't|isn't|hasn't|haven't|hadn't|won't)\b|नहीं|नही|बिना)(?:\s+[\p{L}\p{M}\d.]+){0,3}\s*$/iu;
-const NEGATED_AFTER = /^\s*(?:नहीं|नही)/u;
-const assertsAffirmative = (text: string): boolean => {
-  for (const clause of text.split(CLAUSE_SPLIT)) {
-    const steps = new RegExp(AFFIRMATIVE_CLAUSE.source, 'giu');
-    let step: RegExpExecArray | null;
-    while ((step = steps.exec(clause)) !== null) {
-      const before = clause.slice(0, step.index);
-      const after = clause.slice(step.index + step[0].length);
-      if (!NEGATED_BEFORE.test(before) && !NEGATED_AFTER.test(after)) return true;
-    }
-  }
-  return false;
-};
-
-// The written interview answer on an earlier petition, read as the none_filed choice only when the whole answer is
-// wholly negative about earlier proceedings: a plain no, with no step taken on an earlier petition asserted in any
-// clause. Any answer that asserts a challenge or a filing is never read as filed or as none_filed, because the
-// cases it names must be recorded first.
+// The written interview answer on an earlier petition, read as the none_filed choice only when the whole answer
+// is one of the fixed list. Any answer with more words is not read as filed or as none_filed, because prose
+// does not settle a declaration.
 export const earlierPetitionChoiceFromInterview = (
   interview: readonly InterviewAnswer[] | undefined,
 ): EarlierPetitionChoice | null => {
@@ -63,7 +25,6 @@ export const earlierPetitionChoiceFromInterview = (
     one.key === 'earlier_proceedings' && !one.notApplicable && hasVisibleText(one.answer));
   if (given === undefined) return null;
   const text = given.answer.trim();
-  if (PLAIN_YES.test(text) || assertsAffirmative(text)) return null;
   return PLAIN_NO_ANSWER.test(text) ? 'none_filed' : null;
 };
 
@@ -175,8 +136,11 @@ export const earlierPetitionStatement = (m: MatterBodyV1): EarlierPetitionStatem
   const choice = earlierPetitionChoice(m);
   if (choice === null) return 'unset';
   const answered = m.interview.some((given) => given.key === 'earlier_proceedings' && !given.notApplicable && hasVisibleText(given.answer));
+  // A new draft with none_filed chosen counts a written answer as a record unless that answer is itself the plain
+  // no from the fixed list that produced the choice; any other answer contradicts the declaration.
+  const plainNoAnswer = earlierPetitionChoiceFromInterview(m.interview) === 'none_filed';
   const recorded = (m.earlierProceedingRefs ?? []).some((ref) => hasVisibleText(ref))
-    || (isNewPaperLayout(m) ? choice === 'filed' && answered : answered);
+    || (isNewPaperLayout(m) ? answered && (choice === 'filed' || !plainNoAnswer) : answered);
   return (choice === 'filed') === recorded ? choice : 'conflict';
 };
 
@@ -191,9 +155,12 @@ export const earlierPetitionRefsPrinted = (m: MatterBodyV1): readonly string[] =
 };
 
 // The written answer about an earlier petition prints with a filed choice, with the none_filed statement and with no
-// choice made on a new draft; an old draft prints it only where the advocate declared one. A conflicting choice prints
-// nothing in either.
+// choice made on a new draft, except that an answer which produced the none_filed choice is not printed again as its
+// own paragraph; an old draft prints it only where the advocate declared one. A conflicting choice prints nothing in
+// either.
 export const earlierPetitionAnswerPrinted = (m: MatterBodyV1): boolean => {
   const statement = earlierPetitionStatement(m);
-  return isNewPaperLayout(m) ? statement !== 'conflict' : statement === 'filed';
+  if (!isNewPaperLayout(m)) return statement === 'filed';
+  if (statement === 'none_filed' && earlierPetitionChoiceFromInterview(m.interview) === 'none_filed') return false;
+  return statement !== 'conflict';
 };

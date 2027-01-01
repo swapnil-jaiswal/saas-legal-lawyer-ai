@@ -242,9 +242,19 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
       editEntry(entry.id, { dateText: next, date: read });
       return;
     }
-    if (auto && read !== null) {
-      setFilledDates((prev) => ({ ...prev, [entry.id]: read }));
-      editEntry(entry.id, { dateText: next, date: read });
+    if (auto) {
+      if (read !== null) {
+        setFilledDates((prev) => ({ ...prev, [entry.id]: read }));
+        editEntry(entry.id, { dateText: next, date: read });
+      } else {
+        // The words were cleared or no longer read as a date: the auto-filled date goes with them.
+        setFilledDates((prev) => {
+          if (prev[entry.id] === undefined) return prev;
+          const { [entry.id]: _dropped, ...rest } = prev;
+          return rest;
+        });
+        editEntry(entry.id, { dateText: next, date: null });
+      }
       return;
     }
     editEntry(entry.id, { dateText: next });
@@ -348,13 +358,26 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
   };
   const takeOneOut = (id: string, kind: 'fact' | 'date'): void => {
     if (bulkDone !== null) {
-      // After the press: only this row goes back to open; the rest of the press stands.
+      // After the press: only this row goes back to open; the rest of the press stands. A linked date that no other
+      // confirmed fact names goes back to open with the fact.
+      const otherConfirmed = new Set(facts
+        .filter((f) => f.id !== id && (f.status === 'confirmed' || bulkDone.facts.includes(f.id)))
+        .map((f) => f.id));
+      const reopenDates = kind === 'fact'
+        ? chronology.filter((e) => bulkDone.dates.includes(e.id) && !e.factIds.some((fid) => otherConfirmed.has(fid)))
+          .map((e) => e.id)
+        : [];
       setBulkDone({ ...bulkDone,
         facts: kind === 'fact' ? bulkDone.facts.filter((one) => one !== id) : bulkDone.facts,
-        dates: kind === 'date' ? bulkDone.dates.filter((one) => one !== id) : bulkDone.dates,
+        dates: kind === 'date' ? bulkDone.dates.filter((one) => one !== id)
+          : bulkDone.dates.filter((one) => !reopenDates.includes(one)),
         count: bulkDone.count - 1 });
-      if (kind === 'fact') editFact(id, { status: 'proposed' });
-      else editEntry(id, { status: 'proposed' });
+      if (kind === 'fact') {
+        editFact(id, { status: 'proposed' });
+        if (reopenDates.length > 0) {
+          onChange({ chronology: chronology.map((e) => (reopenDates.includes(e.id) ? { ...e, status: 'proposed' } : e)) });
+        }
+      } else editEntry(id, { status: 'proposed' });
       return;
     }
     setTakenOut([...takenOut, id]);

@@ -43,7 +43,7 @@ describe('SectionsScreen Draft all', () => {
     setup();
     act(() => {
       setDraftAll({ ...IDLE_DRAFT_ALL, phase: 'preview', total: 1, done: 0,
-        items: [{ sectionId: 'facts', title: 'Facts', json: '{"sectionId":"facts"}', note: null }] });
+        items: [{ sectionId: 'facts', title: 'Facts', json: '{"sectionId":"facts"}', note: null, check: false }] });
     });
     expect(screen.getByText('{"sectionId":"facts"}')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Confirm and send all' }));

@@ -387,6 +387,10 @@ export const exportPanelWords: UiCatalogue = {
     en: 'The notice is out of time: it is dated {date}, after its last day {last_day}',
     hi: 'माँग नोटिस समय के बाहर है: उसकी तिथि {date} है, जो उसके अंतिम दिन {last_day} के बाद है',
   },
+  'export_panel.verdict.cheque_maybe_late': {
+    en: 'The notice may be out of time: counted from the return memo it is dated {date}, after {last_day}',
+    hi: 'माँग नोटिस समय के बाहर हो सकता है: रिटर्न मेमो से गिनने पर उसकी तिथि {date} है, जो {last_day} के बाद है',
+  },
   'export_panel.verdict.cheque_dates': {
     en: 'The dates under section 138 cannot be right. {problem}',
     hi: 'धारा 138 की तिथियाँ सही नहीं हो सकतीं। {problem}',

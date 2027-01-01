@@ -932,25 +932,39 @@ describe('buildCaseDocument: the earlier cases an old draft recorded', () => {
     expect(partTexts(build({ m, d: realDeps() }), 'earlier_proceedings')).toEqual([...REFS, 'Invented written answer.'])
   })
 
-  it('prints the interview answer with the none_filed statement and no warning when the choice is unset', () => {
+  // Decision: a sentence answer is not one of the fixed plain-no list, so with no choice the statement is not
+  // declared; the new draft prints the written answer alone and the existing unset warning stands.
+  it('prints the interview answer alone and warns unset when the choice is unset', () => {
     const m = fullMatter({ paperLayout: 2,
       interview: [{ key: 'earlier_proceedings',
         answer: 'The order has not been challenged in any earlier proceeding.', notApplicable: false, answeredAt: NOW }],
     })
     const doc = build({ m, d: realDeps() })
-    expect(doc.warnings.filter((w) => w.code === 'earlier_petition_unset')).toEqual([])
+    expect(doc.warnings.filter((w) => w.code === 'earlier_petition_unset'))
+      .toEqual([{ code: 'earlier_petition_unset', detail: null }])
     const texts = partTexts(doc, 'earlier_proceedings')
     expect(texts).toContain('The order has not been challenged in any earlier proceeding.')
-    expect(texts.join('\n')).toContain('No earlier petition on this cause has been filed')
+    expect(texts.join('\n')).not.toContain('No earlier petition on this cause has been filed')
   })
 
-  it('prints the interview answer with the none_filed statement and no conflict', () => {
+  // Decision: none_filed with a written answer that is not itself a plain no is a conflict; neither line prints.
+  it('prints neither line and warns a conflict for none_filed with a written sentence answer', () => {
     const m = fullMatter({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' },
       interview: [{ key: 'earlier_proceedings',
         answer: 'The order has not been challenged in any earlier proceeding.', notApplicable: false, answeredAt: NOW }] })
     const doc = build({ m, d: realDeps() })
-    expect(doc.warnings.filter((w) => w.code === 'earlier_petition_conflict')).toEqual([])
-    expect(partTexts(doc, 'earlier_proceedings')).toContain('The order has not been challenged in any earlier proceeding.')
+    expect(doc.warnings.filter((w) => w.code === 'earlier_petition_conflict'))
+      .toEqual([{ code: 'earlier_petition_conflict', detail: null }])
+    expect(partTexts(doc, 'earlier_proceedings')).toEqual([])
+  })
+
+  // Decision: an answer from the fixed plain-no list produces the none_filed declaration and is not printed again.
+  it('prints the none_filed statement alone for a plain-no answer on a new draft', () => {
+    const m = fullMatter({ paperLayout: 2,
+      interview: [{ key: 'earlier_proceedings', answer: 'No.', notApplicable: false, answeredAt: NOW }] })
+    const texts = partTexts(build({ m, d: realDeps() }), 'earlier_proceedings')
+    expect(texts.join('\n')).toContain('No earlier petition on this cause has been filed')
+    expect(texts).not.toContain('No.')
   })
 
   it('prints no none_filed declaration when the written answer also says the order was challenged (answer: new draft only)', () => {

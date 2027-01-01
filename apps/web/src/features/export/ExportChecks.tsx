@@ -959,8 +959,8 @@ export const openPointSentences = (t: T, points: readonly OpenPoint[]): { key: s
     if (point.kind === 'cheque') {
       const cheque = point.cheque;
       if (cheque === undefined) return { key: point.key, text: '' };
-      if (cheque.issue === 'late') {
-        return { key: point.key, text: t('export_panel.verdict.cheque_late',
+      if (cheque.issue !== 'date_problem') {
+        return { key: point.key, text: t(`export_panel.verdict.cheque_${cheque.issue}`,
           { date: cheque.noticeDate, last_day: cheque.lastDay }) };
       }
       const problem = t(`cheque.problem.${cheque.problem.problem}`, {

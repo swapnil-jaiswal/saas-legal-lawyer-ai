@@ -1,4 +1,4 @@
-// The other side's word ends a numbered party list only after a number has been read. Made-up names only.
+// Two side words or two sides in one phrase tick nobody. Made-up names only.
 import { describe, expect, it } from 'vitest'
 import { emptyMatter } from '../matterOps'
 import type { MatterBodyV1, Party } from '../matter'
@@ -15,16 +15,15 @@ const ticked = (counselFor: string): readonly string[] =>
   readVakalatnamaFields({ ...emptyMatter(), parties: [P1, P2, R1, R2], caseDetails: { counselFor } } as MatterBodyV1).clients
 
 describe('counsel for a numbered side, both side words in one phrase', () => {
-  it('reads the number after the first side word of "Respondent/Applicant No. 2"', () => {
-    expect(ticked('Respondent/Applicant No. 2')).toEqual(['r2'])
+  it('ticks nobody for the two side words of "Respondent/Applicant No. 2"', () => {
+    expect(ticked('Respondent/Applicant No. 2')).toEqual([])
   })
 
-  it('reads the number after the first side word of "Appellant/Respondent No. 2"', () => {
-    expect(ticked('Appellant/Respondent No. 2')).toEqual(['p2'])
+  it('ticks nobody for the two side words of "Appellant/Respondent No. 2"', () => {
+    expect(ticked('Appellant/Respondent No. 2')).toEqual([])
   })
 
-  it('ticks only what the registered client list supports when both sides are clients', () => {
-    // Both Petitioner No. 1 and Respondent No. 2 are registered clients; the list started on the petitioner side.
-    expect(ticked('Petitioner No. 1 and Respondent No. 2')).toEqual(['p1'])
+  it('ticks nobody for a list that names both sides', () => {
+    expect(ticked('Petitioner No. 1 and Respondent No. 2')).toEqual([])
   })
 })

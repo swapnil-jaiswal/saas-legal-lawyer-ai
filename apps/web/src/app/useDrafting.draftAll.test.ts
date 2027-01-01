@@ -1,7 +1,7 @@
 // Draft all: one plan of the sections still without words, sent one at a time, with a Stop and a Go on. Hidden names
 // are checked again on the final body of every request, and a new one pauses the run. Invented names only.
 import { createElement } from 'react';
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, configure, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MatterBodyV1, ModelSectionId } from '@arzi/core/matter';
 import type { CasePerson } from '@arzi/core/caseTypes';
@@ -14,6 +14,7 @@ import { useDrafting } from './useDrafting';
 import { draftAllActions, getDraftAll, resetDraftAllStore } from './draftAllStore';
 import { UiLangProvider } from '../i18n/language';
 import type { UiLang } from '@arzi/core/signaturesNext';
+import type { DraftBlock } from '@arzi/core/referencePapers/contract';
 
 const AT = '2026-12-29T10:00:00.000Z';
 const usage = { model: 'm-test', promptVersion: 'v-test', inputTokens: 1, outputTokens: 1, costMicroUsd: 1 };
@@ -53,7 +54,7 @@ const coreWith = (textOf: (m: MatterBodyV1) => string[] = (m) => [m.bareFacts]):
   buildSectionRequest: (i: { m: MatterBodyV1; matterId: string; requestId: string; sectionId: string;
     instruction: string | null }) => ({
     matterId: i.matterId, requestId: i.requestId, sectionId: i.sectionId, instruction: i.instruction,
-    parties: i.m.parties.map((party) => party.name),
+    parties: i.m.parties.map((_party, at) => `[[PARTY_${at + 1}]]`),
     // The context entries an earlier section's answer adds to a later body.
     context: textOf(i.m).map((text, index) => ({ id: `c-${index}`, text })),
   }),
@@ -82,6 +83,7 @@ interface Setup {
   signal?: AbortSignal;
   docType?: DraftingOptions['docType'];
   passageText?: DraftingOptions['passageText'];
+  papersBlocks?: DraftingOptions['papersBlocks'];
   lang?: UiLang;
 }
 
@@ -103,7 +105,7 @@ const setup = (o: Setup = {}) => {
     matterId: 'd1', matter, docType: o.docType ?? 'petition', template: DEFAULT_TEMPLATE, runSectionFn, runExtractFn,
     core: o.core ?? coreWith(), client: { call: vi.fn() },
     deps: { build, now: () => AT, newId: () => `id-${++n}` }, passageText: o.passageText ?? (() => 'Passage words.'), signal: o.signal,
-    currentLine: () => 'line-1', editLine, people: o.people ?? null, nameGate: o.gate,
+    currentLine: () => 'line-1', editLine, people: o.people ?? null, nameGate: o.gate, papersBlocks: o.papersBlocks,
   });
   const view = renderHook(({ matter }: { matter: MatterBodyV1 }) => useDrafting(options(matter)),
     { initialProps: { matter: o.matter ?? baseMatter() },
@@ -153,6 +155,16 @@ describe('useDrafting: Draft all', () => {
     expect(t.runSectionFn).not.toHaveBeenCalled();
   });
 
+  it('still opens its preview when React mounts the draft twice', () => {
+    configure({ reactStrictMode: true });
+    try {
+      setup();
+      act(() => { draftAllActions.start(); });
+      expect(getDraftAll().phase).toBe('preview');
+    } finally {
+      configure({ reactStrictMode: false });
+    }
+  });
   it('shows the section titles, the context note and the next section in the interface language', async () => {
     const t = setup({ lang: 'hi' });
     act(() => { draftAllActions.start(); });
@@ -483,7 +495,7 @@ describe('useDrafting: Draft all', () => {
           throw new Error('a sworn section needs a basis for every paragraph: facts/p-facts');
         }
         return { matterId: i.matterId, requestId: i.requestId, sectionId: i.sectionId, instruction: i.instruction,
-          parties: i.m.parties.map((party) => party.name),
+          parties: i.m.parties.map((_party, at) => `[[PARTY_${at + 1}]]`),
           context: [i.m.bareFacts].map((text, index) => ({ id: `c-${index}`, text })) };
       },
     } as unknown as DraftingCore;
@@ -515,7 +527,7 @@ describe('useDrafting: Draft all', () => {
           throw new Error('a sworn section needs a basis for every paragraph: facts/p-facts');
         }
         return { matterId: i.matterId, requestId: i.requestId, sectionId: i.sectionId, instruction: i.instruction,
-          parties: i.m.parties.map((party) => party.name),
+          parties: i.m.parties.map((_party, at) => `[[PARTY_${at + 1}]]`),
           context: [i.m.bareFacts].map((text, index) => ({ id: `c-${index}`, text })) };
       },
     } as unknown as DraftingCore;
@@ -541,7 +553,7 @@ describe('useDrafting: Draft all', () => {
           throw new Error('a sworn section needs a basis for every paragraph: facts/p-facts');
         }
         return { matterId: i.matterId, requestId: i.requestId, sectionId: i.sectionId, instruction: i.instruction,
-          parties: i.m.parties.map((party) => party.name),
+          parties: i.m.parties.map((_party, at) => `[[PARTY_${at + 1}]]`),
           context: [i.m.bareFacts].map((text, index) => ({ id: `c-${index}`, text })) };
       },
     } as unknown as DraftingCore;
@@ -562,6 +574,111 @@ describe('useDrafting: Draft all', () => {
     expect(getDraftAll().phase).toBe('preview');
     expect(getDraftAll().items.map((item) => item.sectionId))
       .toEqual(['grounds', 'prayer', 'affidavit', 'verification', 'synopsis']);
+  });
+
+  it('offers no Confirm and send all when a listed body shows part of a registered name or a number, and sends nothing (S2)', async () => {
+    const masking = await realMasking();
+    const core = { ...coreWith(), ...masking } as DraftingCore;
+    const matter = baseMatter({ bareFacts: 'Quillfeather gave his mobile 00000 00000 to the clerk Suresh Kumar.' });
+    const t = setup({ matter, core });
+    act(() => { draftAllActions.start(); });
+    const view = getDraftAll();
+    expect(view.phase).toBe('preview');
+    expect(view.blocked).toBe(true);
+    expect(view.items.every((item) => item.check)).toBe(true);
+    expect(view.message).toMatch(/check/i);
+    await act(async () => { confirmDraftAllForTest(t); });
+    expect(t.runSectionFn).not.toHaveBeenCalled();
+  });
+
+  it('offers Confirm and send all on an ordinary listed body and sends as before (S2 neighbour)', async () => {
+    const masking = await realMasking();
+    const core = { ...coreWith(), ...masking } as DraftingCore;
+    const matter = baseMatter({ bareFacts: 'The receipt was handed to the clerk.' });
+    const t = setup({ matter, core });
+    act(() => { draftAllActions.start(); });
+    const view = getDraftAll();
+    expect(view.phase).toBe('preview');
+    expect(view.blocked).toBe(false);
+    expect(view.items.some((item) => item.check)).toBe(false);
+    await act(async () => { confirmDraftAllForTest(t); });
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops with the changed state and shows the new body when a context section was edited before the next send (S3)', async () => {
+    const core = coreWith((m) => [
+      m.bareFacts,
+      ...Object.values(m.sections).flatMap((s) => {
+        const rev = revisionInForce(s);
+        return rev === null ? [] : rev.paragraphs.map((p) => p.text);
+      }),
+    ]) as DraftingCore;
+    const matter = baseMatter({ authorities: [], parties: [
+      { id: 'pa', role: 'petitioner', order: 1, name: VISIBLE, aliases: [], description: '' },
+      { id: 'pb', role: 'respondent', order: 1, name: FULL_NAME, aliases: [], description: '' },
+    ] });
+    const t = setup({ matter, core });
+    act(() => { draftAllActions.start(); });
+    await act(async () => { confirmDraftAllForTest(t); });
+    await act(async () => { t.pending[0]!.resolve(t.answerFor('facts', 'Facts words.')); });
+    await waitFor(() => expect(getDraftAll().askJudgments).toBe(true));
+    const before = t.current();
+    const facts = before.sections.facts!;
+    const first = facts.revisions[0]!;
+    const edited: MatterBodyV1 = {
+      ...before,
+      sections: { ...before.sections, facts: { ...facts, currentRev: 2, revisions: [...facts.revisions,
+        { ...first, rev: 2, paragraphs: [{ id: 'p-facts', text: 'The landlord Tandakar told the tenant about his illness.',
+          factIds: [], basis: null }] }] } },
+    };
+    t.rerender({ matter: edited });
+    act(() => { draftAllActions.withoutJudgments(); });
+    await waitFor(() => expect(getDraftAll().phase).toBe('paused'));
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    expect(getDraftAll().message).toMatch(/changed/i);
+    expect(t.result.current.preview?.sectionId).toBe('grounds');
+    expect(t.result.current.preview?.json).toContain('The landlord Tandakar');
+  });
+
+  it('a closed draft late answer never writes the panel of the draft opened next (M1)', async () => {
+    const first = setup();
+    act(() => { draftAllActions.start(); });
+    await act(async () => { confirmDraftAllForTest(first); });
+    expect(first.runSectionFn).toHaveBeenCalledTimes(1);
+    first.unmount();
+    const second = setup();
+    act(() => { draftAllActions.start(); });
+    const secondView = getDraftAll();
+    expect(secondView.phase).toBe('preview');
+    await act(async () => { first.pending[0]!.resolve(first.answerFor('facts', 'The facts came.')); });
+    expect(getDraftAll().phase).toBe(secondView.phase);
+    expect(getDraftAll().message).toBe(secondView.message);
+    expect(getDraftAll().items).toEqual(secondView.items);
+    expect(getDraftAll().canGoOn).toBe(false);
+    expect(second.runSectionFn).not.toHaveBeenCalled();
+  });
+
+  it('asks the reference-papers wait before the preview, before each send and on opening a section sheet (M8)', async () => {
+    const blocks: DraftBlock[] = [];
+    const t = setup({ papersBlocks: () => blocks });
+    act(() => { draftAllActions.start(); });
+    expect(getDraftAll().phase).toBe('preview');
+    blocks.push({ kind: 'still_reading' });
+    await act(async () => { confirmDraftAllForTest(t); });
+    expect(t.runSectionFn).not.toHaveBeenCalled();
+    expect(t.result.current.error).toBeTruthy();
+    expect(draftAllActions.previewSection('grounds')).toBe(false);
+    blocks.length = 0;
+    await act(async () => { confirmDraftAllForTest(t); });
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses Draft all at once while a reference paper holds drafting (M8)', async () => {
+    const t = setup({ papersBlocks: [{ kind: 'still_reading' }] });
+    act(() => { draftAllActions.start(); });
+    expect(getDraftAll().phase).toBe('idle');
+    expect(t.runSectionFn).not.toHaveBeenCalled();
+    expect(t.result.current.error).toBeTruthy();
   });
 });
 

@@ -181,11 +181,12 @@ export const chequeDates: ChequeDatesFn = (values, today, settings = CHEQUE_DATE
   const thirty = complaintBase === null ? null : addDays(complaintBase, complaintDays)
   const complaint = month === null || thirty === null ? null
     : thirty < month.date ? { date: thirty, monthEnd: false } : month
-  const rawUntil = complaint === null || complaintBase === null || complaint.date !== month?.date
-    ? null : laterReading(complaintBase, month)
-  // The disputed reading can never run past the 30-day limit either.
-  const cappedUntil = rawUntil === null ? null : thirty !== null && thirty < rawUntil ? thirty : rawUntil
-  const complaintUntil = cappedUntil === null || complaint === null || cappedUntil <= complaint.date ? null : cappedUntil
+  // The calendar-month day (cause day left out), including its month-end reading, is the later day to be watched
+  // whatever the 30-day limit says. The earlier day stays the last day to rely on.
+  const monthDay = complaint === null || month === null ? null : month.date
+  const monthLater = complaintBase === null || month === null ? null : laterReading(complaintBase, month)
+  const laterDay = monthLater !== null && (monthDay === null || monthLater > monthDay) ? monthLater : monthDay
+  const complaintUntil = laterDay === null || complaint === null || laterDay <= complaint.date ? null : laterDay
   // Any receipt-side date, a refusal included, can leave the first day after the last day: the days cannot both be
   // right, so show no firm complaint days and ask for the dates to be checked. A refusal notice keeps its own
   // warning (notice_refusal_no_day) as well.

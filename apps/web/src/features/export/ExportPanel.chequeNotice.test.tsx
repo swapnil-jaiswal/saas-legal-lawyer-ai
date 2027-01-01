@@ -38,6 +38,16 @@ describe('the notice time in the verdict', () => {
     expect(ask.textContent).toContain('2031-01-31')
   })
 
+  it('says may be out of time, never out of time, when the last day is counted from the return memo', () => {
+    renderPanel({ openPoints: [{ key: 'cheque_late', kind: 'cheque', sectionIds: [],
+      cheque: { issue: 'maybe_late', noticeDate: '2031-02-01', lastDay: '2031-01-31' } }], onRepair: vi.fn() })
+    expect(screen.getByText(/^Not ready/)).toBeInTheDocument()
+    expect(screen.getByRole('button',
+      { name: 'The notice may be out of time: counted from the return memo it is dated 2031-02-01, after 2031-01-31' }))
+      .toBeInTheDocument()
+    expect(screen.queryByText(/The notice is out of time/)).toBeNull()
+  })
+
   it('names dates that cannot be right', () => {
     renderPanel({ openPoints: [{ key: 'cheque_dates', kind: 'cheque', sectionIds: [],
       cheque: { issue: 'date_problem', problem: { key: 'notice_date', problem: 'before_earlier_step', than: 'return_memo_date' } } }],

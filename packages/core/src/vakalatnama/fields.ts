@@ -23,22 +23,11 @@ const RESPONDENT_FILED: ReadonlySet<string> = new Set(['counter_affidavit', 'int
 /** True when the paper is one a respondent files. */
 export const respondentFilesPaper = (docTypeId: string | undefined): boolean =>
   docTypeId !== undefined && RESPONDENT_FILED.has(docTypeId)
-// The two sides as an advocate may word them in "counsel for". The side named first is the one appeared for.
-const RESPONDENT_COUNSEL = /respondent|opposite\s+part|defendant|non[\s-]*applicant|प्रतिवादी|प्रत्यर्थी|विपक्ष|अनावेदक/i
-const PETITIONER_COUNSEL = /petitioner|appellant|applicant|plaintiff|याचिकाकर्ता|याची|अपीलार्थी|आवेदक|वादी/i
-// Two papers read "counsel for" by the side named only: "applicant" there does not mean the petitioner.
-const SIDE_ONLY_TYPES: ReadonlySet<string> = new Set(['interim_order_application', 'other_party_application'])
-const SIDE_ONLY_RESPONDENT = /respondent|opposite\s+party|defendant|प्रतिवादी|प्रत्यर्थी|विपक्ष/i
-const SIDE_ONLY_PETITIONER = /petitioner|appellant|plaintiff|याचिकाकर्ता|याची|अपीलार्थी|वादी/i
-// A non-applicant is the other side, not the one applying. Counsel named for the non-applicant never makes the
-// person to be added the one who applies.
-const APPLICANT_COUNSEL = /(?<!non[\s-]*)applicant|आवेदक/i
+// The two sides as an advocate may word them in "counsel for".
 // A yes or no to "is the person to be added making this application?", typed or ticked, with more words after it allowed.
 // "Yes-no", "yes or no" and "yes/no" are both at once, so they are no answer at all.
 const PLAIN_YES = /^\s*(yes|y|हाँ|हां)(?![\p{L}\p{M}])(?!\s*(?:[-/]|or\b|no\b))/iu
 const PLAIN_NO = /^\s*(no|n(?!\.?\s*a\b)|नहीं|नही)(?![\p{L}\p{M}])(?!\s*(?:[-/]|or\b|yes\b))/iu
-// A non-applicant is the other side, whatever the answer says.
-const NON_APPLICANT = /non[\s-]*applicant|अनावेदक/i
 
 const byRegisterOrder = (a: Party, b: Party): number => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 const eligible = (matter: MatterBodyV1, p: Party): boolean => hasDraftText(matter, p.name) && p.roleChosen !== false && !isHiddenWord(p)
@@ -148,16 +137,43 @@ const todayDateOf = (today: Date | string): Date => {
   return found === null ? new Date(today) : new Date(Number(found[1]), Number(found[2]) - 1, Number(found[3]))
 }
 
-/** A non-blank age value that looks like a date of birth but cannot be read as one, or lies in the future. */
-export const isAgeUnknown = (p: Party, today: Date | string = new Date().toISOString()): boolean => {
-  const latin = (p.age ?? '').replace(/[\u0966-\u096F]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
-  if (latin.trim() === '') return false
-  const day = todayDateOf(today)
-  const born = dateOfBirthOf(latin, day)
-  if (born !== null) return isAfter(born, day)
-  return looksLikeDate(latin)
+const completedYears = (born: WrittenDate, today: Date): number => {
+  const year = today.getFullYear()
+  const month = today.getMonth() + 1
+  const day = today.getDate()
+  return year - born.year - (month < born.month || (month === born.month && day < born.day) ? 1 : 0)
 }
 
+// The age as the vakalatnama reads it: a full valid date of birth in the past, or the whole box as a plain number
+// of completed years, with optional Aged or about before it and optional years / year / yrs / वर्ष after it.
+// Any other text is not understood: null. An empty box is nothing typed, also null.
+const ageWordsOnly = (text: string): boolean => {
+  const cleaned = text.replace(/(\d+)\s*(?:st|nd|rd|th)(?![\p{L}\p{M}])/giu, '$1')
+  return !/[\p{L}\p{M}]/u.test(cleaned.replace(/[\p{L}\p{M}]+/gu, (word) =>
+    (/^(?:dob|d\.o\.b|born|date|of|birth|approx|about)$/i.test(word) || monthOf(word) > 0 ? ' ' : word)))
+}
+
+export const understoodAgeOf = (p: Party, today: Date | string = new Date().toISOString()): number | null => {
+  const latin = (p.age ?? '').replace(/[\u0966-\u096F]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
+  const text = latin.trim().replace(/\s+/g, ' ')
+  if (text === '') return null
+  const day = todayDateOf(today)
+  const born = ageWordsOnly(text) ? dateOfBirthOf(latin, day) : null
+  if (born !== null) return isAfter(born, day) ? null : completedYears(born, day)
+  const m = /^(?:(?:aged|about)\s+)?(\d+)(?:\s*(?:years?|yrs?|वर्ष))?\.?$/iu.exec(text)
+  if (m === null) return null
+  const age = Number(m[1])
+  return Number.isInteger(age) && age >= 0 ? age : null
+}
+
+/** A non-blank age value that is not understood as an age or a date of birth, or lies in the future. */
+export const isAgeUnknown = (p: Party, today: Date | string = new Date().toISOString()): boolean => {
+  if ((p.age ?? '').trim() === '') return false
+  return understoodAgeOf(p, today) === null
+}
+
+// The older loose reading, kept for callers that only ask about a date of birth or a plain number of months.
+// The vakalatnama itself asks understoodAgeOf (see above).
 export const isMinor = (p: Party, today: Date | string = new Date().toISOString()): boolean => {
   const latin = (p.age ?? '').replace(/[\u0966-\u096F]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
   if (latin.trim() === '') return false
@@ -191,113 +207,133 @@ export const vakalatnamaRoleNotChosen = (matter: MatterBodyV1): string | null =>
 // The minors who are ticked and have no signatory typed for them: each needs a guardian or next friend to sign.
 export const unguardedMinors = (matter: MatterBodyV1, fields: VakalatnamaFields,
   today: Date | string = new Date().toISOString()): Party[] =>
-  vakalatnamaClients(matter).filter((p) => fields.clients.includes(p.id) && isMinor(p, today)
+  vakalatnamaClients(matter).filter((p) => fields.clients.includes(p.id) && (understoodAgeOf(p, today) ?? 99) < 18
     && !(fields.signatory.trim() !== '' && fields.signatoryFor === p.id))
 
 type StartingSide = 'petitioner' | 'respondent' | 'added' | 'none'
 interface StartingChoice { side: StartingSide; numbers?: readonly number[] }
 
-// The numbers written after the side word that won, such as "Respondent No. 2", "Nos. 1 to 3",
-// "1, 2, and 3", "No.1 and Respondent No.2", "1 व 2" or "1 से 3". A word such as "against" or a number that cannot be
-// read gives no list: the whole side starts ticked.
-const NUMBER_PREFIX = /^(?:nos?\.?|no\s*\.?|numbers?|नं\.?|सं\.?|संख्या|respondent|respondents|petitioner|petitioners|opposite\s+part(?:y|ies)|defendant|defendants|applicant|applicants|appellant|appellants|plaintiff|plaintiffs|प्रतिवादी|प्रत्यर्थी|याचिकाकर्ता|अपीलार्थी|आवेदक|वादी)(?![\p{L}\p{M}])[.\s]*/iu
-const RESPONDENT_WORDS = /^(?:respondents?|opposite\s+part(?:y|ies)|defendants?|non[\s-]*applicant|प्रतिवादी|प्रत्यर्थी|विपक्ष)(?![\p{L}\p{M}])/iu
-const PETITIONER_WORDS = /^(?:petitioners?|appellants?|applicants?|plaintiffs?|याचिकाकर्ता|याची|अपीलार्थी|आवेदक|वादी)(?![\p{L}\p{M}])/iu
-const LIST_SEPARATOR = /^[\s,;&/]+/u
+// Counsel for is read only as one whole phrase: an optional Counsel for / Advocate for, an optional the, one side
+// word, and then either nothing or No./Nos. and a plain list or range of numbers. Anything else — words left over,
+// two sides, a negation, an exception, an ordinal or a number that cannot be read — ticks nobody.
+type CounselWord = 'respondent' | 'petitioner' | 'applicant' | 'non_applicant'
+const COUNSEL_PREFIX = /^(?:(?:counsel|advocate)s?\s+for\s+)?(?:the\s+)?/iu
+const counselWord = (text: string): { word: CounselWord; rest: string } | null => {
+  const patterns: readonly (readonly [CounselWord, RegExp])[] = [
+    ['non_applicant', /^(?:non[\s-]*applicants?|अनावेदक)(?![\p{L}\p{M}])/iu],
+    ['applicant', /^(?:applicants?|आवेदक)(?![\p{L}\p{M}])/iu],
+    ['respondent', /^(?:respondents?|opposite\s+part(?:y|ies)|defendants?|प्रतिवादी|प्रत्यर्थी|विपक्षी?)(?![\p{L}\p{M}])/iu],
+    ['petitioner', /^(?:petitioners?|appellants?|plaintiffs?|याचिकाकर्ता|याची|अपीलार्थी|वादी)(?![\p{L}\p{M}])/iu],
+  ]
+  for (const [word, re] of patterns) {
+    const m = re.exec(text)
+    if (m !== null) return { word, rest: text.slice(m[0].length) }
+  }
+  return null
+}
+const SIDE_RE: Readonly<Record<CounselWord, RegExp>> = {
+  respondent: /^(?:respondents?|opposite\s+part(?:y|ies)|defendants?|प्रतिवादी|प्रत्यर्थी|विपक्षी?)(?![\p{L}\p{M}])/iu,
+  petitioner: /^(?:petitioners?|appellants?|plaintiffs?|याचिकाकर्ता|याची|अपीलार्थी|वादी)(?![\p{L}\p{M}])/iu,
+  applicant: /^(?:applicants?|आवेदक)(?![\p{L}\p{M}])/iu,
+  non_applicant: /^(?:non[\s-]*applicants?|अनावेदक)(?![\p{L}\p{M}])/iu,
+}
+const NUM_WORD = /^(?:nos?|no|numbers?|नं|सं|संख्या)\.?/iu
+const LIST_SEP = /^[\s,;&/]+/u
 const LIST_AND = /^(?:and|व|और)(?![\p{L}\p{M}])/iu
 const RANGE_JOIN = /^(?:to|से|-|–)\s*/iu
 
-const numbersAfter = (counselFor: string, at: number, matched: string,
-  side: 'petitioner' | 'respondent'): readonly number[] | undefined => {
-  const rest = counselFor.slice(at + matched.length).replace(/^[\p{L}]*/u, '').trim()
-  if (rest === '') return undefined
+// The numbers at the end of the phrase: empty list when nothing follows the side word, null when the tail is not
+// purely a plain list or range of numbers.
+const numberTail = (tail: string, word: CounselWord): readonly number[] | null => {
+  const text = tail.trim().replace(/\.$/, '').trim()
+  if (text === '') return []
   const numbers: number[] = []
-  const otherSide = side === 'petitioner' ? RESPONDENT_WORDS : PETITIONER_WORDS
+  const sideRe = SIDE_RE[word]
   let i = 0
-  let stopped = false
-  const skipWords = (): void => {
+  for (;;) {
     for (;;) {
       const before = i
-      const sep = LIST_SEPARATOR.exec(rest.slice(i))
-      if (sep !== null && sep[0] !== '') i += sep[0].length
-      const and = LIST_AND.exec(rest.slice(i))
+      const sep = LIST_SEP.exec(text.slice(i))
+      if (sep !== null) i += sep[0].length
+      const and = LIST_AND.exec(text.slice(i))
       if (and !== null) i += and[0].length
-      // A party list belongs to the side it started on: the other side's word ends it once a number has been read.
-      // Before the first number ("Respondent/Applicant No. 2") it is only a side label for the same list.
-      if (numbers.length > 0 && otherSide.test(rest.slice(i))) {
-        stopped = true
-        return
+      if (numbers.length > 0) {
+        const again = sideRe.exec(text.slice(i))
+        if (again !== null) i += again[0].length
       }
-      const prefix = NUMBER_PREFIX.exec(rest.slice(i))
+      const prefix = NUM_WORD.exec(text.slice(i))
       if (prefix !== null) i += prefix[0].length
       if (i === before) break
     }
-  }
-  while (i < rest.length) {
-    skipWords()
-    if (stopped) break
-    if (i >= rest.length) break
-    if (/^against\b|^versus\b|^v\.?\s|^ बनाम|^के विरुद्ध/iu.test(rest.slice(i)) && numbers.length === 0) return undefined
-    if (/^\d+[\p{L}\p{M}]/u.test(rest.slice(i))) return undefined
-    const one = /^(\d+)/u.exec(rest.slice(i))
-    if (one === null) {
-      if (numbers.length === 0) return undefined
-      break
-    }
+    if (i >= text.length) break
+    const one = /^(\d+)/u.exec(text.slice(i))
+    if (one === null) return null
     i += one[0].length
-    const afterSpace = /^\s*/u.exec(rest.slice(i))?.[0].length ?? 0
-    const join = RANGE_JOIN.exec(rest.slice(i + afterSpace))
+    if (/^[\p{L}\p{M}]/u.test(text.slice(i))) return null
+    const space = /^\s*/u.exec(text.slice(i))?.[0].length ?? 0
+    const join = RANGE_JOIN.exec(text.slice(i + space))
     if (join !== null) {
-      i += afterSpace + join[0].length
-      if (/^\d+[\p{L}\p{M}]/u.test(rest.slice(i))) return undefined
-      const two = /^(\d+)/u.exec(rest.slice(i))
-      if (two === null) return undefined
+      i += space + join[0].length
+      const two = /^(\d+)/u.exec(text.slice(i))
+      if (two === null) return null
       i += two[0].length
+      if (/^[\p{L}\p{M}]/u.test(text.slice(i))) return null
       const from = Number(one[1])
       const to = Number(two[1])
-      if (from < 1 || to < from || to - from > 999) return undefined
+      if (from < 1 || to < from || to - from > 999) return null
       for (let n = from; n <= to; n += 1) numbers.push(n)
     } else {
       const value = Number(one[1])
-      if (!Number.isInteger(value) || value < 1) return undefined
+      if (value < 1) return null
       numbers.push(value)
     }
   }
-  return numbers.length === 0 ? undefined : numbers
+  return numbers.length === 0 ? null : numbers
 }
 
-// The side the clients start on. A side the advocate typed wins; the type of the paper answers when neither is named.
-// In the two papers that read "counsel for" by side only, a person to be added starts ticked when the question
-// made_by_new_party was answered yes, or when counsel for says "applicant" and a person to be added is named.
-// A side typed in words the paper does not read (State, Government, CBI, Complainant, Prosecution or any other) ticks
-// nobody: no side is guessed.
+const parseCounselFor = (text: string): { word: CounselWord; numbers?: readonly number[] } | null => {
+  const start = text.trim()
+  const pre = COUNSEL_PREFIX.exec(start)
+  const atWord = start.slice(pre?.[0].length ?? 0)
+  const found = counselWord(atWord)
+  if (found === null) return null
+  const numbers = numberTail(found.rest, found.word)
+  if (numbers === null) return null
+  return { word: found.word, ...(numbers.length === 0 ? {} : { numbers }) }
+}
+
+// The side for an application that names its sides itself: the answer to the question decides the person to be
+// added, and a named applicant word makes them the one who applies.
+const otherPartySide = (matter: MatterBodyV1, applicant: boolean, nonApplicant: boolean, typed: boolean): StartingChoice => {
+  const answer = docAnswerOf(matter.docAnswers, 'made_by_new_party')
+  const yes = answer === true || (typeof answer === 'string' && PLAIN_YES.test(answer))
+  const no = answer === false || (typeof answer === 'string' && PLAIN_NO.test(answer))
+  if (yes && !nonApplicant && (applicant || !typed)) return { side: 'added' }
+  if (yes || no) return { side: 'petitioner' }
+  const namedAdded = matter.parties.some((p) => p.role === 'other_person' && eligible(matter, p))
+  return { side: applicant && typed && namedAdded ? 'added' : 'petitioner' }
+}
+
+// The side the clients start on. A side the advocate typed wins only when the whole phrase reads as that one side;
+// the type of the paper answers when nothing is typed.
 const startingSide = (matter: MatterBodyV1): StartingChoice => {
   const docType = matter.docTypeId ?? ''
-  const sideOnly = SIDE_ONLY_TYPES.has(docType)
   const counselFor = (matter.caseDetails?.counselFor ?? '').trim()
-  const named = counselFor !== ''
-  const respondent = (sideOnly ? SIDE_ONLY_RESPONDENT : RESPONDENT_COUNSEL).exec(counselFor)
-  const petitioner = (sideOnly ? SIDE_ONLY_PETITIONER : PETITIONER_COUNSEL).exec(counselFor)
-  if (respondent !== null || petitioner !== null) {
-    const respondentFirst = respondent !== null && (petitioner === null || (respondent.index ?? 0) < (petitioner.index ?? 0))
-    const won = respondentFirst ? respondent : petitioner
-    const side = respondentFirst ? 'respondent' : 'petitioner'
-    return { side, numbers: won === null ? undefined : numbersAfter(counselFor, won.index ?? 0, won[0], side) }
+  if (counselFor !== '') {
+    const parsed = parseCounselFor(counselFor)
+    if (parsed === null) return { side: 'none' }
+    const nums = parsed.numbers === undefined ? {} : { numbers: parsed.numbers }
+    if (parsed.word === 'respondent') return { side: 'respondent', ...nums }
+    if (parsed.word === 'petitioner') return { side: 'petitioner', ...nums }
+    if (parsed.word === 'non_applicant') {
+      if (docType === 'other_party_application') return otherPartySide(matter, false, true, true)
+      return { side: 'respondent', ...nums }
+    }
+    if (docType === 'other_party_application') return otherPartySide(matter, true, false, true)
+    if (docType === 'interim_order_application') return { side: 'respondent', ...nums }
+    return { side: 'petitioner', ...nums }
   }
-  if (docType === 'other_party_application') {
-    if (named && !APPLICANT_COUNSEL.test(counselFor) && !NON_APPLICANT.test(counselFor)) return { side: 'none' }
-    const answer = docAnswerOf(matter.docAnswers, 'made_by_new_party')
-    const yes = answer === true || (typeof answer === 'string' && PLAIN_YES.test(answer))
-    const no = answer === false || (typeof answer === 'string' && PLAIN_NO.test(answer))
-    if (yes && !NON_APPLICANT.test(counselFor)) return { side: 'added' }
-    if (yes || no) return { side: 'petitioner' }
-    const namedAdded = matter.parties.some((p) => p.role === 'other_person' && eligible(matter, p))
-    return { side: APPLICANT_COUNSEL.test(counselFor) && namedAdded ? 'added' : 'petitioner' }
-  }
-  if (named) {
-    if (docType === 'interim_order_application' && (APPLICANT_COUNSEL.test(counselFor) || NON_APPLICANT.test(counselFor))) return { side: 'respondent' }
-    return { side: 'none' }
-  }
+  if (docType === 'other_party_application') return otherPartySide(matter, false, false, false)
   return { side: RESPONDENT_FILED.has(docType) ? 'respondent' : 'petitioner' }
 }
 
@@ -312,6 +348,7 @@ const startingClients = (matter: MatterBodyV1): string[] => {
     // respondents together, each in register order.
     const onSide = clients.filter((p) => (choice.side === 'petitioner' ? p.role === 'petitioner'
       : p.role !== 'petitioner' && p.role !== 'other_person'))
+    if (choice.numbers.some((n) => n < 1 || n > onSide.length)) return []
     return onSide.filter((_, at) => choice.numbers?.includes(at + 1)).map((p) => p.id)
   }
   return clients
