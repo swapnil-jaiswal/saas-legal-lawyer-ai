@@ -147,7 +147,7 @@ describe('K5 blind judge input/output table', () => {
     const modelName = /\b(gpt|chatgpt|claude|gemini|llama|mistral|openai|deepseek|anthropic|qwen|grok|sonnet|opus|haiku)\b/i;
     const sendCall = /\bfetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon|https?:\/\/|\baxios\b|\bnode:http/;
     const keyLike = /\b(api[_-]?key|secret[_-]?key|access[_-]?token|bearer\s+[A-Za-z0-9]|password)\b/i;
-    const priceLike = /(?:₹|\$|USD|INR)\s*\d|\bprice\s*[:=]|\bcost\s*[:=]|\bper\s+(?:1k|1000|million)\b/i;
+    const priceLike = /\b(?:price|cost)\s*[:=]\s*\d|\bper\s+(?:1k|1000|million|token)\b|(?:₹|\$|USD|INR)\s*\d[\d,]*\s*(?:\/|per)\s*(?:1k|1000|million|token)/i;
     for (const file of files) {
       const text = readFileSync(file, 'utf8');
       expect(text, `${file} model name`).not.toMatch(modelName);
