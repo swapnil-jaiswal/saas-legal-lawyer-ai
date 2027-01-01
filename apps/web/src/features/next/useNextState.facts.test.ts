@@ -53,7 +53,7 @@ describe('buildNextState: factsConfirmed and nextNeedsFact', () => {
       facts: [fact('f0', 'confirmed'), fact('f1', 'proposed')] });
     expect(state.factsConfirmed).toBe(1);
     expect(state.factsUnconfirmed).toBe(1);
-    expect(state.factsConfirmed + state.factsUnconfirmed).toBe(2);
+    expect((state.factsConfirmed ?? 0) + state.factsUnconfirmed).toBe(2);
     expect(nextStep(state).key).toBe('next_step.before_send');
   });
 
