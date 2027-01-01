@@ -140,6 +140,13 @@ describe('K5 blind judge input/output table', () => {
   });
 
   // Row 10: no model name, price, key or send function in the folder (test greps the folder)
+  it('row 10 price strings with a currency sign are matched by the scan regex', () => {
+    const priceLike = /\b(?:price|cost)\s*[:=]\s*\d|\bper\s+(?:1k|1000|million|token)\b|(?:₹|\$|USD|INR)\s*\d[\d,]*\s*(?:\/|per)\s*(?:1k|1000|million|token)/i;
+    for (const sample of ["const cost = '₹40,000';", "const price = '₹5';", "const rate = '$0.50 per call';"]) {
+      expect(priceLike.test(sample), sample).toBe(true);
+    }
+  });
+
   it('row 10 the model comparison folder has no model name, price, key or send function', () => {
     const folder = __dirname;
     const files = filesUnder(folder);
