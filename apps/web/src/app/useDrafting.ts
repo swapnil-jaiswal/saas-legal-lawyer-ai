@@ -82,6 +82,7 @@ import { parseLimitStop } from '@arzi/core/limits';
 import type { LimitStop } from '@arzi/core/limits';
 import { extractDelta, withExtractAnswer, withSectionAnswer } from '../drafting/answerDelta';
 import { publishPetitionJudgments, setReviseGroundsHandler, getPetitionJudgmentsSnapshot, answerJudgmentsOffer, askReplaceGrounds } from '../features/authorities/petitionJudgmentsStore';
+import { withKeepInstruction } from '../features/sections/DetailGaps';
 
 const SECTION_FAILED = 'workspace.msg.section_failed';
 // runSection reports an answer cut at the output limit as invalid_output with its own sentence: the screen tells it
@@ -958,7 +959,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   // goes out until the advocate confirms it.
   useEffect(() => {
     return setReviseGroundsHandler((title) => {
-      const instruction = t('authorities.petition.revise_instruction', { title });
+      const sentence = t('authorities.petition.revise_instruction', { title });
       const state = latest.current;
       const definition = definitionFor(chosenDocType ?? state.docTypeId ?? 'petition');
       const defined = definition?.sections.find(
@@ -966,6 +967,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       const held = (['grounds', 'grounds_of_appeal'] as const).find((key) => state.sections[key] !== undefined);
       const groundsKey = (defined !== undefined && state.sections[defined] !== undefined
         ? defined : held ?? defined ?? 'grounds') as ModelSectionId;
+      const standing = instructionsRef.current[groundsKey] ?? '';
+      const instruction = withKeepInstruction(standing, sentence);
       setInstruction(groundsKey, instruction);
       const inForce = revisionInForce(state.sections[groundsKey]);
       if (inForce !== null && paragraphsEditedByAdvocate(inForce.paragraphs)) {
