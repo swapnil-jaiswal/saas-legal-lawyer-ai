@@ -20,7 +20,7 @@ import { readFilingSettings } from './pdfJoinPlan';
 import { appealDateRows, appealParticularsView } from './doctypes/appeals';
 import { sectionPrintsOnlyWithText } from './doctypes/pleadings';
 import { asksFiledUnder, filedUnderAnswer } from './filedUnder';
-import { causeTitleQuestionsFor, docAnswerOf, matchingTitleVariant, titleHeadingPrintsFor, variantHeadingFor } from './docAnswers';
+import { causeTitleQuestionsFor, docAnswerOf, matchingTitleVariant, questionShown, titleHeadingPrintsFor, variantHeadingFor } from './docAnswers';
 import { suitCourtAnswerText, suitCourtHeading } from './civilCourts';
 import { readStayTitleOverride, stayTitleHasBody } from './stayTitle';
 import { dropsBenchLine } from './benchLine';
@@ -160,6 +160,17 @@ export const chronologyDateText = (entry: ChronologyEntry, style: PaperDateStyle
   if (hasVisibleText(entry.dateText)) return entry.dateText;
   const date = entry.date;
   return typeof date === 'string' && isIsoDate(date) ? formatPaperDate(date, style ?? 'dmy_dot', lang, numerals) : '';
+};
+
+/**
+ * The date one kind 'date' answers-table row prints: the stored date written the way this paper writes its own
+ * dates (its date style, language and numerals, dmy_words when no style was chosen), or '' when the stored value is
+ * empty or not an ISO date (so no row and no blank prints). One function for the builder and the printed texts.
+ */
+export const answersTableDateText = (field: string, m: MatterBodyV1): string => {
+  const value = (m.dateValues?.[field] ?? '').trim();
+  if (value === '' || !isIsoDate(value)) return '';
+  return formatPaperDate(value, paperChoicesOf(m).dateStyle ?? 'dmy_words', m.draftLanguage ?? 'en', draftNumerals(m));
 };
 
 // ---- the written forms of one date -------------------------------------------------------------------------------
@@ -461,7 +472,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   const headingTitleOf = (sectionId: SectionId): string | null => {
     if (definition === null) return null;
     if (definition.family === 'notice' && (sectionId === 'notice_subject' || sectionId === 'notice_body')) return null;
-    if (titleHeadingPrintsFor(definition, m) && definition.answersTable === undefined
+    if (titleHeadingPrintsFor(definition, m) && (definition.answersTable === undefined || !isNewPaperLayout(m))
       && definition.sections[0]?.key === sectionId && matchingTitleVariant(definition, m.docAnswers) !== null) {
       return null;
     }
@@ -857,8 +868,20 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   // The typed answers of the table of particulars print word for word, each once under the table's own place. A yes or
   // no is no text of the matter, so only a typed answer is read here.
   if (holds('answers_table')) {
+    const newLayout = isNewPaperLayout(m);
     for (const row of definition?.answersTable?.rows ?? []) {
+      if (row.newLayoutOnly === true && !newLayout) continue;
+      if (row.kind === 'date') {
+        const text = answersTableDateText(row.field, m);
+        if (hasVisibleText(text)) {
+          out.push({ place: 'Table of particulars', section: 'Table of particulars', text,
+            sectionId: 'answers_table', itemId: row.field, checked: false });
+        }
+        continue;
+      }
       if (row.kind !== 'answer') continue;
+      const question = definition?.questions.find((one) => one.key === row.question);
+      if (question === undefined || !questionShown(question, m.docAnswers)) continue;
       const value = docAnswerOf(m.docAnswers, row.question);
       if (typeof value === 'string' && hasVisibleText(value)) {
         out.push({ place: 'Table of particulars', section: 'Table of particulars', text: suitCourtAnswerText(value),

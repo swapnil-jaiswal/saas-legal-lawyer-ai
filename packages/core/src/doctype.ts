@@ -52,10 +52,12 @@ export type DocSlot =
   /** The table of the definition's typed answers (answersTable), printed word for word and never sent to a model as a section. */
   | { kind: 'answers_table' }
 
-/** A row of the answers table: a heading across it, or one question's answer beside its printed label. */
+/** A row of the answers table: a heading across it, one question's answer beside its printed label, or one of the
+ * definition's date fields printed as the paper's other dates. */
 export type DocAnswersRow =
   | { kind: 'heading'; label: string; labelHi: string; newLayoutOnly?: boolean }
   | { kind: 'answer'; question: string; label: string; labelHi: string; newLayoutOnly?: boolean }
+  | { kind: 'date'; field: string; label: string; labelHi: string; newLayoutOnly?: boolean }
 /** The table of particulars a paper prints from the advocate's own answers. An answer left empty prints a blank to fill in; in a new draft (paperLayout 2) an unanswered optional row marked newLayoutOnly prints no row and no blank. */
 export interface DocAnswersTable { rows: readonly DocAnswersRow[] }
 
