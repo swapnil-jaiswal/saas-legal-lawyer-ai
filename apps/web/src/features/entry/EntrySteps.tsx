@@ -10,7 +10,6 @@ import { isValidElement, useEffect, useLayoutEffect, useRef, useState } from 're
 import type { ReactElement, ReactNode } from 'react';
 import type { EntryStep, StepStatus } from '../../app/stages';
 import { ENTRY_STEPS } from '../../app/stages';
-import { draftIdFromHash, readLastPlace, saveLastPlace, type LastPlace } from '../../storage/lastPlace';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import type { IconName } from '../../ui/icons';
@@ -222,184 +221,6 @@ export function EntrySteps({ steps, step, onStep, wide, revealNonce = 0,
   }, [phone, step]);
   // The first step shown is drawn without moving focus; every later change moves it to the new pane's heading.
   const shown = useRef<{ step: EntryStep; nonce: number } | null>(null);
-  // Return visit: the Brief step and the scroll target kept on this device for the draft in the address are taken up
-  // once, when the workspace opens anew (a reload or the next day). A fresh open from a list in the same session
-  // keeps its rule: MatterWorkspace resets the step on every openNonce, and the stored place is not applied there.
-  // The place belongs to the Brief panel: it is neither taken up nor recorded while that panel is hidden.
-  const rootRef = useRef<HTMLDivElement | null>(null);
-  const placeRead = useRef(false);
-  const placeApplied = useRef(false);
-  const placeRef = useRef<LastPlace>({});
-  const draftIdRef = useRef<string | null>(null);
-  const stepRef = useRef(step);
-  stepRef.current = step;
-  const hiddenRef = useRef(false);
-  const explicitStep = useRef<EntryStep | null>(null);
-  const prevStep = useRef<EntryStep>(step);
-  const wideRef = useRef(wide);
-  wideRef.current = wide;
-  const briefShown = (): boolean => {
-    const root = rootRef.current;
-    return root !== null && root.closest('[hidden]') === null;
-  };
-  const hiddenNow = (): boolean => {
-    const root = rootRef.current;
-    if (root === null) return hiddenRef.current;
-    hiddenRef.current = root.closest('[hidden]') !== null;
-    return hiddenRef.current;
-  };
-  // A step asked for while the Brief panel was hidden (a link, a repair or dictation) is the advocate's own choice:
-  // the stored return-visit step must not undo it when the panel comes back to the front.
-  useEffect(() => {
-    if (prevStep.current === step) return;
-    prevStep.current = step;
-    if (!placeApplied.current) explicitStep.current = step;
-  }, [step]);
-  useEffect(() => {
-    let scrollTimer: ReturnType<typeof setTimeout> | null = null;
-    const applyScroll = (place: LastPlace): void => {
-      const saved = place.scrollY ?? 0;
-      const viewport = typeof window.innerHeight === 'number' ? window.innerHeight : 0;
-      const maxY = document.documentElement.scrollHeight > 0
-        ? Math.max(0, document.documentElement.scrollHeight - viewport)
-        : null;
-      const beyond = maxY !== null && saved > maxY;
-      let target: HTMLElement | null = null;
-      if (place.scrollTarget !== undefined) {
-        const found = document.getElementById(place.scrollTarget);
-        if (found !== null && found.closest('[hidden]') === null) target = found;
-      }
-      if (saved > 0 && !beyond) {
-        window.scrollTo(0, saved);
-        return;
-      }
-      if (target !== null) {
-        if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'start' });
-        return;
-      }
-      if (saved > 0) {
-        const y = maxY !== null ? Math.min(saved, maxY) : saved;
-        if (y > 0) window.scrollTo(0, y);
-      }
-    };
-    const apply = (): void => {
-      if (!placeRead.current || placeApplied.current) return;
-      if (!briefShown()) return;
-      placeApplied.current = true;
-      hiddenRef.current = false;
-      const place = placeRef.current;
-      if (!wideRef.current && place.step !== undefined) {
-        const openStep = place.step;
-        setOpen((current) => (current[openStep] === true ? current : { ...current, [openStep]: true }));
-      }
-      if (place.step !== undefined && place.step !== stepRef.current && explicitStep.current === null) {
-        onStep(place.step);
-      } else if (explicitStep.current !== null) {
-        placeRef.current = { ...place, step: stepRef.current };
-        const id = placeId();
-        if (id !== null) saveLastPlace(id, placeRef.current);
-      }
-      scrollTimer = setTimeout(() => {
-        scrollTimer = null;
-        if (!briefShown()) return;
-        applyScroll(place);
-      }, 60);
-    };
-    const timer = setTimeout(() => {
-      if (placeRead.current) return;
-      const id = draftIdFromHash(window.location.hash);
-      if (id === null) return;
-      draftIdRef.current = id;
-      placeRef.current = readLastPlace(id);
-      placeRead.current = true;
-      apply();
-    }, 0);
-    hiddenRef.current = !briefShown();
-    const observer = new MutationObserver(() => {
-      const shown = briefShown();
-      hiddenRef.current = !shown;
-      if (shown) apply();
-    });
-    observer.observe(document.body, { attributes: true, attributeFilter: ['hidden'], subtree: true });
-    return () => {
-      clearTimeout(timer);
-      if (scrollTimer !== null) clearTimeout(scrollTimer);
-      observer.disconnect();
-    };
-    // Mount only: the place is taken up once for the draft that opened.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  const placeId = (): string | null => {
-    if (draftIdRef.current !== null) return draftIdRef.current;
-    const id = draftIdFromHash(window.location.hash);
-    if (id !== null) draftIdRef.current = id;
-    return id;
-  };
-  useEffect(() => {
-    if (!placeApplied.current || !briefShown()) return;
-    const id = placeId();
-    if (id === null) return;
-    placeRef.current = { ...placeRef.current, step };
-    saveLastPlace(id, placeRef.current);
-  }, [step]);
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const topTarget = (): string | undefined => {
-      let best: { id: string; top: number; rank: number } | null = null;
-      for (const el of Array.from(document.querySelectorAll<HTMLElement>('[id^="step-"], [id^="section-"], [id^="panel-"]'))) {
-        if (el.id.endsWith('-heading') || el.id.endsWith('-fold-button')) continue;
-        if (el.closest('[hidden]') !== null) continue;
-        const rect = el.getBoundingClientRect();
-        if (rect.width === 0 && rect.height === 0) continue;
-        if (rect.top > 160 || rect.bottom <= 160) continue;
-        // The innermost block at the top of the screen is the target the advocate is reading: a step or section over
-        // its enclosing panel, and the lower one over an ancestor that starts at the same line.
-        const rank = el.id.startsWith('panel-') ? 0 : 1;
-        if (best === null || rect.top > best.top || (rect.top === best.top && rank > best.rank)) {
-          best = { id: el.id, top: rect.top, rank };
-        }
-      }
-      return best?.id;
-    };
-    const record = (): void => {
-      if (hiddenNow()) return;
-      const id = placeId();
-      if (id === null) return;
-      const target = topTarget();
-      const y = typeof window.scrollY === 'number' && Number.isFinite(window.scrollY) ? window.scrollY : 0;
-      const next: LastPlace = { ...placeRef.current, scrollY: Math.round(y) };
-      if (!wideRef.current && used.current !== null) next.step = used.current;
-      if (target !== undefined) next.scrollTarget = target;
-      else delete next.scrollTarget;
-      placeRef.current = next;
-      saveLastPlace(id, next);
-    };
-    const flush = (): void => {
-      if (timer === null) return;
-      clearTimeout(timer);
-      timer = null;
-      if (placeApplied.current) record();
-    };
-    const onScroll = (): void => {
-      if (!placeApplied.current || !briefShown()) return;
-      if (timer !== null) clearTimeout(timer);
-      timer = setTimeout(() => {
-        timer = null;
-        record();
-      }, 100);
-    };
-    const onPageHide = (): void => { flush(); };
-    const onVisibility = (): void => { if (document.visibilityState === 'hidden') flush(); };
-    window.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('pagehide', onPageHide);
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      window.removeEventListener('scroll', onScroll);
-      window.removeEventListener('pagehide', onPageHide);
-      document.removeEventListener('visibilitychange', onVisibility);
-      flush();
-    };
-  }, []);
   const [reveal, setReveal] = useState<{ id: EntryStep; key: number; focusHead: boolean; field: string | null } | null>(null);
   const revealKey = useRef(0);
   const focused = useRef<number | null>(null);
@@ -472,7 +293,7 @@ export function EntrySteps({ steps, step, onStep, wide, revealNonce = 0,
   // around the body changes: the rail and a plain heading on a wide screen, a fold head on a phone. The fold head
   // copies the markup of ui/Fold (section.fold, button.fold__button, .fold__body), which tests and links rely on.
   return (
-    <div className="entry-steps" data-wide={wide ? 'true' : 'false'} ref={rootRef}>
+    <div className="entry-steps" data-wide={wide ? 'true' : 'false'}>
       {wide ? (
         <nav className="entry-steps__rail" aria-label={t('stagesix_brief.rail_label')}>
           {steps.map((pane) => (
@@ -528,14 +349,6 @@ export function EntrySteps({ steps, step, onStep, wide, revealNonce = 0,
                   onClick={() => {
                     // A step just closed is not the one in use.
                     if (expanded) used.current = null;
-                    else {
-                      used.current = pane.id;
-                      if (placeApplied.current && briefShown()) {
-                        const id = placeId();
-                        placeRef.current = { ...placeRef.current, step: pane.id };
-                        if (id !== null) saveLastPlace(id, placeRef.current);
-                      }
-                    }
                     setOpen((currentOpen) => ({ ...currentOpen, [pane.id]: !expanded }));
                   }}
                   style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', minHeight: 'var(--tap-target, 44px)', padding: '12px 16px',
