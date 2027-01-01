@@ -4,7 +4,7 @@
 // the way a confirmed fact does: a paragraph may cite `date:<key>` and state that date. Nothing here is stored in the
 // matter — a date fact exists only for the length of one request and one check — so a matter keeps exactly the facts
 // the advocate entered, and no screen and no file ever shows a fact that is not there. Pure: no I/O, no clock.
-import type { DocTypeDefinition } from './doctype'
+import type { DocQuestion, DocTypeDefinition } from './doctype'
 import type { Fact, MatterBodyV1 } from './matter'
 import { isIsoDate } from './drafts'
 import { dateInWords } from './dateWords'
@@ -12,6 +12,9 @@ import { applyNumeralScript } from './devanagari'
 import { draftNumerals } from './draftLanguage'
 import { translate } from './i18n'
 import { hasAmbiguousWord, mentionsOfThing, statedDates } from './grounding'
+import { isNewPaperLayout } from './paperLayout'
+import { docAnswerOf, docQuestionScreenLabel, provisionWithoutBlank, questionShown } from './docAnswers'
+import { catalogueHindi } from './hindiPrint'
 
 // The id of the fact that stands for one date field. The prefix keeps it apart from every id a stored fact has, and
 // the key is the definition's own, so the model is shown the same name the screen uses.
@@ -120,7 +123,10 @@ export const dateOffersFromFacts = (matter: MatterBodyV1, definition: DocTypeDef
  * and a matter with no date entered give the same object back, so a matter that carries no such date is untouched.
  */
 export const withDateFacts = (matter: MatterBodyV1, definition: DocTypeDefinition | null): MatterBodyV1 => {
-  if (definition === null || definition.dateFields.length === 0) return matter
+  if (definition === null) return matter
+  const newLayout = isNewPaperLayout(matter)
+  const answerFactsType = definition.id === 'criminal_application' || definition.id === 'substitution_application'
+  if (definition.dateFields.length === 0 && !(newLayout && answerFactsType)) return matter
   const values = matter.dateValues ?? {}
   const hindi = matter.draftLanguage === 'hi'
   const numerals = draftNumerals(matter)
@@ -188,6 +194,53 @@ export const withDateFacts = (matter: MatterBodyV1, definition: DocTypeDefinitio
       }
       const label = translate(hindi ? 'hi' : 'en', `doctype.question.${key}`)
       const text = hindi ? `${label}: ${value}।` : `${label}: ${value}.`
+      const matching = sameId.filter((fact) => fact.status === 'confirmed' && fact.text === text)
+      for (const fact of sameId) if (!matching.includes(fact)) removed.add(fact)
+      for (const fact of matching.slice(1)) removed.add(fact)
+      if (matching.length === 0) {
+        added.push({ id, text, source: 'advocate', status: 'confirmed', quote: null, createdAt: '' })
+      }
+    }
+  }
+  // The bail and substitution answers the advocate typed stand as confirmed facts too, one for each shown question,
+  // in a new draft only. An answer left blank (or a question hidden by its showWhen) adds no fact and retracts any
+  // stored row with that id. The answer text stays as typed, trimmed only at its ends.
+  if (newLayout && answerFactsType) {
+    const answerOf = (question: DocQuestion): string => {
+      let value = docAnswerOf(matter.docAnswers, question.key)
+      if (value === undefined && question.defaultFromAnswer !== undefined) {
+        const from = docAnswerOf(matter.docAnswers, question.defaultFromAnswer)
+        if (typeof from === 'string' && from.trim() !== '') value = from
+      }
+      if (value === undefined) {
+        if (question.screenDefault !== undefined) return ''
+        value = question.defaultAnswer
+      }
+      if (value === undefined) return ''
+      if (typeof value === 'boolean') {
+        return value
+          ? (hindi ? (catalogueHindi('doctype.answer.yes') ?? 'Yes') : 'Yes')
+          : (hindi ? (catalogueHindi('doctype.answer.no') ?? 'No') : 'No')
+      }
+      const trimmed = value.trim()
+      return question.key === 'filed_under' ? provisionWithoutBlank(trimmed, true) : trimmed
+    }
+    for (const question of definition.questions) {
+      const id = `answer:${question.key}`
+      const sameId = matter.facts.filter((fact) => fact.id === id)
+      const answer = questionShown(question, matter.docAnswers) ? answerOf(question) : ''
+      if (answer === '') {
+        for (const fact of sameId) removed.add(fact)
+        continue
+      }
+      const row = definition.answersTable?.rows.find((one) => one.kind === 'answer' && one.question === question.key)
+      const label = row !== undefined
+        ? (hindi ? row.labelHi : row.label)
+        : (hindi ? docQuestionScreenLabel(definition, question, 'hi') : question.label)
+      // translator: check
+      const text = hindi
+        ? `${label}, अधिवक्ता के अनुसार: ${answer}${answer.endsWith('।') || answer.endsWith('.') ? '' : '।'}`
+        : `${label}, as the advocate states: ${answer}${answer.endsWith('.') ? '' : '.'}`
       const matching = sameId.filter((fact) => fact.status === 'confirmed' && fact.text === text)
       for (const fact of sameId) if (!matching.includes(fact)) removed.add(fact)
       for (const fact of matching.slice(1)) removed.add(fact)
