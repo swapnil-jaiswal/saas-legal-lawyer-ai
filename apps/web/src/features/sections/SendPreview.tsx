@@ -330,8 +330,7 @@ export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, b
       {outOfDate ? null : <CheckedTick state={checked} t={t} />}
       <div style={barStyle}>
         <button type="button" className="btn-primary" style={actionStyle} onClick={onConfirm}
-          disabled={outOfDate || busy || checked.waits}
-          {...(topShown ? { tabIndex: -1, 'aria-hidden': true } : {})}>
+          disabled={outOfDate || busy || checked.waits}>
           <Icon name="check" size={18} />
           {t('sections.preview.confirm')}
         </button>
