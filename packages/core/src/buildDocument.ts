@@ -197,6 +197,8 @@ export const closingVerificationClause = (m: MatterBodyV1, definition: DocTypeDe
 export interface VerificationRuleResult { clause: string | null; missing: string[] }
 
 export const verificationRuleScope = (definition: DocTypeDefinition): SectionKey[] => {
+  // Only the petition's verification is written by rule; every other paper keeps its own verification.
+  if (definition.id !== 'petition') return [];
   const verification = definition.sections.find((section) => section.key === 'verification');
   if (verification === undefined) return [];
   return verification.contextFrom.filter((key) => !BASIS_EXEMPT_SECTIONS.includes(key)
@@ -232,7 +234,9 @@ export const verificationRuleNeedsReview = (m: MatterBodyV1, definition: DocType
 };
 
 export const verificationClauseByRule = (m: MatterBodyV1, definition: DocTypeDefinition,
-  labelOf: (key: SectionKey, paragraph: Paragraph, position: number) => string | null): VerificationRuleResult => {
+  labelOf: (key: SectionKey, paragraph: Paragraph, position: number) => string | null,
+  options: { language?: 'en' | 'hi'; hindiLines?: boolean } = {}): VerificationRuleResult => {
+  const hindi = options.language === 'hi' && options.hindiLines === true;
   const scope = verificationRuleScope(definition);
   const missing: string[] = [];
   const parts: VerificationClausePart[] = [];
@@ -255,12 +259,16 @@ export const verificationClauseByRule = (m: MatterBodyV1, definition: DocTypeDef
       }
       seen.add(`${title}|${label}`);
     });
-    parts.push({ paragraphs: revision.paragraphs, oneBasis: m.oneBasis, group, qualifier: ` of the ${title.toLowerCase()}`,
+    // A Hindi clause names the section before the paragraph ("तथ्यों के प्रस्तर 1 के कथन"); English after it.
+    const qualifier = hindi
+      ? `${hindiFixedLine(`verification.of_the_${key}`, { language: 'hi', hindiLines: true })} `
+      : ` of the ${title.toLowerCase()}`;
+    parts.push({ paragraphs: revision.paragraphs, oneBasis: m.oneBasis, group, qualifier,
       labelOf: (paragraph, position) => labelOf(key, paragraph, position) });
   });
   if (missing.length > 0) return { clause: null, missing };
   if (!labelsOk || parts.length === 0) return { clause: null, missing: [] };
-  return { clause: affidavitVerificationClauseOf(parts), missing: [] };
+  return { clause: affidavitVerificationClauseOf(parts, options), missing: [] };
 };
 
 export const verificationPrints = (m: MatterBodyV1, definition: DocTypeDefinition,

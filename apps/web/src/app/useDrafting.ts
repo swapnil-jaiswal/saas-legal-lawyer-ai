@@ -915,7 +915,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     }
     const buildFrom = (m: MatterBodyV1): ReturnType<typeof verificationClauseByRule> => {
       const labels = paragraphLabels(m, 'petition', template?.numbering);
-      return verificationClauseByRule(m, definition, (_key, p) => labels.get(p.id) ?? null);
+      return verificationClauseByRule(m, definition, (_key, p) => labels.get(p.id) ?? null,
+        { language: m.draftLanguage === 'hi' ? 'hi' : 'en', hindiLines: readHindiLinesSetting().enabled });
     };
     const built = buildFrom(latest.current);
     if (built.missing.length > 0) {
