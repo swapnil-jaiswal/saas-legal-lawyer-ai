@@ -85,7 +85,7 @@ function evaluateScope(
   const wonMinusLost = won - lost
 
   let outcome: K7Outcome
-  if (lost - won >= neededWorseLead(rule)) outcome = 'worse'
+  if (lost - won >= neededWorseLead()) outcome = 'worse'
   else if (wonMinusLost >= neededLead(rule, selfTest) && wonMinusLost > chanceLevelCount(selfTest)) {
     outcome = 'clearly better'
   } else {

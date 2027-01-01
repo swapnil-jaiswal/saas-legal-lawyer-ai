@@ -16,14 +16,14 @@ export function chanceLevelCount(selfTest: K5SelfTest): number {
   return selfTest.chanceRate * 6
 }
 
-/** The lead needed to move: 4 of the 6 cases, the saved floor, and above the self-test chance level. */
+/** The lead needed to move: 4 of the 6 cases and above the self-test chance level. */
 export function neededLead(rule: K7Rule, selfTest: K5SelfTest): number {
-  return Math.max(4, rule.minWonMinusLost, Math.ceil(chanceLevelCount(selfTest)))
+  return Math.max(4, Math.ceil(chanceLevelCount(selfTest)))
 }
 
-/** The lead needed to call the new side worse. */
-export function neededWorseLead(rule: K7Rule): number {
-  return Math.max(4, rule.minWonMinusLost)
+/** The lead needed to call the new side worse: 4 of the 6 cases. */
+export function neededWorseLead(): number {
+  return 4
 }
 
 /** Every K4 error in a count; notCheckable and length are shown only and decide nothing. */
