@@ -80,17 +80,3 @@ export interface JudgmentsOfferFacts {
 export const offersJudgments = (facts: JudgmentsOfferFacts): boolean =>
   facts.canGenerate && facts.hasAuthorityList && (GROUNDS_KEYS as readonly string[]).includes(facts.sectionId)
   && !facts.groundsHaveWords && !facts.markedPassages && !facts.offerAnswered
-
-/**
- * Whether the card of this section offers judgments before it is drafted: a Grounds section with no words in force
- * yet and no judgment carrying a marked passage. Other sections never show the offer.
- */
-export const shouldOfferJudgments = (matter: MatterBodyV1, sectionId: string): boolean =>
-  offersJudgments({
-    sectionId,
-    canGenerate: true,
-    hasAuthorityList: true,
-    groundsHaveWords: groundsDrafted(matter),
-    markedPassages: hasMarkedPassage(matter),
-    offerAnswered: false,
-  })

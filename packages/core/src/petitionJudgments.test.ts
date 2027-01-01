@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { emptyMatter } from './matterOps'
 import type { MatterBodyV1, SectionDraft } from './matter'
 import { translate } from './i18n'
-import { groundsDrafted, hasMarkedPassage, marksOutsidePetition, offersJudgments, shouldOfferJudgments } from './petitionJudgments'
+import { groundsDrafted, hasMarkedPassage, marksOutsidePetition, offersJudgments } from './petitionJudgments'
 import * as petitionModule from './petitionJudgments'
 
 const AT = '2026-12-30T10:00:00.000Z'
@@ -28,12 +28,16 @@ const matter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
 
 describe('judgments in the petition', () => {
   it('offers judgments before the Grounds are drafted, and stops once a passage is marked or Grounds exist', () => {
+    const offersFor = (m: MatterBodyV1, sectionId: string): boolean => offersJudgments({
+      sectionId, canGenerate: true, hasAuthorityList: true,
+      groundsHaveWords: groundsDrafted(m), markedPassages: hasMarkedPassage(m), offerAnswered: false,
+    })
     const fresh = matter()
-    expect(shouldOfferJudgments(fresh, 'grounds')).toBe(true)
-    expect(shouldOfferJudgments({ ...fresh, authorities: [entry('a1', true)] }, 'grounds')).toBe(false)
-    expect(shouldOfferJudgments({ ...fresh, sections: { grounds: grounds('Invented ground.') } }, 'grounds')).toBe(false)
-    expect(shouldOfferJudgments({ ...fresh, sections: { grounds: grounds('Invented ground.') } }, 'grounds_of_appeal')).toBe(false)
-    expect(shouldOfferJudgments(fresh, 'facts')).toBe(false)
+    expect(offersFor(fresh, 'grounds')).toBe(true)
+    expect(offersFor({ ...fresh, authorities: [entry('a1', true)] }, 'grounds')).toBe(false)
+    expect(offersFor({ ...fresh, sections: { grounds: grounds('Invented ground.') } }, 'grounds')).toBe(false)
+    expect(offersFor({ ...fresh, sections: { grounds: grounds('Invented ground.') } }, 'grounds_of_appeal')).toBe(false)
+    expect(offersFor(fresh, 'facts')).toBe(false)
   })
 
   it('uses one predicate for the card condition with the answer passed in', () => {
