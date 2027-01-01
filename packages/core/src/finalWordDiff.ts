@@ -352,8 +352,16 @@ const classify = (
 }
 
 const factToken = (token: string): string => {
-  const clean = cleanToken(token)
-  if (/^\d[\d,]*$/.test(clean)) return clean.replace(/,/g, '')
+  // An amount is compared by its value: a currency mark joined to the figure, a closing dash and
+  // thousands separators do not make a different number, and paise keep their places.
+  const clean = cleanToken(token).replace(/^(?:₹|rs\.?|रु\.?|rupees?|inr)/iu, '')
+  if (/^\d[\d,]*(?:\.\d+)?$/.test(clean)) {
+    const [whole = '', frac] = clean.replace(/,/g, '').split('.')
+    const digits = whole.replace(/^0+(?=\d)/, '')
+    if (frac === undefined) return digits
+    const paise = frac.replace(/0+$/, '')
+    return paise === '' ? digits : `${digits}.${paise}`
+  }
   return clean
 }
 
