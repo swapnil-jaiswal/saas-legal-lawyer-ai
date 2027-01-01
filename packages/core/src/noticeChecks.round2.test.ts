@@ -93,7 +93,7 @@ describe('the date checks of a notice', () => {
     expect(notesOf(m).filter((one) => one.kind === 'date_two_forms')).toEqual([])
   })
 
-  it('no longer names entered notice dates that print, whatever the stored case date holds', () => {
+  it('do not let a stored case date satisfy a date the notice does not hold', () => {
     const m = make({
       caseDetails: { advocateName: 'A. Counsel', advocateEnrolment: 'UP/12345/2020', counselFor: 'the sender',
         place: 'Lucknow', date: '2026-10-01' },
@@ -104,7 +104,7 @@ describe('the date checks of a notice', () => {
     })
     const gate = gateOf(m)
     expect(gate.items.find((one) => one.id === 'dates_not_printed')).toMatchObject({
-      status: 'pass', detail: [],
+      status: 'warn', detail: expect.arrayContaining(['Date on the cheque', "Date of the bank's return memo"]),
     })
   })
 })
