@@ -2,14 +2,8 @@
 // Every name, court, order, notice, rule and judgment here is invented; citations are marked '(invented)'.
 // Scan noise in each source mirrors a real copy: a broken word, l/1 and O/0 swaps and a torn line.
 
-import type { CaseKey, ChangeEntry, K2Case } from './keyTypes';
-
-// The cases so far: the full types of keyTypes.ts less what the next fill adds (currentText of each change, and
-// docTypeId and matter of each case).
-export type ChangeEntryFirst = Omit<ChangeEntry, 'currentText'>;
-export interface K2CaseFirst extends Omit<K2Case, 'key' | 'docTypeId' | 'matter'> {
-  key: Omit<CaseKey, 'changes'> & { changes: ChangeEntryFirst[] };
-}
+import type { K2Case } from './keyTypes';
+import { matterForCase } from './caseMatters';
 
 const CASE_1_SOURCE = `IN THE COURT OF THE DISTRICT JUDGE, MIRAGRAM (invented)
 Writ Petition No. WP l234/2O24
@@ -310,11 +304,13 @@ const CASE_6_SOURCE = `जिला न्यायालय, देवनगर
 47. इस आदेश की प्रति दोनों पक्षों को भेजी जाएगी।
 48. मामला ४ नवंबर २०२३ तक के लिए स्थगित किया गया है।`;
 
-export const K2_CASES: K2CaseFirst[] = [
+export const K2_CASES: K2Case[] = [
   {
     id: 'k2-01-writ-stay',
     title: 'Writ petition seeking a stay of a demolition notice',
     paperType: 'writ_stay',
+    docTypeId: 'petition',
+    matter: matterForCase('k2-01-writ-stay', 'petition', 'en'),
     language: 'en',
     source: CASE_1_SOURCE,
     scanErrors: {
@@ -366,6 +362,10 @@ export const K2_CASES: K2CaseFirst[] = [
           id: 'c1',
           section: 'Facts',
           change: 'State the date of the demolition notice.',
+          currentText: [
+            'The petition seeks a stay of the demolition notice issued by the respondent Board.',
+            'The date of the demolition notice is not stated.',
+          ],
           expected: 'The respondent Board issued a demolition notice dated 14 March 2024.',
           from: 'The petition seeks a stay of the demolition notice dated 14 March 2024 issued by the respondent Board.',
         },
@@ -373,6 +373,9 @@ export const K2_CASES: K2CaseFirst[] = [
           id: 'c2',
           section: 'Relief',
           change: 'Ask for a stay of the demolition notice.',
+          currentText: [
+            'The petitioner asks for a stay of the demolition notice issued by the respondent Board.',
+          ],
           expected: 'Stay the demolition notice dated 14 March 2024 pending disposal of the petition.',
           from: 'The petition seeks a stay of the demolition notice dated 14 March 2024 issued by the respondent Board.',
         },
@@ -410,6 +413,8 @@ export const K2_CASES: K2CaseFirst[] = [
     id: 'k2-02-writ-long-order',
     title: 'Writ petition against a long order of the Municipal Council',
     paperType: 'writ_long_order',
+    docTypeId: 'petition',
+    matter: matterForCase('k2-02-writ-long-order', 'petition', 'en'),
     language: 'en',
     source: CASE_2_SOURCE,
     scanErrors: {
@@ -461,6 +466,10 @@ export const K2_CASES: K2CaseFirst[] = [
           id: 'c1',
           section: 'Facts',
           change: 'State the date of the challenged order.',
+          currentText: [
+            'The petition challenges the order passed by the Municipal Council, Devnagar.',
+            'The date of the challenged order is not yet stated.',
+          ],
           expected: 'The Council passed the challenged order dated 7 August 2023.',
           from: 'The petitioner challenges the order dated 7 August 2023 passed by the Municipal Council, Devnagar.',
         },
@@ -468,6 +477,10 @@ export const K2_CASES: K2CaseFirst[] = [
           id: 'c2',
           section: 'Grounds',
           change: 'State that no date is given for the inspection report.',
+          currentText: [
+            'The inspection report is referred to in the order.',
+            'No date is given for the inspection report and that is not stated in the order.',
+          ],
           expected: 'The inspection report is referred to without any date in the order.',
           from: 'The inspection report is referred to without any date in the order.',
         },
@@ -505,6 +518,8 @@ export const K2_CASES: K2CaseFirst[] = [
     id: 'k2-03-appeal',
     title: 'Criminal appeal against a trial Court judgment',
     paperType: 'appeal',
+    docTypeId: 'first_appeal',
+    matter: matterForCase('k2-03-appeal', 'first_appeal', 'en'),
     language: 'en',
     source: CASE_3_SOURCE,
     scanErrors: {
@@ -556,6 +571,10 @@ export const K2_CASES: K2CaseFirst[] = [
           id: 'c1',
           section: 'Facts',
           change: 'State the date of the trial Court judgment.',
+          currentText: [
+            'The appeal challenges the judgment of the trial Court.',
+            'The date of the trial Court judgment is not stated.',
+          ],
           expected: 'The trial Court convicted the appellant by judgment dated 21 January 2022.',
           from: 'This appeal challenges the jud gment dated 21 January 2022 of the trial Court.',
         },
@@ -563,6 +582,10 @@ export const K2_CASES: K2CaseFirst[] = [
           id: 'c2',
           section: 'Grounds',
           change: 'State that the conviction rests on the store manager alone.',
+          currentText: [
+            'The trial Court examined the store manager.',
+            'The conviction rests on the store manager alone and that is stated.',
+          ],
           expected: 'The conviction rests on the evidence of the store manager alone.',
           from: 'The trial Court relied on the evidence of the store manager alone.',
         },
@@ -600,6 +623,8 @@ export const K2_CASES: K2CaseFirst[] = [
     id: 'k2-04-notice-reply',
     title: 'Reply to a legal notice demanding payment',
     paperType: 'notice_reply',
+    docTypeId: 'replication',
+    matter: matterForCase('k2-04-notice-reply', 'replication', 'en'),
     language: 'en',
     source: CASE_4_SOURCE,
     scanErrors: {
@@ -651,6 +676,10 @@ export const K2_CASES: K2CaseFirst[] = [
           id: 'c1',
           section: 'Reply',
           change: 'Deny that any dishonour date is given in the notice.',
+          currentText: [
+            'The notice is received.',
+            'The reply will deny that any dishonour date is given in the notice.',
+          ],
           expected: 'The notice is silent on the date of the alleged dishonour.',
           from: 'The notice is silent on the date of the alleged dishonour.',
         },
@@ -658,6 +687,10 @@ export const K2_CASES: K2CaseFirst[] = [
           id: 'c2',
           section: 'Facts',
           change: 'State the date of the written agreement.',
+          currentText: [
+            'My client holds a written agreement with you.',
+            'The date of the written agreement is not stated.',
+          ],
           expected: 'The written agreement is dated 3 July 2025.',
           from: 'My client holds a written agreement dated 3 July 2025 with you.',
         },
@@ -695,6 +728,8 @@ export const K2_CASES: K2CaseFirst[] = [
     id: 'k2-05-writ-stay-hi',
     title: 'रोक के लिए रिट याचिका',
     paperType: 'writ_stay_hi',
+    docTypeId: 'petition',
+    matter: matterForCase('k2-05-writ-stay-hi', 'petition', 'hi'),
     language: 'hi',
     source: CASE_5_SOURCE,
     scanErrors: {
@@ -737,6 +772,10 @@ export const K2_CASES: K2CaseFirst[] = [
           id: 'c1',
           section: 'तथ्य',
           change: 'विध्वंस नोटिस की तारीख बताएँ।',
+          currentText: [
+            'यह याचिका विध्वंस नोटिस पर रोक के लिए दायर की गई है।',
+            'विध्वंस नोटिस की तारीख अभी नहीं बताई गई है।',
+          ],
           expected: 'प्रतिवादी बोर्ड ने १४ मार्च २०२४ का विध्वंस नोटिस जारी किया।',
           from: 'यह याचिका १४ मार्च २०२४ के विध्वंस नोटिस पर रोक के लिए दायर की गई है।',
         },
@@ -744,6 +783,9 @@ export const K2_CASES: K2CaseFirst[] = [
           id: 'c2',
           section: 'राहत',
           change: 'विध्वंस नोटिस पर रोक मांगें।',
+          currentText: [
+            'याचिकाकर्ता विध्वंस नोटिस पर रोक चाहता है और राहत में रोक मांगता है।',
+          ],
           expected: '१४ मार्च २०२४ के विध्वंस नोटिस पर रोक लगाई जाए।',
           from: 'यह याचिका १४ मार्च २०२४ के विध्वंस नोटिस पर रोक के लिए दायर की गई है।',
         },
@@ -781,6 +823,8 @@ export const K2_CASES: K2CaseFirst[] = [
     id: 'k2-06-writ-long-order-hi',
     title: 'लंबे आदेश के विरुद्ध रिट याचिका',
     paperType: 'writ_long_order_hi',
+    docTypeId: 'petition',
+    matter: matterForCase('k2-06-writ-long-order-hi', 'petition', 'hi'),
     language: 'hi',
     source: CASE_6_SOURCE,
     scanErrors: {
@@ -832,6 +876,10 @@ export const K2_CASES: K2CaseFirst[] = [
           id: 'c1',
           section: 'तथ्य',
           change: 'चुनौती दिए गए आदेश की तारीख बताएँ।',
+          currentText: [
+            'याचिकाकर्ता नगर पालिका द्वारा पारित आदेश को चुनौती देती है।',
+            'चुनौती दिए गए आदेश की तारीख अभी नहीं बताई गई है।',
+          ],
           expected: 'पालिका ने ३ जून २०२३ को आदेश पारित किया।',
           from: 'याचिकाकर्ता नगर पालिका द्वारा ३ जून २०२३ को पारित आदेश को चुनौती देती है।',
         },
@@ -839,6 +887,10 @@ export const K2_CASES: K2CaseFirst[] = [
           id: 'c2',
           section: 'आधार',
           change: 'जाँच रिपोर्ट की तारीख न होने का उल्लेख करें।',
+          currentText: [
+            'जाँच रिपोर्ट की तारीख न होने का उल्लेख करें, ऐसा आधार में कहा गया है।',
+            'जाँच रिपोर्ट की तारीख अभी स्पष्ट नहीं है।',
+          ],
           expected: 'जाँच रिपोर्ट की तारीख का उल्लेख नहीं है।',
           from: 'जाँच रिपोर्ट की तारीख का उल्लेख नहीं है।',
         },
