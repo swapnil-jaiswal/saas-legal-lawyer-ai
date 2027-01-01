@@ -12,6 +12,7 @@ import { languageSettingsFor } from './draftLanguage';
 import { COURT_TEMPLATE_DATA } from './templateData';
 import { hindiPartyLabel, hindiSideLabel } from './hindiPrint';
 import { causeTitleContextFor } from './causeTitleContext';
+import { isNewPaperLayout } from './paperLayout';
 import { buildDocxParts } from '../../../apps/web/src/export/docxXml';
 import { validate, attrsOf } from '../test-support/docxXmlCheck';
 import type { CourtTemplateV1 } from './courtFormat';
@@ -232,11 +233,14 @@ const sideFormsFor = (one: Built): { allowed: Set<string>; required: Map<string,
     : { petitioner: defaults[0] as string, respondent: defaults[1] as string, proforma: defaults[2] as string };
   const allowed = new Set<string>();
   const required = new Map<string, string[]>();
+  const oldDraft = !isNewPaperLayout(one.matter);
   const pairHindi = one.row.lang === 'hi' && Object.values(english).every((word) => hindiPartyLabel(word) !== null);
   for (const [role, label] of Object.entries(english)) {
     const englishForm = normalizeSide(label);
     const hindi = hindiPartyLabel(label);
-    if (one.row.lang === 'hi') {
+    const word = label.replace(/^[\s.\u2026]+/, '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+    const oldSuitSide = oldDraft && /^(?:Plaintiff|Defendant)$/i.test(word);
+    if (one.row.lang === 'hi' && !oldSuitSide) {
       const expected = pairHindi ? normalizeSide(hindi as string)
         : given !== undefined ? englishForm : normalizeSide(hindi ?? label);
       const list = new Set([expected]);
@@ -416,7 +420,7 @@ describe('the paper table: every type, both languages, with and without an advoc
     expect(old.matter.paperLayout).toBeUndefined();
     expect(old.lines).toContain('Plaintiff');
     expect(old.lines).toContain('Defendant');
-    expect(faultsOf(old).filter((fault) => fault.startsWith('xml'))).toEqual([]);
+    expect(faultsOf(old)).toEqual([]);
   });
 
   it('old drafts in every paper type and both languages print no fault', () => {
