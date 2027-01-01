@@ -52,7 +52,7 @@ import { demandDayParagraphIndex, insertDemandParagraph, needsAppDemand } from '
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import { takeParagraphIntoSection } from '@arzi/core/conflictCopies';
 import { byRegisterOrder, printedChronology, printedRolesFor, sectionsOf, unconfirmedChronology } from '@arzi/core/printedTexts';
-import { isNewPaperLayout, sharedWordKeepsOwnMark } from '@arzi/core/paperLayout';
+import { isNewPaperLayout } from '@arzi/core/paperLayout';
 import { printsDeponentParticulars } from '@arzi/core/deponentParticulars';
 import type { ContradictionCoverage } from '../features/sections/SectionsScreen';
 import type { SectionNotice } from '../features/sections/SectionCard';
@@ -2136,8 +2136,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     if (guarded.open.length > 0 && nameQuestions.gate.ask(guarded.open, retry ?? (() => undefined))) return null;
     if (guarded.open.length > 0) return null;
     if (guarded.added.length > 0 && !applyGuardedMatter(guarded.matter, current)) return null;
-    return withLeaveSkip(buildMaskMapFromParties(guarded.matter.parties,
-      { sharedWordOwnToken: sharedWordKeepsOwnMark(guarded.matter) }), guarded.leave);
+    return withLeaveSkip(buildMaskMapFromParties(guarded.matter.parties), guarded.leave);
     // The party register is a dependency: a change of parties renews the preview, while the newest matter is read
     // from the ref at call time.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2239,8 +2238,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // Every name the register holds, hidden words included: a name or a place already there is never offered again.
   const registerNames = useMemo(() => matter.parties.flatMap((party) => [party.name, ...party.aliases]),
     [matter.parties]);
-  const maskMap = useMemo(() => buildMaskMapFromParties(matter.parties,
-    { sharedWordOwnToken: sharedWordKeepsOwnMark({ paperLayout: matter.paperLayout }) }), [matter.parties, matter.paperLayout]);
+  const maskMap = useMemo(() => buildMaskMapFromParties(matter.parties), [matter.parties]);
   // The rule the body builder refuses a search with, read here so the screen can say it: a register with no name in it
   // cannot mask a query, so no search is offered at all and the advocate is told what to do first.
   const registerHasParty = useMemo(() => hasNamedPartyRule(realParties(matter.parties)), [matter.parties]);
@@ -2407,8 +2405,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // While the sheet is open it masks with the extraction's own map, unregistered names and numbers included; closed,
   // the text is not scanned on every key typed.
   const previewRegisterMatter = guardedMaskMatter?.matter ?? matter;
-  const previewRegisterMap = useMemo(() => withLeaveSkip(buildMaskMapFromParties(previewRegisterMatter.parties,
-    { sharedWordOwnToken: sharedWordKeepsOwnMark(previewRegisterMatter) }),
+  const previewRegisterMap = useMemo(() => withLeaveSkip(buildMaskMapFromParties(previewRegisterMatter.parties),
     guardedMaskMatter?.leave ?? []),
     [previewRegisterMatter, guardedMaskMatter]);
   const preview = useMemo(() => previewMask(maskSource,
@@ -2476,7 +2473,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       : request === undefined ? outgoingFreeTexts(definition, matter, drafting.preview?.instruction ?? null)
         : requestFreeTexts(request);
     if (texts.length === 0) return { names: [] as string[], total: 0, more: 0 };
-    const registerMap = buildMaskMapFromParties(matter.parties, { sharedWordOwnToken: sharedWordKeepsOwnMark(matter) });
+    const registerMap = buildMaskMapFromParties(matter.parties);
     const requestMap = withOutgoingHidden(registerMap, definition, matter,
       drafting.preview?.instruction ?? null, request);
     return findPossibleNamesIn(texts, {

@@ -42,6 +42,7 @@ const card = (colour: 'grey' | 'black_white', t = en, pics: ColourPictures = pic
     onTrim={() => undefined}
     onEdit={() => undefined}
     onReset={() => undefined}
+    onRetry={() => undefined}
   />
 );
 const LINE = 'Check faint print, stamps and signatures before you use black and white';

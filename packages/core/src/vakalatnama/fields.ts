@@ -148,6 +148,8 @@ const completedYears = (born: WrittenDate, today: Date): number => {
 // The age as the vakalatnama reads it: a full valid date of birth in the past, or the whole box as a plain number
 // of completed years, with optional Aged or about before it and optional years / year / yrs / वर्ष after it.
 // Any other text is not understood: null. An empty box is nothing typed, also null.
+// A number above the greatest human age is not understood either: 2010 in the age box is a year of birth.
+const GREATEST_AGE = 120
 const ageWordsOnly = (text: string): boolean => {
   const cleaned = text.replace(/(\d+)\s*(?:st|nd|rd|th)(?![\p{L}\p{M}])/giu, '$1')
   return !/[\p{L}\p{M}]/u.test(cleaned.replace(/[\p{L}\p{M}]+/gu, (word) =>
@@ -160,11 +162,14 @@ export const understoodAgeOf = (p: Party, today: Date | string = new Date().toIS
   if (text === '') return null
   const day = todayDateOf(today)
   const born = ageWordsOnly(text) ? dateOfBirthOf(latin, day) : null
-  if (born !== null) return isAfter(born, day) ? null : completedYears(born, day)
+  if (born !== null) {
+    const years = completedYears(born, day)
+    return isAfter(born, day) || years > GREATEST_AGE ? null : years
+  }
   const m = /^(?:(?:aged|about)\s+)?(\d+)(?:\s*(?:years?|yrs?|वर्ष))?\.?$/iu.exec(text)
   if (m === null) return null
   const age = Number(m[1])
-  return Number.isInteger(age) && age >= 0 ? age : null
+  return Number.isInteger(age) && age >= 0 && age <= GREATEST_AGE ? age : null
 }
 
 /** A non-blank age value that is not understood as an age or a date of birth, or lies in the future. */
@@ -217,13 +222,18 @@ export const startingClientKind = (p: Party, today: Date | string = new Date().t
   return age < 18 ? 'minor' : 'adult'
 }
 
+/** The advocate marked this client as a minor in the name itself: the word alone in brackets, nothing else in them. */
+const markedMinor = (p: Party): boolean => /[([]\s*(?:minor|नाबालिग|अवयस्क)\s*[)\]]/iu.test(p.name)
+
 /** The choice that decides this client's line on the paper and its gaps. A new draft (paperLayout 2) reads the stored
- * choice, else the age; an old draft keeps the age reading it was written with. */
+ * choice, else the age, and asks where the age box is empty and the name is marked as a minor's. An old draft has no
+ * stored choice and goes by the age alone. */
 export const clientKindOf = (matter: MatterBodyV1, p: Party, fields: VakalatnamaFields,
   today: Date | string = new Date().toISOString()): VakalatnamaClientKind => {
-  if (!isNewPaperLayout(matter)) return (understoodAgeOf(p, today) ?? 99) < 18 ? 'minor' : 'adult'
+  if (!isNewPaperLayout(matter)) return startingClientKind(p, today)
   const stored = fields.clientKinds[p.id]
-  return isClientKind(stored) ? stored : startingClientKind(p, today)
+  if (isClientKind(stored)) return stored
+  return (p.age ?? '').trim() === '' && markedMinor(p) ? 'not_answered' : startingClientKind(p, today)
 }
 
 /** A stored choice of adult while the age box reads as under 18. */

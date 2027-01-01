@@ -1878,15 +1878,8 @@ export const keepAliasOnly = (from: MaskMap, to: MaskMap): MaskMap => {
   return to;
 };
 
-export interface BuildMaskMapOptions {
-  /** A name or alias that is also a whole name, a whole alias or a single word of ANOTHER party's name or aliases
-   *  gets a token of its own (after the parties, like a relative), so it comes back exactly as written and never as
-   *  that party's full name. Off (the default): the earlier map, still needed to read a stand-in saved with it. */
-  sharedWordOwnToken?: boolean;
-}
-
-export function buildMaskMapFromParties(parties: (Pick<Party, 'id' | 'name' | 'aliases' | 'signingFor' | 'order' | 'hidden'> & { guard?: true })[], options?: BuildMaskMapOptions): MaskMap;
-export function buildMaskMapFromParties(parties: (Pick<Party, 'id' | 'name' | 'aliases' | 'signingFor' | 'order' | 'hidden'> & { guard?: true })[], options: BuildMaskMapOptions = {}): MaskMap {
+export function buildMaskMapFromParties(parties: (Pick<Party, 'id' | 'name' | 'aliases' | 'signingFor' | 'order' | 'hidden'> & { guard?: true })[]): MaskMap;
+export function buildMaskMapFromParties(parties: (Pick<Party, 'id' | 'name' | 'aliases' | 'signingFor' | 'order' | 'hidden'> & { guard?: true })[]): MaskMap {
   // The parties the advocate registered come first, in register order, then the relatives named inside their entries,
   // then the hidden words, in the order they were hidden, whatever order number one is stored with, and last the
   // aliases that are a proper part of a party's main name. A hidden word therefore takes a number past every party and
@@ -1916,32 +1909,11 @@ export function buildMaskMapFromParties(parties: (Pick<Party, 'id' | 'name' | 'a
   real.forEach((party, index) => {
     if (!add(mainOf(party), tokenFor(index + 1))) add(party.name ?? '', tokenFor(index + 1));
   });
+  real.forEach((party, index) => {
+    for (const raw of typedOf(party).flatMap(ownNamesIn)) add(raw, tokenFor(index + 1));
+  });
   // A relative who is no party gets a number of their own after the parties, so they stay hidden and stay themselves.
   let next = real.length + 1;
-  const sharedWords = options.sharedWordOwnToken === true;
-  // Every key and every single word of a party's own names and aliases, so a word another party also holds is seen.
-  const heldKeys = sharedWords ? real.map((party) => {
-    const keys = new Set<string>();
-    for (const raw of [...typedOf(party).flatMap(ownNamesIn), ...typedOf(party)]) {
-      const key = keyOf(collapse(raw));
-      if (key === '') continue;
-      keys.add(key);
-      for (const word of key.split(' ')) if (word !== '') keys.add(word);
-    }
-    return keys;
-  }) : [];
-  real.forEach((party, index) => {
-    for (const raw of typedOf(party).flatMap(ownNamesIn)) {
-      const key = keyOf(collapse(raw));
-      // A full main name was added first and keeps its party token; its alias in the second loop is skipped here.
-      if (key !== '' && seen.has(key)) continue;
-      const shared = sharedWords && key !== ''
-        && heldKeys.some((keys, other) => other !== index && keys.has(key));
-      if (shared) {
-        if (add(raw, tokenFor(next))) next += 1;
-      } else add(raw, tokenFor(index + 1));
-    }
-  });
   for (const raw of [...real.flatMap(typedOf).flatMap(relativesIn), ...real.flatMap(typedOf).flatMap(throughIn),
     ...real.flatMap(typedOf).flatMap(addressesIn)]) {
     if (add(raw, tokenFor(next))) next += 1;

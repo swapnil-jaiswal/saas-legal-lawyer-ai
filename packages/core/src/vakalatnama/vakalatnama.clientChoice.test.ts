@@ -190,13 +190,13 @@ describe('the client choice', () => {
     expect(all).toContain(`द्वारा ${BLANK_DETAIL}`)
   })
 
-  it('an old draft keeps the older reading: an unreadable age warns as before and signs personally', () => {
+  it('an old draft warns about an unreadable age as before, and prints the blank instead of a personal signature', () => {
     const m = oldMatter({ parties: [party('p1', 'petitioner', 1, 'Invented Client', { age: '17 yrs approx' })] })
     const fields: VakalatnamaFields = { ...readVakalatnamaFields(m), ...completeFields, clients: ['p1'] }
     const gaps = vakalatnamaGaps(m, fields)
     expect(gaps).toContain('age_unknown')
     expect(gaps).not.toContain('client_unanswered')
-    expect(lines(build(m, fields)).join('\n')).not.toContain('through')
+    expect(lines(build(m, fields)).join('\n')).toContain(`through ${BLANK_DETAIL}`)
   })
 
   it('the new gap sentences are in English and Hindi', () => {

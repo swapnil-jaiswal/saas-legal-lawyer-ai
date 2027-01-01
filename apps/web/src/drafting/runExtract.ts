@@ -11,7 +11,6 @@ import { withRequestHidden } from './docAnswerNames';
 import { guardLinkedRequest, withLeaveSkip } from './caseGuardRequest';
 import { translate } from '@arzi/core/i18n';
 import { indiaDay } from '@arzi/core/indiaTime';
-import { sharedWordKeepsOwnMark } from '@arzi/core/paperLayout';
 
 const NO_REGISTER = 'No party name is in the register yet, so no request can be sent';
 const NOTHING_PASTED = 'There is no order text and no bare fact yet, so there is nothing to extract';
@@ -189,7 +188,7 @@ export const runExtract: RunExtract = async (input, deps) => {
   const { build, client, core } = deps;
 
   // An empty register means no name can be masked, so no request is built or sent.
-  const registerMap = core.buildMaskMapFromParties(givenMatter.parties, { sharedWordOwnToken: sharedWordKeepsOwnMark(givenMatter) });
+  const registerMap = core.buildMaskMapFromParties(givenMatter.parties);
   if (registerMap.entries.every((entry) => entry.hidden === true)) return failed('unmasked_name', NO_REGISTER, false);
 
   const pastedBefore = extractText(givenMatter);
@@ -210,7 +209,7 @@ export const runExtract: RunExtract = async (input, deps) => {
   const matter = guarded.matter;
 
   // The same map masks the body and unmasks the reply, so the advocate's own words come back whole.
-  const guardedRegisterMap = core.buildMaskMapFromParties(matter.parties, { sharedWordOwnToken: sharedWordKeepsOwnMark(matter) });
+  const guardedRegisterMap = core.buildMaskMapFromParties(matter.parties);
   const map = withLeaveSkip(extractMaskMap(matter, guardedRegisterMap, core.maskDeep), guarded.leave);
   const pasted = extractText(matter);
   const maskedText = core.maskDeep(pasted, map);

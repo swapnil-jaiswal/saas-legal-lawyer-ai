@@ -876,34 +876,34 @@ const ROWS: readonly Row[] = [
       warnings: [],
     },
     {
-      name: "no choice with 'N/A' (not in L1's plain no list) prints no declaration and the answer as typed, warns unset and does not stop",
+      name: "no choice with 'N/A' states nothing: nothing bare prints and the download stops",
       make: () => bothLanguages({ paperLayout: 2, interview: [answer('N/A')] }),
-      want: 'pass',
-      detail: [],
-      places: [],
-      fixes: [],
-      lines: () => ['N/A'],
-      warnings: ['earlier_petition_unset'],
+      want: 'block',
+      detail: ['Case details, earlier petition', 'Earlier proceedings, written answer'],
+      places: ['Case details, earlier petition', 'Earlier proceedings, written answer'],
+      fixes: [FIX_CASE, FIX_QUESTIONS],
+      lines: () => [],
+      message: 'no_statement',
     },
     {
-      name: "no choice with 'Not applicable' (not in L1's plain no list) prints no declaration and the answer as typed, warns unset and does not stop",
+      name: "no choice with 'Not applicable' states nothing: nothing bare prints and the download stops",
       make: () => bothLanguages({ paperLayout: 2, interview: [answer('Not applicable')] }),
-      want: 'pass',
-      detail: [],
-      places: [],
-      fixes: [],
-      lines: () => ['Not applicable'],
-      warnings: ['earlier_petition_unset'],
+      want: 'block',
+      detail: ['Case details, earlier petition', 'Earlier proceedings, written answer'],
+      places: ['Case details, earlier petition', 'Earlier proceedings, written answer'],
+      fixes: [FIX_CASE, FIX_QUESTIONS],
+      lines: () => [],
+      message: 'no_statement',
     },
     {
-      name: "no choice with 'शून्य' (not in L1's plain no list) prints no declaration and the answer as typed, warns unset and does not stop",
+      name: "no choice with 'शून्य' (Nil) is a plain no: the declaration prints and the question stays open",
       make: () => bothLanguages({ paperLayout: 2, interview: [answer('शून्य')] }),
-      want: 'pass',
-      detail: [],
+      want: 'warn',
+      detail: ['question'],
       places: [],
       fixes: [],
-      lines: () => ['शून्य'],
-      warnings: ['earlier_petition_unset'],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
     },
     {
       name: 'none filed alone with a template that prints no earlier-petition statement stops on the empty built text, names both places and prints no statement',
@@ -1172,4 +1172,77 @@ describe('writ-statement input table: new writ petition rows', () => {
 
 describe('writ-statement input table: old draft rows', () => {
   for (const row of OLD_ROWS) it(row.name, () => { checkOldRow(row) })
+})
+
+// A short answer never prints bare as the statement on earlier petitions. A plain no (Nil, None, None filed and the
+// Hindi words) is read exactly like No. An answer that states nothing (N/A, Yes, a lone sign) is no declaration:
+// "not applicable" could be untrue, so the download stops until the advocate chooses or records the earlier case.
+describe('short written answers on earlier petitions, new draft', () => {
+  const PLAIN = ['Nil.', 'None.', 'none filed.', ' NIL ', 'No.', 'शून्य', 'शून्य।', 'कोई नहीं।', 'नहीं.']
+  const NOTHING = ['N/A', 'n/a.', 'NA', 'N.A.', 'Not applicable', 'Not applicable.', 'Yes', 'yes.', 'हाँ', 'हां।', 'लागू नहीं', '-', '.', '--', '____']
+  const SENTENCE = ['No, but a representation is pending.', 'Yes, WP 123 of 2020 was dismissed.', 'Not applicable as this is the first petition.', '2020']
+  const first = templates()[0] as CourtTemplateV1
+  const of = (over: Partial<MatterBodyV1>) => bothLanguages({ paperLayout: 2, ...over }).map((m) => ({ m,
+    item: earlierItem(gateOf(m, first)), lines: earlierOf(m, first).lines }))
+
+  it.each(PLAIN)('no choice, %j: the declaration prints, the question stays open', (text) => {
+    for (const { m, item, lines } of of({ interview: [answer(text)] })) {
+      expect(item?.detail).toEqual(['question'])
+      expect(lines).toEqual([standardLine(m)])
+    }
+  })
+  it.each(PLAIN)('filed chosen, %j: the download stops on the contradiction', (text) => {
+    for (const { item, lines } of of({ caseDetails: { earlierPetition: 'filed' }, interview: [answer(text)] })) {
+      expect(item).toMatchObject({ status: 'block', detail: ['conflict_filed_no'] })
+      expect(lines).toEqual([])
+    }
+  })
+  it.each(NOTHING)('no choice and no case, %j: nothing prints, the download stops', (text) => {
+    for (const { item, lines } of of({ interview: [answer(text)] })) {
+      expect(item?.status).toBe('block')
+      expect(lines).toEqual([])
+    }
+  })
+  it.each(NOTHING)('filed chosen and no case, %j: nothing prints, the download stops', (text) => {
+    for (const { item, lines } of of({ caseDetails: { earlierPetition: 'filed' }, interview: [answer(text)] })) {
+      expect(item?.status).toBe('block')
+      expect(lines).toEqual([])
+    }
+  })
+  it.each(NOTHING)('a recorded case beside %j prints as it does without the answer', (text) => {
+    for (const choice of [undefined, 'filed'] as const) {
+      const base = { caseDetails: choice === undefined ? {} : { earlierPetition: choice }, earlierProceedingRefs: ['Invented case one'] }
+      const without = of(base)
+      of({ ...base, interview: [answer(text)] }).forEach((one, at) => {
+        expect(one.lines).toEqual(without[at]?.lines)
+        expect(one.lines.join(' ')).toContain('Invented case one')
+        expect(one.item).toEqual(without[at]?.item)
+      })
+    }
+  })
+  it.each(NOTHING.filter((text) => !/^(?:yes|हा)/iu.test(text)))('none filed chosen settles %j', (text) => {
+    for (const { m, item, lines } of of({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer(text)] })) {
+      expect(item?.status).toBe('pass')
+      expect(lines).toEqual([standardLine(m)])
+    }
+  })
+  it.each(['Yes', 'हाँ'])('none filed chosen against %j is a contradiction and stops', (text) => {
+    for (const { item, lines } of of({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer(text)] })) {
+      expect(item).toMatchObject({ status: 'block', detail: ['conflict_none'] })
+      expect(lines).toEqual([])
+    }
+  })
+  it.each(SENTENCE)('a fuller answer still prints as typed: %j', (text) => {
+    for (const { item, lines } of of({ interview: [answer(text)] })) {
+      expect(item?.status).toBe('pass')
+      expect(lines).toEqual([text])
+    }
+  })
+  it('an old draft keeps every line and check it had', () => {
+    for (const text of [...PLAIN, ...NOTHING]) {
+      const m = matter({ caseDetails: { earlierPetition: 'filed' }, interview: [answer(text)] })
+      expect(earlierOf(m, first).lines, text).toEqual([text])
+      expect(earlierOf(matter({ interview: [answer(text)] }), first).lines, text).toEqual([])
+    }
+  })
 })

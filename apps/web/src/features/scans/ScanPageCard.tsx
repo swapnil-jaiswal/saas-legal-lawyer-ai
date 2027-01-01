@@ -27,6 +27,8 @@ export interface ScanPageCardProps {
   trimOpen: boolean;
   disabled: boolean;
   onColour(colour: ScanColour): void;
+  /** Draws one picture of this page again after it could not be made. */
+  onRetry(colour: ScanColour): void;
   onTurn(by: 90 | 270): void;
   onMove(step: -1 | 1): void;
   onRemove(): void;
@@ -79,6 +81,11 @@ export const ScanPageCard: FC<ScanPageCardProps> = (props) => {
   const largeCanvas = useRef<HTMLCanvasElement>(null);
   const triggers = useRef<Partial<Record<ScanColour, HTMLButtonElement | null>>>({});
   const word = (action: string): string => t(`scans.${action}`);
+  // The picture of the colour that is not chosen could not be made: said here, beside the choice, with its own button.
+  // The chosen colour's picture is told beside Make.
+  const other: ScanColour = colour === 'grey' ? 'black_white' : 'grey';
+  const otherFailed = pictures[other].status === 'failed';
+  const otherWord = other === 'grey' ? 'grey' : 'bw';
 
   useEffect(() => {
     if (large === null) return;
@@ -210,7 +217,13 @@ export const ScanPageCard: FC<ScanPageCardProps> = (props) => {
           </label>
         </div>
         <p id={`${colourId}-help`} className="scans__help">{t('scans.colour_compare')}</p>
-        {!colourReady && <p id={waitId} className="scans__help">{t('scans.colour_wait')}</p>}
+        {!colourReady && <p id={waitId} className="scans__help">{t(otherFailed ? `scans.other_failed_${otherWord}` : 'scans.colour_wait')}</p>}
+        {otherFailed && (
+          <button type="button" className="scans__btn" disabled={disabled}
+            aria-label={t(`scans.retry_other_${otherWord}`, { n })} onClick={() => { props.onRetry(other); }}>
+            {t('scans.retry_picture')}
+          </button>
+        )}
       </div>
       <div className="scans__buttons">
         {button('turn_left', false, () => { props.onTurn(270); })}

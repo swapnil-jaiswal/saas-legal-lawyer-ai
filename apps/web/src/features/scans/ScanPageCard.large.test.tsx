@@ -101,6 +101,7 @@ describe('the large view of a page', () => {
         onTrim={() => undefined}
         onEdit={() => undefined}
         onReset={() => undefined}
+        onRetry={() => undefined}
       />,
     );
   };

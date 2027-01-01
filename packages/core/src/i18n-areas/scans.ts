@@ -79,6 +79,14 @@ export const scansWords: UiCatalogue = {
   // translator: check
   'scans.make_picture_failed_grey': { en: 'Page {n} could not be shown. Try again or remove that page, then make the PDF.', hi: 'पृष्ठ {n} दिखाया नहीं जा सका। फिर कोशिश करें या वह पृष्ठ हटाएँ, फिर पीडीएफ बनाएँ।' },
   // translator: check
+  'scans.other_failed_bw': { en: 'The black and white picture of this page could not be made. Try again, or keep Grey.', hi: 'इस पृष्ठ का काला और सफ़ेद चित्र नहीं बन सका। फिर कोशिश करें या धूसर ही रखें।' },
+  // translator: check
+  'scans.other_failed_grey': { en: 'The grey picture of this page could not be made. Try again, or keep Black and white.', hi: 'इस पृष्ठ का धूसर चित्र नहीं बन सका। फिर कोशिश करें या काला और सफ़ेद ही रखें।' },
+  // translator: check
+  'scans.retry_other_bw': { en: 'Try again: black and white picture of page {n}', hi: 'फिर कोशिश करें: पृष्ठ {n} का काला और सफ़ेद चित्र' },
+  // translator: check
+  'scans.retry_other_grey': { en: 'Try again: grey picture of page {n}', hi: 'फिर कोशिश करें: पृष्ठ {n} का धूसर चित्र' },
+  // translator: check
   'scans.retry_picture': { en: 'Try again', hi: 'फिर कोशिश करें' },
   // translator: check
   'scans.turn_left': { en: 'Turn left', hi: 'बाएँ घुमाएँ' },

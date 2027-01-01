@@ -8,7 +8,6 @@ import { devanagariRunsForHidden, latinRunsForHidden, withCaseNames } from '@arz
 import { hiddenPeople } from '@arzi/core/casePeople';
 import { foldName } from '@arzi/core/caseNameForms';
 import { addGuardEntries } from '@arzi/core/hiddenWords';
-import { sharedWordKeepsOwnMark } from '@arzi/core/paperLayout';
 import { buildMaskMapFromParties, findUnmaskedPlaces, hiddenPlaces, isCommonWord, maskDeep, suggestNames, unmask, type MaskMap } from '@arzi/core/masking';
 import { suggestHindiNames } from '../features/hindi/hindiNames';
 
@@ -192,11 +191,11 @@ export const guardRequest = <R>(i: { matter: MatterBodyV1; people: readonly Case
   // The card's sentences are the advocate's own text: the request's stand-in marks are put back on screen only,
   // never in the request. Every text read here (for the rows and their sentence keys) is read the same way.
   const shownTexts = (req: unknown, parties: readonly Party[]): string[] => {
-    const map = buildMaskMapFromParties([...parties], { sharedWordOwnToken: sharedWordKeepsOwnMark(matter) });
+    const map = buildMaskMapFromParties([...parties]);
     return [...new Set(requestTexts(req).map((one) => unmask(one.text, map)))];
   };
   const sourcesOf = (req: unknown, parties: readonly Party[], texts: readonly string[]): PlaceSource[] => {
-    const map = buildMaskMapFromParties([...parties], { sharedWordOwnToken: sharedWordKeepsOwnMark(matter) });
+    const map = buildMaskMapFromParties([...parties]);
     const held = new Map<string, PlaceSource>();
     for (const one of requestTexts(req)) {
       const text = unmask(one.text, map);
@@ -226,7 +225,7 @@ export const guardRequest = <R>(i: { matter: MatterBodyV1; people: readonly Case
     // entries serve this check only: they are never saved on the paper and never sent.
     const mapWith = (extra: readonly string[], leave: readonly string[]): MaskMap => {
       const parties = extra.length === 0 ? partiesOf(matter) : addGuardEntries({ parties: partiesOf(matter) }, extra).parties;
-      const map = buildMaskMapFromParties([...parties], { sharedWordOwnToken: sharedWordKeepsOwnMark(matter) });
+      const map = buildMaskMapFromParties([...parties]);
       const skip = leave.filter((word) => word !== '');
       return skip.length === 0 ? map : { ...map, skip };
     };

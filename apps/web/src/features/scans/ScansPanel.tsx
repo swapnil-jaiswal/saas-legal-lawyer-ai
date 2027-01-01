@@ -520,6 +520,7 @@ export const ScansPanel: FC<ScansPanelProps & ScansPanelExtras> = ({ t, title, s
                   trimOpen={trimOpen === id}
                   disabled={busy}
                   onColour={(next) => { changeColour(id, next); }}
+                  onRetry={(which) => { retry(id, which); }}
                   onTurn={(by) => { turnPage(id, by); }}
                   onMove={(step) => { movePage(id, step); }}
                   onRemove={() => { removePage(id); }}
