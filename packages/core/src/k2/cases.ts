@@ -160,7 +160,7 @@ CERTIFIED COPY OF THE ORDER
 47. Copy of this order shall be sent to both parties.
 48. The matter is adjourned to 4 November 2023.`;
 
-const CASE_3_SOURCE = `IN THE COURT OF THE ADDITIONAL SESSIONS JUDGE, SITAPUR (invented)
+const CASE_3_SOURCE = `IN THE COURT OF THE ADDITIONAL SESSIONS JUDGE, MIRAGRAM (invented)
 Criminal Appeal No. l45/2O22
 Appellant: Dinesh Patel
 Respondent: State of Miragram (invented)
