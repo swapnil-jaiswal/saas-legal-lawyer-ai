@@ -422,10 +422,22 @@ const toDifferences = (
       index += 1
     }
     const goneText = gone.map((token) => token.text).join(' ')
-    const addedText = added.map((token) => token.text).join(' ')
     const change: FinalWordDiffChange = gone.length > 0 && added.length > 0 ? 'changed'
       : gone.length > 0 ? 'removed' : 'added'
-    const line = (change === 'removed' ? gone[0]! : (added[0] ?? gone[0]!)).line
+    let addedText = added.map((token) => token.text).join(' ')
+    let line = (change === 'removed' ? gone[0]! : (added[0] ?? gone[0]!)).line
+    // An added hunk spanning more than one line quotes each whole added line, so no new line is lost.
+    if (added.length > 0 && gone.length === 0) {
+      const touched: string[] = []
+      for (const token of added) if (!touched.includes(token.line)) touched.push(token.line)
+      if (touched.length > 1) {
+        addedText = touched
+          .map((one) => foldMarks(stripParagraphNumber(one)).trim())
+          .filter((one) => one !== '')
+          .join(' ')
+        line = touched[0]!
+      }
+    }
     const { reason, group } = classify(gone, added, line, nearby.get(lineKey(line)) ?? line)
     const notInFacts = change === 'removed'
       ? !factsHave(factTokens, goneText)
