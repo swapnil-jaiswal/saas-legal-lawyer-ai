@@ -111,6 +111,23 @@ describe('one safe rule for plain text', () => {
     }
   })
 
+  it('a thin hollow pale stamp outline -> grey at a legal page size', () => {
+    const W = 1275
+    const H = 2100
+    const ring = (x: number, y: number): boolean => {
+      const d = Math.max(Math.abs(x - 600), Math.abs(y - 900))
+      return d >= 58 && d <= 59
+    }
+    expect(staysGrey(made(W, H, (x, y) => (ring(x, y) ? 232 : PAPER)))).toBe(true)
+  })
+
+  it('a 30x30 pale stamp inside -> grey at a legal page size', () => {
+    const W = 1275
+    const H = 2100
+    const stamp = (x: number, y: number): boolean => x >= 200 && x < 230 && y >= 400 && y < 430
+    expect(staysGrey(made(W, H, (x, y) => (stamp(x, y) ? 232 : PAPER)))).toBe(true)
+  })
+
   it('a grey shaded fill -> grey at three sizes', () => {
     for (const [W, H] of SIZES) {
       const fill = (x: number, y: number): boolean => x >= W * 0.2 && x < W * 0.8 && y >= H * 0.3 && y < H * 0.6
