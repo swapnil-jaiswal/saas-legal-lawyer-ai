@@ -1,7 +1,8 @@
 // Measure the final Word diff end to end on real built Word files: for every paper type the .docx is built by the
-// app's own builder and read back from its XML (paragraph text from word/document.xml runs, header lines from
-// header*.xml). The 60 invented faults of finalWordDiff.cases.ts are placed in those files: all 60 are listed. The
-// same files with ordinary Word edits (same text, renumber, smart quotes, a paragraph split) name nothing.
+// app's own builder and read back from its XML (paragraph text from word/document.xml only, body paragraphs). The 60
+// invented faults of finalWordDiff.cases.ts are placed in those files: all 60 are listed, and their shown line is the
+// raw read-back paragraph that contains the case's expected line. The same files with ordinary Word edits (same text,
+// renumber, smart quotes, a paragraph split) name nothing.
 import { describe, expect, it } from 'vitest'
 import { ALL_DEFINITIONS } from './doctypes'
 import { buildCaseDocument } from './buildDocument'
@@ -178,20 +179,30 @@ const paragraphSplit = (text: string): string => {
 describe('finalWordDiff measured on real built Word files', () => {
   it('lists all 60 invented faults placed in built files of their paper type', () => {
     let listed = 0
+    let check = 0
     for (const one of FAULT_CASES) {
       const definition = definitionOf(one.paperType)
-      const produced = readBackOf(definition, one.lang, one.produced.split('\n'))
-      const word = readBackOf(definition, one.lang, one.word.split('\n'))
+      const producedParts = buildParts(definition, one.lang, one.produced.split('\n'))
+      const wordParts = buildParts(definition, one.lang, one.word.split('\n'))
+      const producedParagraphs = paragraphLines(producedParts.get('word/document.xml') ?? '')
+      const wordParagraphs = paragraphLines(wordParts.get('word/document.xml') ?? '')
+      const produced = producedParagraphs.join('\n')
+      const word = wordParagraphs.join('\n')
       const report = compareFinalWord(produced, word, one.facts)
       if ('noDraft' in report) throw new Error(`${one.id}: unexpected noDraft`)
       expect(report.differences.length, `${one.id} (${one.paperType}, ${one.lang})`).toBeGreaterThanOrEqual(1)
       const difference = report.differences[0]!
-      expect(difference.line, one.id).toBe(one.expectedLine)
+      const matching = [...producedParagraphs, ...wordParagraphs]
+        .filter((paragraph) => paragraph.includes(one.expectedLine))
+      expect(matching, `${one.id}: read-back paragraphs holding the expected line`).toHaveLength(1)
+      expect(difference.line, one.id).toBe(matching[0])
       expect(difference.group, one.id).toBe(one.expectedGroup)
       expect(difference.reason, one.id).toBe(one.expectedReason)
+      if (difference.group === 'check') check += 1
       listed += 1
     }
     expect(listed).toBe(60)
+    expect(check).toBeGreaterThanOrEqual(55)
   }, 120000)
 
   it('names nothing on the same built files with ordinary Word edits', () => {

@@ -95,48 +95,69 @@ describe('compareFinalWord: no draft text', () => {
 })
 
 
-describe('compareFinalWord: short numeric lines are content, not page numbers', () => {
-  it('lists a changed amount alone on a line', () => {
+describe('compareFinalWord: short numeric lines are listed in group page', () => {
+  it('lists a changed short line as removed and added page lines', () => {
     const report = compareFinalWord('The fee\n100\nwas paid', 'The fee\n200\nwas paid', { facts: [] })
     if ('noDraft' in report) throw new Error('unexpected noDraft')
-    expect(report.differences).toHaveLength(1)
-    expect(report.differences[0]).toMatchObject({
-      change: 'changed', group: 'check', reason: 'amount', gone: '100', added: '200', line: '200',
-    })
+    expect(report.differences).toHaveLength(2)
+    expect(report.differences).toMatchObject([
+      { change: 'removed', group: 'page', reason: 'other', gone: '100', added: '', line: '100' },
+      { change: 'added', group: 'page', reason: 'other', gone: '', added: '200', line: '200' },
+    ])
+    expect(report.page).toBe(2)
+    expect(report.check).toBe(0)
+    expect(report.other).toBe(0)
   })
 
-  it('lists a changed number in its own table cell', () => {
+  it('lists a changed number in its own table cell as page lines', () => {
     const report = compareFinalWord('Fees\n100\nCosts\n200', 'Fees\n150\nCosts\n200', { facts: ['100'] })
     if ('noDraft' in report) throw new Error('unexpected noDraft')
-    expect(report.differences).toHaveLength(1)
-    expect(report.differences[0]).toMatchObject({
-      change: 'changed', group: 'check', reason: 'amount', gone: '100', added: '150', line: '150', notInFacts: true,
-    })
+    expect(report.differences).toHaveLength(2)
+    expect(report.differences).toMatchObject([
+      { change: 'removed', group: 'page', gone: '100', added: '', line: '100' },
+      { change: 'added', group: 'page', gone: '', added: '150', line: '150' },
+    ])
+    expect(report.page).toBe(2)
   })
 
-  it('lists changed short lines and roman numerals', () => {
+  it('lists changed short lines and roman numerals in group page', () => {
     const twelve = compareFinalWord('The fee\n12\nwas paid', 'The fee\n13\nwas paid', { facts: [] })
     if ('noDraft' in twelve) throw new Error('unexpected noDraft')
-    expect(twelve.differences).toHaveLength(1)
-    expect(twelve.differences[0]).toMatchObject({ change: 'changed', gone: '12', added: '13' })
+    expect(twelve.differences).toHaveLength(2)
+    expect(twelve.differences).toMatchObject([
+      { change: 'removed', group: 'page', gone: '12', added: '', line: '12' },
+      { change: 'added', group: 'page', gone: '', added: '13', line: '13' },
+    ])
     const roman = compareFinalWord('A\nIV\nB', 'A\nV\nB', { facts: [] })
     if ('noDraft' in roman) throw new Error('unexpected noDraft')
-    expect(roman.differences).toHaveLength(1)
-    expect(roman.differences[0]).toMatchObject({ change: 'changed', gone: 'IV', added: 'V' })
+    expect(roman.differences).toHaveLength(2)
+    expect(roman.differences).toMatchObject([
+      { change: 'removed', group: 'page', gone: 'IV', added: '', line: 'IV' },
+      { change: 'added', group: 'page', gone: '', added: 'V', line: 'V' },
+    ])
   })
 
-  it('keeps a lone short line as a draft instead of noDraft', () => {
+  it('keeps a lone short line as a draft and lists it in group page instead of noDraft', () => {
     const report = compareFinalWord('100', '200', { facts: [] })
     if ('noDraft' in report) throw new Error('unexpected noDraft')
-    expect(report.differences).toHaveLength(1)
-    expect(report.differences[0]).toMatchObject({ change: 'changed', gone: '100', added: '200', group: 'check' })
+    expect(report.differences).toHaveLength(2)
+    expect(report.differences).toMatchObject([
+      { change: 'removed', group: 'page', gone: '100', added: '', line: '100' },
+      { change: 'added', group: 'page', gone: '', added: '200', line: '200' },
+    ])
   })
 
-  it('still ignores explicit page lines and the bare number beside them', () => {
-    const words = ['A', 'Page 2', '- 3 -', '4', 'पृष्ठ 5', 'B']
-    const report = compareFinalWord('A\nB', words.join('\n'), { facts: [] })
+  it('lists explicit page lines and the bare number beside them in group page', () => {
+    const pages = ['Page 2', '- 3 -', '4', 'पृष्ठ 5']
+    const report = compareFinalWord('A\nB', ['A', ...pages, 'B'].join('\n'), { facts: [] })
     if ('noDraft' in report) throw new Error('unexpected noDraft')
-    expect(report.differences).toEqual([])
+    expect(report.differences).toHaveLength(pages.length)
+    for (let i = 0; i < pages.length; i += 1) {
+      expect(report.differences[i]).toMatchObject({
+        change: 'added', group: 'page', reason: 'other', added: pages[i], line: pages[i],
+      })
+    }
+    expect(report.page).toBe(pages.length)
   })
 })
 
@@ -541,22 +562,208 @@ describe('compareFinalWord: a new paragraph equal to the first line is listed', 
   })
 })
 
-describe('compareFinalWord: an added hunk spanning two lines reports both new lines', () => {
-  it('reports a duplicated first line and the new line after it together', () => {
+describe('compareFinalWord: an added run of two paragraphs reports each new paragraph', () => {
+  it('reports a duplicated first line and the new line after it as two added paragraphs', () => {
     const produced = 'The fee was kept.\nThe order was passed.'
     const word = 'The fee was kept.\nThe fee was kept.\nMore words here.\nThe order was passed.'
     const report = compareFinalWord(produced, word, { facts: [] })
     if ('noDraft' in report) throw new Error('unexpected noDraft')
-    expect(report.differences).toHaveLength(1)
-    expect(report.differences[0]!.added).toBe('The fee was kept. More words here.')
+    expect(report.differences).toHaveLength(2)
+    expect(report.differences).toMatchObject([
+      { change: 'added', group: 'other', added: 'The fee was kept.', line: 'The fee was kept.' },
+      { change: 'added', group: 'other', added: 'More words here.', line: 'More words here.' },
+    ])
   })
 
-  it('reports a new line after a repeated first line at the end', () => {
+  it('reports a new line after a repeated first line at the end as two added paragraphs', () => {
     const produced = 'The fee was kept.\nThe order was passed.'
     const word = 'The fee was kept.\nThe order was passed.\nThe fee was kept.\nMore words here.'
     const report = compareFinalWord(produced, word, { facts: [] })
     if ('noDraft' in report) throw new Error('unexpected noDraft')
+    expect(report.differences).toHaveLength(2)
+    expect(report.differences).toMatchObject([
+      { change: 'added', group: 'other', added: 'The fee was kept.', line: 'The fee was kept.' },
+      { change: 'added', group: 'other', added: 'More words here.', line: 'More words here.' },
+    ])
+  })
+})
+
+describe('compareFinalWord: a body paragraph shaped like a page line is listed in group page', () => {
+  it('lists an added page-shaped paragraph in English and Hindi', () => {
+    const cases = [
+      { produced: '1. The order was passed.', word: '1. The order was passed.\nPage 2', added: 'Page 2' },
+      { produced: '1. The order was passed.', word: '1. The order was passed.\n- 5', added: '- 5' },
+      { produced: '1. The order was passed.', word: '1. The order was passed.\n5 of 10', added: '5 of 10' },
+      { produced: '1. The order was passed.\nPage 2', word: '1. The order was passed.\n5\nPage 2', added: '5' },
+      { produced: '1. आदेश पारित हुआ।', word: '1. आदेश पारित हुआ।\nपृष्ठ २', added: 'पृष्ठ २' },
+      { produced: '1. आदेश पारित हुआ।', word: '1. आदेश पारित हुआ।\n- ५', added: '- ५' },
+      { produced: '1. आदेश पारित हुआ।', word: '1. आदेश पारित हुआ।\n५ / १०', added: '५ / १०' },
+      { produced: '1. आदेश पारित हुआ।\nपृष्ठ २', word: '1. आदेश पारित हुआ।\n५\nपृष्ठ २', added: '५' },
+    ] as const
+    for (const one of cases) {
+      const report = compareFinalWord(one.produced, one.word, { facts: [] })
+      if ('noDraft' in report) throw new Error('unexpected noDraft')
+      expect(report.differences, one.added).toHaveLength(1)
+      expect(report.differences[0], one.added).toMatchObject({
+        change: 'added', group: 'page', added: one.added, line: one.added,
+      })
+      expect(report.page, one.added).toBe(1)
+      expect(report.check, one.added).toBe(0)
+      expect(report.other, one.added).toBe(0)
+    }
+  })
+
+  it('lists an added paragraph that is only the same page line in Hindi digits', () => {
+    const report = compareFinalWord('1. आदेश पारित हुआ।', '1. आदेश पारित हुआ।\n२', { facts: [] })
+    if ('noDraft' in report) throw new Error('unexpected noDraft')
     expect(report.differences).toHaveLength(1)
-    expect(report.differences[0]!.added).toBe('The fee was kept. More words here.')
+    expect(report.differences[0]!.group).toBe('page')
+    expect(report.differences[0]!.added).toBe('२')
+    expect(report.differences[0]!.line).toBe('२')
+  })
+})
+
+describe('compareFinalWord: a copied paragraph is one added difference quoting itself', () => {
+  it('quotes the copied paragraph alone and not the unchanged line before it', () => {
+    const produced = 'A line.\nB line.\nC line.\nD line.'
+    const word = 'A line.\nB line.\nC line.\nA line.\nD line.'
+    const report = compareFinalWord(produced, word, { facts: [] })
+    if ('noDraft' in report) throw new Error('unexpected noDraft')
+    expect(report.differences).toHaveLength(1)
+    expect(report.differences[0]!.change).toBe('added')
+    expect(report.differences[0]!.added).toBe('A line.')
+    expect(report.differences[0]!.line).toBe('A line.')
+    const hindi = compareFinalWord(
+      'एक पंक्ति।\nदो पंक्ति।\nतीन पंक्ति।\nचार पंक्ति।',
+      'एक पंक्ति।\nदो पंक्ति।\nतीन पंक्ति।\nएक पंक्ति।\nचार पंक्ति।',
+      { facts: [] },
+    )
+    if ('noDraft' in hindi) throw new Error('unexpected noDraft')
+    expect(hindi.differences).toHaveLength(1)
+    expect(hindi.differences[0]!.added).toBe('एक पंक्ति।')
+    expect(hindi.differences[0]!.line).toBe('एक पंक्ति।')
+  })
+
+  it('lists two copied numbered paragraphs as two added differences of one paragraph each', () => {
+    const produced = '1. First para.\n2. Second para.\n3. Third para.\n4. Fourth para.'
+    const word = '1. First para.\n2. Second para.\n1. First para.\n3. Third para.\n1. First para.\n4. Fourth para.'
+    const report = compareFinalWord(produced, word, { facts: [] })
+    if ('noDraft' in report) throw new Error('unexpected noDraft')
+    expect(report.differences).toHaveLength(2)
+    for (const difference of report.differences) {
+      expect(difference.change).toBe('added')
+      expect(difference.added).toBe('1. First para.')
+      expect(difference.line).toBe('1. First para.')
+    }
+    const hindi = compareFinalWord(
+      '1. पहला पैरा।\n2. दूसरा पैरा।\n3. तीसरा पैरा।\n4. चौथा पैरा।',
+      '1. पहला पैरा।\n2. दूसरा पैरा।\n1. पहला पैरा।\n3. तीसरा पैरा।\n1. पहला पैरा।\n4. चौथा पैरा।',
+      { facts: [] },
+    )
+    if ('noDraft' in hindi) throw new Error('unexpected noDraft')
+    expect(hindi.differences).toHaveLength(2)
+    for (const difference of hindi.differences) {
+      expect(difference.added).toBe('1. पहला पैरा।')
+      expect(difference.line).toBe('1. पहला पैरा।')
+    }
+  })
+
+  it('lists two copied unnumbered paragraphs each as its own added difference', () => {
+    const produced = 'A line.\nB line.\nC line.\nD line.'
+    const word = 'A line.\nB line.\nA line.\nC line.\nA line.\nD line.'
+    const report = compareFinalWord(produced, word, { facts: [] })
+    if ('noDraft' in report) throw new Error('unexpected noDraft')
+    expect(report.differences).toHaveLength(2)
+    for (const difference of report.differences) {
+      expect(difference.change).toBe('added')
+      expect(difference.added).toBe('A line.')
+      expect(difference.line).toBe('A line.')
+    }
+  })
+})
+
+describe('compareFinalWord: the shown line is the raw paragraph of the file', () => {
+  it('shows a line with two numbered paragraphs exactly as the file has it', () => {
+    const report = compareFinalWord(
+      '1. Alpha beta. 2. Gamma delta.',
+      '1. Alpha beta. 2. Gamma theta.',
+      { facts: [] },
+    )
+    if ('noDraft' in report) throw new Error('unexpected noDraft')
+    expect(report.differences).toHaveLength(1)
+    expect(report.differences[0]).toMatchObject({
+      change: 'changed', group: 'other', reason: 'other', gone: 'delta.', added: 'theta.',
+    })
+    expect(report.differences[0]!.line).toBe('1. Alpha beta. 2. Gamma theta.')
+    const hindi = compareFinalWord(
+      '1. अल्फा बीटा। 2. गामा डेल्टा।',
+      '1. अल्फा बीटा। 2. गामा थीटा।',
+      { facts: [] },
+    )
+    if ('noDraft' in hindi) throw new Error('unexpected noDraft')
+    expect(hindi.differences).toHaveLength(1)
+    expect(hindi.differences[0]!.line).toBe('1. अल्फा बीटा। 2. गामा थीटा।')
+    expect(hindi.differences[0]!.gone).toBe('डेल्टा।')
+    expect(hindi.differences[0]!.added).toBe('थीटा।')
+  })
+
+  it('shows the whole line holding the added words and never strips a typed label', () => {
+    const report = compareFinalWord('1. The order was passed.', '5 1. The order was passed.', { facts: [] })
+    if ('noDraft' in report) throw new Error('unexpected noDraft')
+    expect(report.differences).toHaveLength(1)
+    expect(report.differences[0]).toMatchObject({ change: 'added', added: '5 1.' })
+    expect(report.differences[0]!.line).toBe('5 1. The order was passed.')
+    const hindi = compareFinalWord('1. आदेश पारित हुआ।', '5 1. आदेश पारित हुआ।', { facts: [] })
+    if ('noDraft' in hindi) throw new Error('unexpected noDraft')
+    expect(hindi.differences).toHaveLength(1)
+    expect(hindi.differences[0]!.added).toBe('5 1.')
+    expect(hindi.differences[0]!.line).toBe('5 1. आदेश पारित हुआ।')
+  })
+})
+
+describe('compareFinalWord: a split, a join, renumbering and smart quotes name nothing', () => {
+  it('names nothing for a split of a paragraph into two lines and the join back', () => {
+    const pairs = [
+      ['1. Alpha beta gamma delta.', '1. Alpha beta\ngamma delta.'],
+      ['1. अल्फा बीटा गामा डेल्टा।', '1. अल्फा बीटा\nगामा डेल्टा।'],
+      ['1. Alpha beta\ngamma delta.', '1. Alpha beta gamma delta.'],
+      ['1. अल्फा बीटा\nगामा डेल्टा।', '1. अल्फा बीटा गामा डेल्टा।'],
+    ] as const
+    for (const [produced, word] of pairs) {
+      const report = compareFinalWord(produced, word, { facts: [] })
+      if ('noDraft' in report) throw new Error('unexpected noDraft')
+      expect(report.differences, produced).toEqual([])
+    }
+  })
+
+  it('names nothing for renumbering in English and Hindi', () => {
+    const pairs = [
+      ['1. Alpha beta.\n2. Gamma delta.', '12. Alpha beta.\n13. Gamma delta.'],
+      ['१. अल्फा बीटा।\n२. गामा डेल्टा।', '१२. अल्फा बीटा।\n१३. गामा डेल्टा।'],
+    ] as const
+    for (const [produced, word] of pairs) {
+      const report = compareFinalWord(produced, word, { facts: [] })
+      if ('noDraft' in report) throw new Error('unexpected noDraft')
+      expect(report.differences, produced).toEqual([])
+    }
+  })
+
+  it('names nothing for smart quotes and keeps the file quotes in the shown words', () => {
+    for (const [produced, word] of [
+      ['The clerk wrote "sealed" on it.', 'The clerk wrote \u201Csealed\u201D on it.'],
+      ['क्लर्क ने "सील" लिखा।', 'क्लर्क ने \u201Cसील\u201D लिखा।'],
+    ] as const) {
+      const report = compareFinalWord(produced, word, { facts: [] })
+      if ('noDraft' in report) throw new Error('unexpected noDraft')
+      expect(report.differences, produced).toEqual([])
+    }
+    const changed = compareFinalWord(
+      'The clerk wrote "sealed" on it.',
+      'The clerk wrote \u201Csealed\u201D on the copy.',
+      { facts: [] },
+    )
+    if ('noDraft' in changed) throw new Error('unexpected noDraft')
+    expect(changed.differences).toHaveLength(1)
+    expect(changed.differences[0]!.line).toBe('The clerk wrote \u201Csealed\u201D on the copy.')
   })
 })
