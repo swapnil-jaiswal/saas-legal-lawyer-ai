@@ -2,7 +2,7 @@
 // no download button works. The advocate's own choice in Case details takes the stop away. The other browser tests let
 // the fixture make that choice, so this one leaves it open. Invented data only.
 import { expect, test, type Page } from '@playwright/test';
-import { messageFor } from '../packages/core/src/messages';
+import { messageIn } from '../packages/core/src/messages';
 import { NAME_A, NAME_B, expectNoHorizontalScroll, fakeWorld, fillRequiredSections, openNewDraft, openStep, openTab, signIn } from './fixtures/flow';
 
 const addParty = async (page: Page, name: string, role: 'Petitioner' | 'Respondent'): Promise<void> => {
@@ -29,7 +29,7 @@ for (const width of [1280, 375]) {
     await addParty(page, NAME_B, 'Respondent');
     await fillRequiredSections(page, title, { leaveEarlierPetitionOpen: true });
 
-    const stop = messageFor('earlier_petition_no_statement');
+    const stop = messageIn('en', 'earlier_petition_no_statement');
     const plain = page.getByRole('button', { name: 'Download Word file', exact: true });
     const anyway = page.getByRole('button', { name: 'Download anyway', exact: true });
     await openTab(page, 'Export');
