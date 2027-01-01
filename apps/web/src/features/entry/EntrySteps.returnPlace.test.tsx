@@ -186,7 +186,7 @@ describe('a draft reopened on this device', () => {
     expect(onStep).toHaveBeenLastCalledWith('parties');
   });
 
-  it('opens the stored step\'s fold on a phone at first paint and keeps a step the parent moves to', () => {
+  it('shows the stored step\'s fold on a phone at first paint and shows a step the parent moves to without writing it', () => {
     window.localStorage.setItem(KEY, 'facts');
     function PhoneHarness() {
       const [step, setStep] = useState<EntryStep>('overview');
@@ -201,7 +201,7 @@ describe('a draft reopened on this device', () => {
     expect(document.getElementById('step-facts-fold-button')).toHaveAttribute('aria-expanded', 'true');
     expect(pane('facts')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Move on' }));
-    expect(window.localStorage.getItem(KEY)).toBe('diary');
+    expect(window.localStorage.getItem(KEY)).toBe('facts');
     expect(within(pane('diary')).getByLabelText('Note for diary')).toBeVisible();
   });
 

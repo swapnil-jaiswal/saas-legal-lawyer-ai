@@ -195,13 +195,11 @@ export function EntrySteps({ steps, step, onStep, wide, revealNonce = 0,
   const [shownStep, setShownStep] = useState<EntryStep>(() => restored ?? step);
   const lastProp = useRef(step);
   const lastOpenNonce = useRef(openNonce);
-  const skipSave = useRef(false);
   const reopenHeld = useRef<EntryStep | null>(null);
   if (lastOpenNonce.current !== openNonce) {
     lastOpenNonce.current = openNonce;
     // A draft opened again from a list starts on its stored step; without one it resets to the parent's step as
-    // before, and that reset is not the advocate's choice.
-    skipSave.current = true;
+    // before.
     const kept = draftId === null ? null : readLastPlace(draftId);
     const valid = kept !== null && steps.some((pane) => pane.id === kept) ? kept : null;
     reopenHeld.current = valid;
@@ -214,12 +212,8 @@ export function EntrySteps({ steps, step, onStep, wide, revealNonce = 0,
       reopenHeld.current = null;
     } else {
       reopenHeld.current = null;
-      if (step !== shownStep) {
-        setShownStep(step);
-        if (draftId !== null && !skipSave.current) saveLastPlace(draftId, step);
-      }
+      if (step !== shownStep) setShownStep(step);
     }
-    skipSave.current = false;
   }
   const changeStep = (next: EntryStep): void => {
     setShownStep(next);
