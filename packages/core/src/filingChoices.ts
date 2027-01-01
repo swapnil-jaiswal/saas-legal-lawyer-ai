@@ -32,6 +32,24 @@ export const earlierPetitionChoiceFromInterview = (
   interview: readonly InterviewAnswer[] | undefined,
 ): EarlierPetitionChoice | null => (earlierPetitionPlainNoAnswer(interview) === null ? null : 'none_filed');
 
+// The longer plain-no list decides only that a written answer agrees with a stored none_filed choice: L1's fixed
+// words plus N/A, Not applicable and शून्य, ignoring a final full stop or danda, extra spaces and letter case.
+const NONE_FILED_AGREE_WORDS: ReadonlySet<string> = new Set([
+  'no', 'none', 'none filed', 'nil', 'n/a', 'not applicable', 'नहीं', 'कोई नहीं', 'शून्य',
+]);
+const earlierProceedingAnswersShown = (interview: readonly InterviewAnswer[] | undefined): string[] =>
+  (interview ?? []).filter((one) => one.key === 'earlier_proceedings' && !one.notApplicable && hasVisibleText(one.answer))
+    .map((one) => one.answer);
+const noneFiledAnswerAgrees = (answer: string): boolean => {
+  const bare = answer.trim().replace(/[.।]$/, '').trim().replace(/\s+/g, ' ').toLowerCase();
+  return NONE_FILED_AGREE_WORDS.has(bare);
+};
+// True when there is at least one visible written answer and every one of them is in the longer plain-no list.
+export const earlierPetitionNoneFiledAgreesAnswer = (interview: readonly InterviewAnswer[] | undefined): boolean => {
+  const answers = earlierProceedingAnswersShown(interview);
+  return answers.length > 0 && answers.every(noneFiledAnswerAgrees);
+};
+
 // Register order, as every reader uses it (printedTexts.byRegisterOrder). Written out here so printedTexts can import
 // this file without a cycle.
 const byRegisterOrder = (a: Party, b: Party): number => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
@@ -83,7 +101,7 @@ export const earlierPetitionNoneConflictDetail = (m: MatterBodyV1): EarlierPetit
   if (earlierPetitionStatement(m) !== 'conflict') return null;
   const answered = m.interview.some((given) => given.key === 'earlier_proceedings' && !given.notApplicable
     && hasVisibleText(given.answer));
-  const plainNoAnswer = earlierPetitionChoiceFromInterview(m.interview) === 'none_filed';
+  const plainNoAnswer = earlierPetitionNoneFiledAgreesAnswer(m.interview);
   if (answered && !plainNoAnswer) return 'conflict_none';
   const recorded = (m.earlierProceedingRefs ?? []).some((ref) => hasVisibleText(ref));
   return recorded ? 'conflict_none_record' : null;
@@ -180,10 +198,17 @@ export const earlierPetitionStatement = (m: MatterBodyV1): EarlierPetitionStatem
   const choice = earlierPetitionInForce(m);
   if (choice === null) return 'unset';
   const answered = m.interview.some((given) => given.key === 'earlier_proceedings' && !given.notApplicable && hasVisibleText(given.answer));
-  // A new draft with none_filed chosen counts a written answer as a record unless that answer is itself the plain
-  // no from the fixed list that produced the choice; any other answer contradicts the declaration.
-  const plainNoAnswer = earlierPetitionChoiceFromInterview(m.interview) === 'none_filed';
-  const recorded = (m.earlierProceedingRefs ?? []).some((ref) => hasVisibleText(ref))
+  const refsRecorded = (m.earlierProceedingRefs ?? []).some((ref) => hasVisibleText(ref));
+  // A new draft with none_filed chosen counts a written answer as a record unless every written answer is itself
+  // in the longer plain no list that agrees with none_filed; any other answer contradicts the declaration.
+  const plainNoAnswer = isNewPaperLayout(m)
+    ? earlierPetitionNoneFiledAgreesAnswer(m.interview)
+    : earlierPetitionChoiceFromInterview(m.interview) === 'none_filed';
+  // A filed choice with a plain no answer and no recorded case contradicts itself: the paper would state nothing.
+  if (isNewPaperLayout(m) && choice === 'filed' && !refsRecorded && earlierPetitionPlainNoAnswer(m.interview) !== null) {
+    return 'conflict';
+  }
+  const recorded = refsRecorded
     || (isNewPaperLayout(m) ? answered && (choice === 'filed' || !plainNoAnswer) : answered);
   return (choice === 'filed') === recorded ? choice : 'conflict';
 };
@@ -205,7 +230,7 @@ export const earlierPetitionRefsPrinted = (m: MatterBodyV1): readonly string[] =
 export const earlierPetitionAnswerPrinted = (m: MatterBodyV1): boolean => {
   const statement = earlierPetitionStatement(m);
   if (!isNewPaperLayout(m)) return statement === 'filed';
-  if ((statement === 'none_filed' || statement === 'unset')
-    && earlierPetitionPlainNoAnswer(m.interview) !== null) return false;
+  if (statement === 'none_filed' && earlierPetitionNoneFiledAgreesAnswer(m.interview)) return false;
+  if (statement === 'unset' && earlierPetitionPlainNoAnswer(m.interview) !== null) return false;
   return statement !== 'conflict';
 };

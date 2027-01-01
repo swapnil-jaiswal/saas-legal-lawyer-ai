@@ -517,10 +517,6 @@ const partyDetailOf = (item: ExportGateItem, repair: Repair, blocks?: DetailBloc
 };
 
 const repairOfOther = ({ id, detail }: Pick<ExportGateItem, 'id' | 'detail'>): Repair | undefined => {
-  // An earlier-petition stop opens the choice in Case details; its open question and warning open the Brief answer.
-  if (id === 'earlier_petition') {
-    return detail[0] === 'conflict_none' || detail[0] === 'conflict_none_record' ? { target: 'entry', fold: 'case' } : undefined;
-  }
   if (id === 'placeholder_left' || id === 'token_unknown') {
     const place = detail[0] ?? '';
     const found = PLACE_REPAIRS.find(([re]) => re.test(place));
@@ -547,6 +543,12 @@ export const repairsOf = ({ id, detail }: ExportGateItem, blocks?: DetailBlocker
       if (!out.some((repair) => repair.fold === fold)) out.push({ target: 'entry', fold });
     }
     return out;
+  }
+  if (id === 'earlier_petition') {
+    const out: Repair[] = [];
+    if (detail.includes('Case details, earlier petition')) out.push({ target: 'entry', fold: 'case' });
+    if (detail.some((one) => one.startsWith('Earlier proceedings, '))) out.push({ target: 'entry', fold: 'questions' });
+    if (out.length > 0) return out;
   }
   const only = repairOfOther({ id, detail });
   return only === undefined ? [] : [only];

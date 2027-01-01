@@ -5,7 +5,7 @@
 import type { MessageKey, MessageFor } from './signatures45';
 import type { UiLang } from './signaturesNext';
 import { DOCUMENT_USED_UP_WORDS } from './reading/docUsedUp';
-import { hindiMessageFor } from './messagesHi';
+import { hindiMessageFor, HINDI_EARLIER_PETITION_STOP_TEXTS } from './messagesHi';
 
 const TEXTS: Readonly<Record<MessageKey, string>> = {
   // Requests the relay turned down.
@@ -121,9 +121,24 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
 
 const UNKNOWN = 'Something went wrong. Try again, and tell the person who runs the app if it repeats.';
 
-export const messageFor: MessageFor = (key) => TEXTS[key] ?? UNKNOWN;
+export type EarlierPetitionStopKey = 'earlier_petition_none_filed' | 'earlier_petition_no_statement';
+const EXTRA_TEXTS: Readonly<Record<EarlierPetitionStopKey, string>> = {
+  earlier_petition_none_filed: "Case details says 'none filed' and Earlier proceedings has an earlier case or answer. Undo 'none filed' or empty the other.",
+  earlier_petition_no_statement: "The document states nothing about earlier petitions. Case details, earlier petition and Earlier proceedings, written answer: undo 'none filed' or empty the other.",
+};
+const textFor = (key: MessageKey | EarlierPetitionStopKey): string =>
+  key === 'earlier_petition_none_filed' || key === 'earlier_petition_no_statement'
+    ? EXTRA_TEXTS[key] : (TEXTS[key] ?? UNKNOWN);
+
+export const messageFor: MessageFor = (key) => textFor(key);
 
 /** The message for one key in the interface language: English as written here, Hindi from messagesHi.ts. */
-export type MessageIn = (lang: UiLang, key: MessageKey) => string;
+export type MessageIn = (lang: UiLang, key: MessageKey | EarlierPetitionStopKey) => string;
 
-export const messageIn: MessageIn = (lang, key) => (lang === 'hi' ? hindiMessageFor(key) : messageFor(key));
+export const messageIn: MessageIn = (lang, key) => {
+  if (lang !== 'hi') return textFor(key);
+  if (key === 'earlier_petition_none_filed' || key === 'earlier_petition_no_statement') {
+    return HINDI_EARLIER_PETITION_STOP_TEXTS[key];
+  }
+  return hindiMessageFor(key);
+};

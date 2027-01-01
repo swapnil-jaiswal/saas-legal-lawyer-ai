@@ -33,7 +33,7 @@ import { appealParticularsView } from './doctypes/appeals';
 import { impugnedAnnexuresOf, requiresImpugnedAnnexure } from './indexPlan';
 import { hasDraftText, hasVisibleText } from './visibleText';
 import { paragraphPrints, printsAfterCleanup } from './paragraphPrints';
-import { deponentEntry, deponentOnRegister, deponentOnRegisterFor, earlierPetitionNoneConflictDetail, earlierPetitionNothingStated, earlierPetitionQuestion, earlierPetitionStatement } from './filingChoices';
+import { deponentEntry, deponentOnRegister, deponentOnRegisterFor, earlierPetitionAnswerPrinted, earlierPetitionNoneConflictDetail, earlierPetitionNothingStated, earlierPetitionQuestion, earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { counterAffidavitVerificationWarnings } from './counterAffidavitCheck';
 import { requiredDateKind } from './doctypes';
 import { amountText, demandAmountBlank, demandFigures, demandState, DEMAND_AMOUNT_BLANK, isBlankAppDemand, markedFigures, toAsciiDigits } from './noticeDemand';
@@ -1079,9 +1079,40 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
   const earlierQuestion = earlierPetitionQuestion(input.matter);
   // The declaration was turned off and nothing else speaks of an earlier petition: a warning, never silence.
   const earlierSilent = earlierPetitionNothingStated(input.matter);
-  // A new draft that stores none_filed against a recorded case or a fuller written answer: the download stops, naming
-  // both places, until one side is changed.
-  const earlierStop = earlierPetitionNoneConflictDetail(input.matter);
+  // A new draft that stores none_filed against a recorded case or a written answer that is not in the longer plain
+  // no list: the download stops, naming both places, until one side is changed.
+  const earlierPaperHasSlot = definition !== null
+    && definition.layout.some((slot) => slot.kind === 'earlier_proceedings');
+  const earlierConflict = earlierPaperHasSlot ? earlierPetitionNoneConflictDetail(input.matter) : null;
+  const earlierAnswerVisible = input.matter.interview.some((given) => given.key === 'earlier_proceedings'
+    && !given.notApplicable && hasVisibleText(given.answer));
+  const earlierBlockPrints = (spec: { readonly lines: readonly string[] } | undefined): boolean =>
+    (spec?.lines ?? []).some((raw) => hasVisibleText(raw));
+  // A new petition whose built paper holds no statement about earlier petitions at all stops the download too:
+  // the file would go out silent on the question. A paper type without this slot or a template without parts is left out.
+  const earlierBuiltEmpty = isNewPaperLayout(input.matter) && earlierPaperHasSlot
+    && input.template !== null && input.template.parts !== undefined
+    && ((): boolean => {
+      if (earlierStatement === 'conflict') return true;
+      if (earlierStatement === 'none_filed') {
+        const body = earlierBlockPrints(input.template?.parts?.noEarlierPetition);
+        const answer = earlierPetitionAnswerPrinted(input.matter) && earlierAnswerVisible;
+        return !body && !answer;
+      }
+      if (earlierStatement === 'filed') {
+        const body = earlierBlockPrints(input.template?.parts?.earlierProceedings);
+        const refs = earlierPetitionRefsPrinted(input.matter).length > 0;
+        const answer = earlierPetitionAnswerPrinted(input.matter) && earlierAnswerVisible;
+        return !body && !refs && !answer;
+      }
+      const refs = (input.matter.earlierProceedingRefs ?? []).some((ref) => hasVisibleText(ref));
+      return !refs && !(earlierPetitionAnswerPrinted(input.matter) && earlierAnswerVisible);
+    })();
+  const earlierStop = earlierConflict !== null || earlierBuiltEmpty || (earlierSilent && earlierPaperHasSlot);
+  const earlierStopDetail = earlierConflict !== null
+    ? ['Case details, earlier petition',
+      earlierConflict === 'conflict_none' ? 'Earlier proceedings, written answer' : 'Earlier proceedings, row 1']
+    : earlierStop ? ['Case details, earlier petition', 'Earlier proceedings, written answer'] : [];
   // A notice body that still calls its sides the petitioner and the respondent: the words can be changed to my client
   // or I and you, never inside a quotation or a case title. The warning only says so; it never changes the text.
   const noticeBody = definition?.family === 'notice'
@@ -1139,7 +1170,7 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     // The earlier-petition choice is missing while an answer or a recorded case speaks of earlier proceedings, or the
     // choice contradicts the recorded cases: a warning only, and the detail names the state, never matter text.
     earlier_petition: { status: earlierStop ? 'block' : earlierWarning || earlierQuestion || earlierSilent ? 'warn' : 'pass',
-      detail: earlierStop !== null ? [earlierStop]
+      detail: earlierStop ? earlierStopDetail
         : earlierWarning ? [earlierStatement === 'conflict' ? 'conflict' : 'unset']
           : earlierQuestion ? ['question'] : earlierSilent ? ['none_stated'] : [] },
     // A named party without a role is held back before the file is written: the cause title could not print it
