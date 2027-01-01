@@ -225,9 +225,9 @@ const clearDemandOfParagraph = (paragraph: string): { blank: boolean } | null =>
   return null
 }
 
-// A blank that can be seen: two or more underscores, three or more dots, or [amount], right after a currency mark that
-// stands as a word of its own. The letters "rs" at the end of an ordinary word are no currency mark.
-const SEEN_BLANK = /(?:(?<![\p{L}\p{M}])(?:rs|inr|rupees?|रु|रुपये|रुपए)\.?|₹)[^\S\r\n]*(?:_{2,}|\.{3,}|…|\[\s*amount\s*\])/iu
+// A blank that can be seen, in every form the demand reader knows, right after a currency mark that stands as a word of
+// its own. The letters "rs" at the end of an ordinary word are no currency mark.
+const SEEN_BLANK = new RegExp(`(?<![\\p{L}\\p{M}])${CURRENCY_SRC}[^\\S\\r\\n]*${BLANK_SRC}`, 'iu')
 
 /** True when the body holds a recognized demand and the blank for its sum can be seen in that paragraph. */
 export const demandAmountBlank = (texts: readonly string[]): boolean =>

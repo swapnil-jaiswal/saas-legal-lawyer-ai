@@ -135,7 +135,7 @@ describe('the section 138 notice amount: one marked figure, the app blank paragr
     }
   })
   it('blocks every blank that can be seen after the currency mark', () => {
-    for (const sum of ['₹____', '₹ __________', 'Rs. ____', 'Rs. [amount]', 'INR ____']) {
+    for (const sum of ['₹____', '₹ __________', 'Rs. ____', 'Rs. [amount]', 'INR ____', '₹ --', '₹ ....', 'रु. ____']) {
       const m = withAnswers(paras([`You are hereby called upon to pay ${sum} within 15 days of receipt of this notice.`]),
         { cheque_amount: '50,000', filed_under: 'Section 138 of the Negotiable Instruments Act' })
       expect(gate(m).blockedBy, sum).toContain('cheque_demand_amount')

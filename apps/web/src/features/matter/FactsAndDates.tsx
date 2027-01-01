@@ -576,6 +576,8 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
                             delete next[entry.id];
                             return next;
                           });
+                          // A day chosen in the calendar is the advocate's own from now on, whichever day it is.
+                          openedSame.current[entry.id] = null;
                           editEntry(entry.id, { date: value === '' ? null : value });
                         }
                       }}

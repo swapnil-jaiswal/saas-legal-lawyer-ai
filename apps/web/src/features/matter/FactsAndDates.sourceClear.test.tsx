@@ -69,4 +69,13 @@ describe('clearing the Date as written', () => {
     typeWritten('');
     expect(dateBox().value).toBe('2021-01-05');
   });
+
+  it('keeps the same day once the advocate has chosen it in the calendar after opening the draft again', () => {
+    render(<Screen start={row('2026-05-12', '12 May 2026')} />);
+    typeWritten('12 May');
+    fireEvent.change(dateBox(), { target: { value: '2021-01-05' } });
+    fireEvent.change(dateBox(), { target: { value: '2026-05-12' } });
+    typeWritten('');
+    expect(dateBox().value).toBe('2026-05-12');
+  });
 });
