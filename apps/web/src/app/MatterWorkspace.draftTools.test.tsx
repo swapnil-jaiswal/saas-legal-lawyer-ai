@@ -279,9 +279,12 @@ describe('the scans tool among them', () => {
         return found;
       });
       expect(receipt).toHaveTextContent('Open it in Word, press Ctrl+A and then F9, and read it through.');
-      expect(within(receipt).queryByRole('button', { name: 'Hearing sheet' })).toBeNull();
-      expect(within(receipt).queryByRole('button', { name: 'Questions for my client' })).toBeNull();
-      expect(within(receipt).queryByRole('button', { name: 'Check my final Word file' })).toBeNull();
+      const hearing = within(receipt).getByRole('button', { name: 'Hearing sheet' });
+      expect(within(receipt).getByRole('button', { name: 'Questions for my client' })).toBeInTheDocument();
+      expect(within(receipt).getByRole('button', { name: 'Check my final Word file' })).toBeInTheDocument();
+      // The link opens its tool straight away, with no draft menu opened first.
+      fireEvent.click(hearing);
+      expect(await screen.findByRole('heading', { name: 'Hearing sheet' })).toBeInTheDocument();
     } finally {
       click.mockRestore();
       for (const [key, d] of [['createObjectURL', original.create], ['revokeObjectURL', original.revoke]] as const) {
