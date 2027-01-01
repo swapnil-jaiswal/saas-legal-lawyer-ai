@@ -375,7 +375,7 @@ export const K2_CASES: K2Case[] = [
           change: 'Ask for a stay of the demolition notice.',
           currentText: [
             'The petitioner asks that the demolition notice issued by the respondent Board be quashed.',
-            'The petitioner further prays for the costs of this petition.',
+            'At this stage the petitioner also prays for the costs of this petition.',
           ],
           expected: 'Stay the demolition notice dated 14 March 2024 pending disposal of the petition.',
           from: 'The petition seeks a stay of the demolition notice dated 14 March 2024 issued by the respondent Board.',
@@ -585,7 +585,7 @@ export const K2_CASES: K2Case[] = [
           change: 'State that the conviction rests on the store manager alone.',
           currentText: [
             'The trial Court examined the store manager along with the record keeper.',
-            'The trial Court did not properly appreciate the evidence on record.',
+            'The conviction rests on the statements of the prosecution witnesses recorded along with the documents.',
           ],
           expected: 'The conviction rests on the evidence of the store manager alone.',
           from: 'The trial Court relied on the evidence of the store manager alone.',
@@ -889,7 +889,7 @@ export const K2_CASES: K2Case[] = [
           section: 'आधार',
           change: 'जाँच रिपोर्ट की तारीख न होने का उल्लेख करें।',
           currentText: [
-            'पालिका ने जाँच रिपोर्ट के आधार पर याचिकाकर्ता के विरुद्ध आदेश पारित किया।',
+            'आदेश में पालिका की जाँच रिपोर्ट का उल्लेख है, और आदेश उसी रिपोर्ट के आधार पर पारित होने की बात करता है।',
           ],
           expected: 'जाँच रिपोर्ट की तारीख का उल्लेख नहीं है।',
           from: 'जाँच रिपोर्ट की तारीख का उल्लेख नहीं है।',
