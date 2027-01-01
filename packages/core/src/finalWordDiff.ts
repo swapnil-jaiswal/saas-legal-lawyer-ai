@@ -387,6 +387,7 @@ const toDifferences = (
   ops: readonly WordToken[],
   facts: ConfirmedFacts,
   nearby: ReadonlyMap<string, string>,
+  producedLines: readonly string[],
 ): FinalWordDifference[] => {
   const factTokens = factTokensOf(facts)
   const differences: FinalWordDifference[] = []
@@ -405,10 +406,30 @@ const toDifferences = (
       index += 1
     }
     const goneText = gone.map((token) => token.text).join(' ')
-    const addedText = added.map((token) => token.text).join(' ')
+    let addedText = added.map((token) => token.text).join(' ')
+    let line = (gone.length > 0 && added.length === 0 ? gone[0]! : (added[0] ?? gone[0]!)).line
+    // An added paragraph equal to a line the app already has can be matched token by token across
+    // the line break, leaving a fragment of the next line in the quote. Quote the whole duplicated
+    // line instead.
+    if (added.length > 0 && gone.length === 0) {
+      const byLine = new Map<string, number>()
+      for (const token of added) byLine.set(token.line, (byLine.get(token.line) ?? 0) + 1)
+      if (byLine.size > 1) {
+        let bestLine = ''
+        let bestCount = 0
+        for (const [candidate, count] of byLine) {
+          if (count > bestCount) { bestLine = candidate; bestCount = count }
+        }
+        const body = stripParagraphNumber(bestLine).trim()
+        const bodyKey = lineKey(body)
+        if (body !== '' && producedLines.some((one) => lineKey(stripParagraphNumber(one)) === bodyKey)) {
+          addedText = foldMarks(body)
+          line = bestLine
+        }
+      }
+    }
     const change: FinalWordDiffChange = gone.length > 0 && added.length > 0 ? 'changed'
       : gone.length > 0 ? 'removed' : 'added'
-    const line = (change === 'removed' ? gone[0]! : (added[0] ?? gone[0]!)).line
     const { reason, group } = classify(gone, added, line, nearby.get(lineKey(line)) ?? line)
     const notInFacts = change === 'removed'
       ? !factsHave(factTokens, goneText)
@@ -458,7 +479,7 @@ export const compareFinalWord = (produced: string, word: string, facts: Confirme
     lastKeptKey = key
   }
   const ops = diffTokens(toTokens(producedLines), toTokens(wordLines))
-  const differences = toDifferences(ops, facts, nearbyByLine(producedLines, wordLines))
+  const differences = toDifferences(ops, facts, nearbyByLine(producedLines, wordLines), producedLines)
   const check = differences.filter((one) => one.group === 'check').length
   const other = differences.filter((one) => one.group === 'other').length
   return { differences, check, other }
