@@ -214,7 +214,7 @@ const CASE_4_SOURCE = `LEGAL NOTICE (invented)
 From: Advocate Meera Singh (invented)
 Email: advocate@example.com
 To: Suresh Nair, 14 Lake Road, Devpura (invented)
-Date: 9 September 2025
+Date: 15 September 2025
 Reference No. l7/2O25
 Subject: Notice of demand for payment
 1. I act for Mr. Mahesh Gupta (invented) of Devpura.
@@ -224,7 +224,7 @@ Subject: Notice of demand for payment
 5. You issued a cheque for the balance on 9 September 2025.
 6. The cheque was drawn on Devpura Cooperative Bank (invented).
 7. The notice is silent on the date of the alleged dishonour.
-8. The cheque was returned by the bank marked insufficient funds.
+8. The cheque was presented on 9 September 2025 and was returned by the bank marked insufficient funds.
 9. My client states that you have failed to pay the balance despite requests.
 10. My client has instructed me to demand payment within fifteen days.
 11. A copy of this notice was delivered at the house of Suresh Naik by mistake.
