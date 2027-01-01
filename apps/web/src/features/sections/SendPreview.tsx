@@ -75,6 +75,25 @@ const todayInBody = (json: string): string | null => {
   }
 };
 
+/** True when the request body carries the drafted text of another section as its context: the preview is then for
+ *  the second section of a draft or a later one, never the first. Read from the body itself, so the sheet needs no
+ *  section list of its own. */
+const carriesEarlierSection = (json: string): boolean => {
+  try {
+    const parsed: unknown = JSON.parse(json);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return false;
+    const context = (parsed as Record<string, unknown>).context;
+    if (!Array.isArray(context)) return false;
+    return context.some((one) => typeof one === 'object' && one !== null
+      && Array.isArray((one as Record<string, unknown>).paragraphs)
+      && ((one as Record<string, unknown>).paragraphs as unknown[]).some((p) => typeof p === 'object' && p !== null
+        && typeof (p as Record<string, unknown>).text === 'string'
+        && ((p as Record<string, unknown>).text as string).trim() !== ''));
+  } catch {
+    return false;
+  }
+};
+
 /** True when the body being previewed asks for its text in Hindi, read from the body itself. */
 const asksForHindi = (json: string): boolean => {
   try {
@@ -135,17 +154,15 @@ export interface SendPreviewProps extends HideNamePartProps {
   onConfirm(): void;
   onCancel(): void;
   onRefresh(): void;
-  /** From the second section of a draft on: "Confirm and send" sits at the top too, so the advocate need not scroll
-   *  to the end of a long sheet. It stays away while a possible name is listed, so the advocate passes that list
-   *  first. One handler for both; only the top one is in the tab order and read by a screen reader, so the same
-   *  action is not named twice. */
+  /** Kept for callers that still pass it; the sheet now reads from the request body itself whether it is for the
+   *  second section of a draft or a later one. */
   topConfirm?: boolean;
 }
 
 export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, busyReason, omitted, onConfirm,
   onCancel, onRefresh, visibleParts, parties, docType, contextLabels, onHidePart, suggestedNotInRegister = [], onAddName,
   possibleNames = [], possibleNamesTotal, hiddenWords = [], onHideWord, onShowWord,
-  factsLeftOut = 0, onOpenFacts, topConfirm = false }: SendPreviewProps) => {
+  factsLeftOut = 0, onOpenFacts }: SendPreviewProps) => {
   const headingId = useId();
   const suggestionsId = useId();
   const boxRef = useRef<HTMLDivElement>(null);
@@ -157,11 +174,14 @@ export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, b
   const [possibleProblem, setPossibleProblem] = useState<HideProblem | null>(null);
   const shownPossible = possibleNames.slice(0, MAX_POSSIBLE_NAME_MARKS);
   const morePossible = Math.max(0, (possibleNamesTotal ?? possibleNames.length) - shownPossible.length);
-  // The top button is there only when asked for and no possible name is listed in either list (the words in the
-  // text and the names from the answers): a possible name is a new mark the advocate must pass first, so while one
-  // is listed "Confirm and send" stands at the foot alone. An out-of-date preview (where the foot offers to make it
-  // again) and a running call (whose reason the foot shows) have no top button either.
-  const topShown = topConfirm && shownPossible.length === 0 && suggestedNotInRegister.length === 0
+  // From the second section of a draft on, "Confirm and send" sits at the top too, so the advocate need not scroll
+  // to the end of a long sheet. Which section it is comes from the request body itself. The top button stays away
+  // while a possible name is listed in either list (the words in the text and the names from the answers): a
+  // possible name is a new mark the advocate must pass first, so while one is listed "Confirm and send" stands at
+  // the foot alone. An out-of-date preview (where the foot offers to make it again) and a running call (whose
+  // reason the foot shows) have no top button either.
+  const fromSecondSection = useMemo(() => carriesEarlierSection(json), [json]);
+  const topShown = fromSecondSection && shownPossible.length === 0 && suggestedNotInRegister.length === 0
     && !outOfDate && !busy;
 
   // A number that looks like a phone or an Aadhaar number is named here by its kind, never by its digits. The map
