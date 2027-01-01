@@ -937,6 +937,13 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       const inForce = revisionInForce(current.sections[sectionId]);
       const printed = inForce === null ? [] : inForce.paragraphs.filter(paragraphPrints);
       const unchanged = printed.length === 1 && printed[0]?.text === clause;
+      // A clause the advocate edited by hand (marked as theirs, or a rule-stamped clause whose words are no longer
+      // the rule's) is never overwritten quietly: it stays in force until the advocate drafts it again themselves.
+      const ruleTagged = inForce?.promptVersion !== null && inForce?.promptVersion !== undefined
+        && inForce.promptVersion.startsWith('rule-verification:v1:');
+      const handEdited = inForce !== null && (paragraphsEditedByAdvocate(inForce.paragraphs)
+        || (ruleTagged && !unchanged));
+      if (handEdited) return current;
       // Nothing to write while the words and the source state stand as the rule left them. A flagged or stale
       // revision is written again as a new revision, even when its words are the same, so the review can close.
       if (unchanged && !verificationRuleNeedsReview(current, definition)
