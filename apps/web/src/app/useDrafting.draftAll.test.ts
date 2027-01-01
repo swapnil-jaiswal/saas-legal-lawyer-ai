@@ -870,6 +870,45 @@ describe('useDrafting: Draft all', () => {
     expect(getDraftAll().canGoOn).toBe(true);
   });
 
+  it('pauses with check_note when the run Facts text holds a second number and the tick was for the listed Grounds number, then Go on, tick and Confirm sends it once', async () => {
+    const masking = await realMasking();
+    const core = { ...coreWith((m) => [
+      m.bareFacts,
+      ...Object.values(m.sections).flatMap((s) => {
+        const rev = revisionInForce(s);
+        return rev === null ? [] : rev.paragraphs.map((p) => p.text);
+      }),
+    ]), ...masking } as DraftingCore;
+    const secondMobile = ['90000', '12345'].join('');
+    const matter = baseMatter({ bareFacts: `The receipt carries mobile ${MOBILE}.` });
+    const t = setup({ matter, core });
+    act(() => { draftAllActions.start(); });
+    expect(getDraftAll().phase).toBe('preview');
+    expect(getDraftAll().blocked).toBe(true);
+    for (const item of getDraftAll().items) act(() => { draftAllActions.setTicked(item.sectionId, true); });
+    expect(getDraftAll().blocked).toBe(false);
+    await act(async () => { confirmDraftAllForTest(t); });
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    await act(async () => { t.pending[0]!.resolve(t.answerFor('facts', `The facts carry mobile ${secondMobile}.`)); });
+    await waitFor(() => expect(getDraftAll().phase).toBe('paused'));
+    expect(getDraftAll().message).toMatch(/warning that needs a tick/i);
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    expect(t.current().sections.grounds).toBeUndefined();
+    expect(t.result.current.preview?.sectionId).toBe('grounds');
+    expect(getDraftAll().canGoOn).toBe(true);
+    t.rerender({ matter: t.current() });
+    act(() => { draftAllActions.goOn(); });
+    expect(getDraftAll().phase).toBe('preview');
+    expect(getDraftAll().blocked).toBe(true);
+    for (const item of getDraftAll().items) act(() => { draftAllActions.setTicked(item.sectionId, true); });
+    expect(getDraftAll().blocked).toBe(false);
+    await act(async () => { confirmDraftAllForTest(t); });
+    await waitFor(() => expect(t.runSectionFn).toHaveBeenCalledTimes(2));
+    const calls = t.runSectionFn.mock.calls as unknown as [{ sectionId: string }][];
+    expect(calls[1]?.[0].sectionId).toBe('grounds');
+    expect(calls.filter((call) => call[0].sectionId === 'grounds').length).toBe(1);
+  });
+
   it('offers Confirm and send all only when every warned body is ticked, and sends when all are (D)', async () => {
     const masking = await realMasking();
     const core = { ...coreWith(), ...masking } as DraftingCore;
