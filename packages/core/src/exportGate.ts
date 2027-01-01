@@ -1,6 +1,6 @@
 // One place decides whether Download may fire. Blocking faults stop the export; advisories only warn.
 import type { ExportGateFn } from './signatures45';
-import type { AnnexureReport, ExportGate, ExportGateInput, ExportGateItem, ExportGateItemId, PartValues } from './export';
+import type { AnnexureReport, ExportGate, ExportGateInput, ExportGateItem, ExportGateItemId } from './export';
 import type { DocumentId, MatterBodyV1, Paragraph, SectionId } from './matter';
 import type { BlockSpec, CourtTemplateV1 } from './courtFormat';
 import { stripUnlisted, CITE_MARKER_SOURCE, findCitations, resolveAuthorities } from './citations';
@@ -34,7 +34,6 @@ import { impugnedAnnexuresOf, requiresImpugnedAnnexure } from './indexPlan';
 import { hasDraftText, hasVisibleText } from './visibleText';
 import { paragraphPrints, printsAfterCleanup } from './paragraphPrints';
 import { deponentEntry, deponentOnRegister, deponentOnRegisterFor, earlierPetitionStatement } from './filingChoices';
-import { BLANK_DETAIL, printedDeponentFor } from './parts';
 import { counterAffidavitVerificationWarnings } from './counterAffidavitCheck';
 import { requiredDateKind } from './doctypes';
 import { amountText, demandAmountBlank, demandState, DEMAND_AMOUNT_BLANK, isBlankAppDemand, markedFigures } from './noticeDemand';
@@ -836,19 +835,11 @@ function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTempla
     const value = field === 'caseNumber' ? caseNumberFor(m, document) : typed[field];
     // Read as the file prints it: a detail holding nothing but a mark that prints nothing is still a blank line.
     if (typeof value !== 'string' || !hasVisibleText(asRead(value))) {
-      // The affidavit's opening line prints the deponent named in the party register when no deponent was typed, so
-      // that blank is filled by the register and not named here. A stay application keeps the register rule it had:
-      // only a deponent-role party fills the name, not its sole applicant.
-      // An old draft keeps the live rule: only a party with the deponent role fills this blank.
-      const registerDeponent = document === 'stay' || !isNewPaperLayout(m)
-        ? deponentOnRegister(m) : deponentOnRegisterFor(m, definition);
-      const fromRegister = field === 'deponent' ? registerDeponent : null;
+      // The deponent's name comes from the register only through a named party with the deponent role: a paper
+      // that fills the opening line from its sole applicant or named plaintiff still reports a blank deponent
+      // detail, so emptying it is named here. An old draft keeps the live rule it had.
+      const fromRegister = field === 'deponent' ? deponentOnRegister(m) : null;
       if (fromRegister !== null && hasVisibleText(fromRegister.name)) continue;
-      // The affidavit's opening line and a replication's signature print the deponent the file names with no
-      // deponent detail typed (a deponent-role party, or in a replication the named plaintiff), so that blank is
-      // filled by the file itself and not named here. A new draft alone: an old draft names the blank as it did.
-      if (isNewPaperLayout(m) && field === 'deponent' && document !== 'stay'
-        && printedDeponentFor(m, {} as PartValues, document) !== BLANK_DETAIL) continue;
       detail.push(label);
     }
   }
@@ -870,13 +861,17 @@ function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTempla
     const typedDeponent = typeof typed.deponent === 'string' && hasVisibleText(typed.deponent) ? typed.deponent : ''
     const printedName = typedDeponent !== '' ? typedDeponent : deponentOnRegister(m)?.name ?? null
     const entry = deponentEntry(m, printedName)
-    for (const [field, label, placeholder] of [
-      ['age', 'deponent age', 'deponent_age'],
-      ['parentage', 'deponent parentage', 'deponent_parentage'],
-      ['address', 'deponent address', 'deponent_address'],
-    ] as const) {
-      if (!openingPrintsPlaceholder(template, openingBlock, placeholder)) continue
-      if (entry === null || !hasVisibleText(entry[field])) detail.push(label)
+    // With no deponent named at all the blank deponent detail is the one named above; its opening particulars
+    // are not listed beside it.
+    if (printedName !== null && hasVisibleText(printedName)) {
+      for (const [field, label, placeholder] of [
+        ['age', 'deponent age', 'deponent_age'],
+        ['parentage', 'deponent parentage', 'deponent_parentage'],
+        ['address', 'deponent address', 'deponent_address'],
+      ] as const) {
+        if (!openingPrintsPlaceholder(template, openingBlock, placeholder)) continue
+        if (entry === null || !hasVisibleText(entry[field])) detail.push(label)
+      }
     }
   }
   // The stay application's own number is a blank of the stay file alone, and only where the template prints it.

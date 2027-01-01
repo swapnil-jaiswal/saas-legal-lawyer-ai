@@ -594,7 +594,7 @@ describe('continuous numbering through all headings, and the verification refere
       .toBe('pass')
   })
 
-  it('names the sole plaintiff as the deponent when no deponent is recorded, and takes the particulars from that row', () => {
+  it('names the sole plaintiff as the deponent when no deponent is recorded, takes the particulars from that row and reports the emptied deponent detail', () => {
     const m = matter({
       paperLayout: 2,
       parties: [
@@ -608,7 +608,7 @@ describe('continuous numbering through all headings, and the verification refere
     })
     expect(texts(build(m))).toContain('I, Zorvan Quillfeather, aged about 44 years, son of Invented Father, '
       + 'resident of 9 Invented Lane, the deponent, do hereby solemnly affirm and state as under:')
-    expect(gateItem(gateOf(m), 'details_missing')?.detail).not.toContain('deponent')
+    expect(gateItem(gateOf(m), 'details_missing')?.detail).toContain('deponent')
   })
 
   // An old draft (no paperLayout mark) keeps the live rule: the opening may name the plaintiff, but the

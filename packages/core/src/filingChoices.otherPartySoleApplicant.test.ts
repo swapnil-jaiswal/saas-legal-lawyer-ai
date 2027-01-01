@@ -67,7 +67,7 @@ describe('the sole petitioner swears the impleadment affidavit when the added pe
     expect(all.some((line) => line.includes('I, Zorvan Quillfeather, aged about 50 years, S of P, resident of Lane 2, the deponent'))).toBe(true)
   })
 
-  it('names the petitioner as the register deponent and leaves no deponent detail warning', () => {
+  it('names the petitioner as the register deponent and reports the emptied deponent detail', () => {
     const m = matter()
     expect(deponentOnRegisterFor(m, definitionFor('other_party_application'))?.id).toBe('p1')
     const gate = exportGate({
@@ -76,7 +76,7 @@ describe('the sole petitioner swears the impleadment affidavit when the added pe
       annexures: { items: [], complete: true }, importPending: false, defects: [],
     } as ExportGateInput)
     const detail = gate.items.find((item) => item.id === 'details_missing')?.detail ?? []
-    expect(detail).not.toContain('deponent')
+    expect(detail).toContain('deponent')
   })
 
   it('has no deponent particulars notes when the petitioner entry holds them all', () => {

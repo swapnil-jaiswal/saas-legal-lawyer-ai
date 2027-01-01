@@ -233,22 +233,7 @@ const OLD_ROWS: readonly Row[] = ALL_DEFINITIONS.flatMap((definition) =>
     expectedLabel: field === 'bench' ? label : (PINNED_LABEL[field] ?? label),
   })))
 
-// The rows where emptying the typed deponent detail does not produce exactly 'deponent' at this base.
-const DEFECT = (row: Row): boolean => row.field === 'deponent' && (
-  row.id === 'replication'
-  || (row.state === 'finished' && [
-    'petition', 'stay', 'misc_application', 'condonation_application', 'early_hearing_application',
-    'amendment_application', 'substitution_application', 'interim_relief_application', 'injunction_application',
-    'rejoinder', 'evidence_affidavit', 'counter_affidavit', 'other_party_application',
-    'interim_order_application', 'criminal_application', 'writ_rejoinder_affidavit',
-  ].includes(row.id))
-  || (row.state === 'new' && [
-    'misc_application', 'condonation_application', 'early_hearing_application', 'amendment_application',
-    'substitution_application', 'interim_relief_application', 'injunction_application', 'counter_affidavit',
-    'other_party_application', 'interim_order_application', 'criminal_application', 'writ_rejoinder_affidavit',
-  ].includes(row.id)))
-const DEFECT_ROWS = ALL_ROWS.filter(DEFECT)
-const OK_ROWS = ALL_ROWS.filter((row) => !DEFECT(row))
+const OK_ROWS = ALL_ROWS
 
 const matterOf = (row: Row, lang: UiLang, blank = true): MatterBodyV1 => {
   if (row.kind === 'opening') {
@@ -310,9 +295,6 @@ async function checkFirstMessage(
   }
 }
 
-const wantedMessage = (row: Row, lang: UiLang): string =>
-  translate(lang, 'export_panel.verdict.blank_detail', { detail: translate(lang, DETAIL_KEY[row.field] ?? '') })
-
 const expectedRepair = (row: Row, status: string): unknown[] => {
   if (row.kind === 'storedBench') return ['entry', 'case']
   const party = row.field === 'deponent' || row.kind === 'opening'
@@ -343,7 +325,7 @@ describe('T8 the required details list is read from the code', () => {
     expect(OPENING_PAPERS).toHaveLength(16)
     expect(STORED_BENCH_ROWS.map((row) => row.id)).toEqual(['replication', 'first_appeal', 'fafo'])
     expect(ALL_ROWS).toHaveLength(419)
-    expect(OK_ROWS.length + DEFECT_ROWS.length).toBe(419)
+    expect(OK_ROWS).toHaveLength(419)
   })
 
   it('pins the gate detail labels for the opening particulars and a stored bench', () => {
@@ -354,10 +336,9 @@ describe('T8 the required details list is read from the code', () => {
     }
   })
 
-  it('every row has one Check-and-download test: passing rows and DEFECT rows counted', () => {
+  it('every row has one Check-and-download test', () => {
     expect(new Set(OK_ROWS.map((row) => `${row.id} ${row.state} ${row.field}`)).size).toBe(OK_ROWS.length)
-    expect(new Set(DEFECT_ROWS.map((row) => `${row.id} ${row.state} ${row.field}`)).size).toBe(DEFECT_ROWS.length)
-    expect(OK_ROWS.length + DEFECT_ROWS.length).toBe(ALL_ROWS.length)
+    expect(OK_ROWS).toHaveLength(ALL_ROWS.length)
   })
 })
 
@@ -414,6 +395,46 @@ describe('T8 one required detail emptied at a time in every paper, new and finis
   })
 })
 
+describe('T8 emptied deponent inputs: ordinary name, an unclear mark, empty, reopened draft and the same check twice', () => {
+  const DEPONENT_PAPERS = ALL_DEFINITIONS.filter((definition) =>
+    neededCaseDetailsFor(definition.id, { paperLayout: 2 }).some((one) => one.field === 'deponent'))
+  const cases = DEPONENT_PAPERS.flatMap((definition) =>
+    STATES.map((state) => [`${definition.id} ${state}`, definition, state] as const))
+  const setDeponent = (matter: MatterBodyV1, value: string | undefined): MatterBodyV1 => {
+    const next = structuredClone(matter)
+    const details = next.caseDetails as Record<string, unknown>
+    if (value === undefined) delete details.deponent
+    else details.deponent = value
+    return next
+  }
+  const detailsOf = (matter: MatterBodyV1, definition: DocTypeDefinition): readonly string[] | undefined =>
+    detailItem(gateFor(matter, definition))?.detail
+
+  it('covers every paper type that needs the deponent, new and finished', () => {
+    expect(DEPONENT_PAPERS).toHaveLength(17)
+    expect(cases).toHaveLength(34)
+  })
+
+  it.each(cases)('%s: an ordinary name names no deponent detail; unclear, empty or absent values name only deponent',
+    (_name, definition, state) => {
+      const ordinary = setDeponent(paperMatter(definition, state, 'en'), 'Zorvan Quillfeather')
+      expect(detailsOf(ordinary, definition)).toEqual([])
+      for (const value of ['', ' ', '\u200B', undefined] as const) {
+        const got = detailsOf(setDeponent(paperMatter(definition, state, 'en'), value), definition)
+        expect(got, `${definition.id} ${state} ${String(value)}`).toEqual(['deponent'])
+      }
+    })
+
+  it.each(cases)('%s: a reopened draft with a stored empty deponent names only deponent twice and is not changed',
+    (_name, definition, state) => {
+      const reopened = setDeponent(paperMatter(definition, state, 'en', { layout: 2 }), '')
+      const before = JSON.stringify(reopened)
+      expect(detailsOf(reopened, definition)).toEqual(['deponent'])
+      expect(detailsOf(reopened, definition)).toEqual(['deponent'])
+      expect(JSON.stringify(reopened)).toBe(before)
+    })
+})
+
 describe('T8 old drafts (no paperLayout 2) keep their own detail list and gate rule', () => {
   it('has the counted old-layout required details of each paper', () => {
     for (const definition of ALL_DEFINITIONS) {
@@ -431,32 +452,6 @@ describe('T8 old drafts (no paperLayout 2) keep their own detail list and gate r
         expect(clean?.detail, `${row.id} old clean ${lang}`).toEqual([])
         const item = detailItem(gateFor(paperMatter(row.definition, 'finished', lang, { layout: 1, blankField: row.field }), row.definition))
         expect(item?.detail, `${row.id} old ${row.field} ${lang}`).toEqual([row.expectedLabel])
-      }
-    },
-  )
-})
-
-describe('T8 DEFECT rows at this base, kept as it.fails so a later repair turns them green', () => {
-  it.each(DEFECT_ROWS.map((row) => [`${row.id} ${row.state} ${row.field}`, row] as const))(
-    'DEFECT: %s names exactly that detail at the gate: the gate reports the register entry or drops the blank',
-    (_name, row) => {
-      const matter = matterOf(row, 'en')
-      const item = detailItem(gateFor(matter, row.definition))
-      expect(item?.detail, `${row.id} ${row.state} ${row.field}`).toEqual([row.expectedLabel])
-    },
-  )
-  it.each(DEFECT_ROWS.map((row) => [`${row.id} ${row.state} ${row.field}`, row] as const))(
-    'DEFECT: %s names exactly that detail first on Check and download: new drafts show no message, finished drafts name the deponent particulars instead',
-    async (_name, row) => {
-      for (const lang of LANGUAGES) {
-        const got = await checkFirstMessage(row, lang)
-        const expected = shownDetail(row.field, lang)
-        const wanted = got.status === 'block' ? expected : wantedMessage(row, lang)
-        expect(got.detailText, `${row.id} ${row.state} ${row.field} ${lang}`).toBe(wanted)
-        expect(got.openAbove, `${row.id} ${row.state} ${row.field} ${lang} open above`).toEqual([])
-        if (got.status === 'block') expect(got.firstBlocker, `${row.id} ${row.state} ${row.field} ${lang} first blocker`).toBe(true)
-        expect(got.repairCall, `${row.id} ${row.state} ${row.field} ${lang}`)
-          .toEqual(expectedRepair(row, got.status))
       }
     },
   )
