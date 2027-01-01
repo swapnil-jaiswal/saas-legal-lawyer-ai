@@ -100,6 +100,8 @@ describe('a suit cause title names its civil court', () => {
         'जिला जज, कोर्ट नंबर 3 के न्यायालय के समक्ष'],
       ['District Judge, court no 3', 'BEFORE THE COURT OF District Judge, Court No. 3',
         'जिला जज, कोर्ट नंबर 3 के न्यायालय के समक्ष'],
+      ['District Judge, Sampurnagar, Court No. 3', 'BEFORE THE COURT OF District Judge, Sampurnagar, Court No. 3',
+        'जिला जज, Sampurnagar, कोर्ट नंबर 3 के न्यायालय के समक्ष'],
     ] as const) {
       expect(courtLinesOf('injunction_application', matter(typed)), typed).toContain(en)
       expect(courtLinesOf('injunction_application', matter(typed, { draftLanguage: 'hi' })), `hi: ${typed}`)
