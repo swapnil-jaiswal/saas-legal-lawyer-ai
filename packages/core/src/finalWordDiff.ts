@@ -63,7 +63,7 @@ const stripParagraphNumber = (line: string): string => {
 }
 
 // A running page header is a court or bench heading: no typed paragraph number and no sentence end.
-const RUNNING_HEADER = /\b(?:high\s+court|court\s+of|hon'?ble|honourable)\b|उच्च\s+न्यायालय/u
+const RUNNING_HEADER = /\b(?:high\s+court|court\s+of|hon'?ble|honourable)\b|उच्च\s+न्यायालय/iu
 const isCourtHeaderLine = (line: string): boolean => {
   const plain = line.trim()
   if (plain === '' || PARA_PREFIX.test(plain) || /[.।?]$/.test(plain)) return false
