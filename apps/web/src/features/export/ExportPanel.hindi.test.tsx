@@ -63,7 +63,6 @@ const dataOf = (p: ExportPanelProps): string[] => [
   'mm',
   'Word',
   'Ctrl+A',
-  'Ctrl',
   'F9',
   'Downloads',
 ]
