@@ -2,6 +2,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { catalogueOf } from '@arzi/core/doctypeRegistry';
+import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
 import type { SectionDraft, SectionSpec } from '@arzi/core/matter';
 import type { SectionsScreenProps } from '../../contract';
 import { renderHindi } from '../../i18n/testing';
@@ -110,6 +112,35 @@ describe('empty option of the selected-paragraphs basis select', () => {
     renderHindi(<SectionsScreen {...screenProps()} />);
     const select = screen.getByRole('combobox', { name: 'चुने पैराग्राफ़ों का आधार' }) as HTMLSelectElement;
     expect(select.selectedOptions[0]?.textContent).toBe('आधार चुनें');
+  });
+});
+
+describe('selected-paragraph ticks when the open document changes', () => {
+  const applicationAffidavit: SectionDraft = { sectionId: 'application_affidavit', status: 'drafted',
+    currentRev: 1, staleBecause: null, revisions: [{ rev: 1, createdAt: AT, instruction: null, model: null,
+      promptVersion: null, paragraphs: [{ id: 'aa1', text: 'Invented shared paragraph.', factIds: [], basis: null }] }] };
+  const full = catalogueOf(ALL_DEFINITIONS);
+  const props = (document: string) => screenProps({ catalogue: full, document, sections: { application_affidavit: applicationAffidavit },
+    labels: new Map([['aa1', '1']]) });
+
+  it('clears the tick and the chosen basis on a document switch in English', async () => {
+    const { rerender } = render(<SectionsScreen {...props('misc_application')} />);
+    await userEvent.click(screen.getByRole('checkbox', { name: /Invented shared paragraph\./ }));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Basis for the selected paragraphs' }), 'records');
+    rerender(<SectionsScreen {...props('condonation_application')} />);
+    expect(screen.getByRole('checkbox', { name: /Invented shared paragraph\./ })).not.toBeChecked();
+    expect(screen.getByRole('combobox', { name: 'Basis for the selected paragraphs' })).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Apply to selected paragraphs' })).toBeDisabled();
+  });
+
+  it('clears the tick and the chosen basis on a document switch in Hindi', async () => {
+    const { rerender } = renderHindi(<SectionsScreen {...props('misc_application')} />);
+    await userEvent.click(screen.getByRole('checkbox', { name: /Invented shared paragraph\./ }));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'चुने पैराग्राफ़ों का आधार' }), 'records');
+    rerender(<SectionsScreen {...props('condonation_application')} />);
+    expect(screen.getByRole('checkbox', { name: /Invented shared paragraph\./ })).not.toBeChecked();
+    expect(screen.getByRole('combobox', { name: 'चुने पैराग्राफ़ों का आधार' })).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'चुने पैराग्राफ़ों पर लागू करें' })).toBeDisabled();
   });
 });
 
