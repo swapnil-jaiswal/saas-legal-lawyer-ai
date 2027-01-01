@@ -62,6 +62,14 @@ const stripParagraphNumber = (line: string): string => {
   return line.replace(PARA_PREFIX, '')
 }
 
+// A running page header is a court or bench heading: no typed paragraph number and no sentence end.
+const RUNNING_HEADER = /\b(?:high\s+court|court\s+of|hon'?ble|honourable)\b|उच्च\s+न्यायालय/u
+const isCourtHeaderLine = (line: string): boolean => {
+  const plain = line.trim()
+  if (plain === '' || PARA_PREFIX.test(plain) || /[.।?]$/.test(plain)) return false
+  return RUNNING_HEADER.test(plain)
+}
+
 const lineKey = (line: string): string => foldMarks(line).replace(/\s+/g, ' ').trim()
 
 const splitClean = (text: string): string[] => {
@@ -443,8 +451,9 @@ export const compareFinalWord = (produced: string, word: string, facts: Confirme
     const allowed = producedCounts.get(key) ?? 0
     const already = seen.get(key) ?? 0
     seen.set(key, already + 1)
-    // A running header repeats the first line the app printed: drop the non-adjacent repeats.
-    const headerRepeat = key !== '' && key === headerKey && lastKeptKey !== key
+    // A running header repeats a court heading (or the first line the app printed): drop non-adjacent repeats.
+    const headerRepeat = key !== '' && lastKeptKey !== key
+      && (key === headerKey || isCourtHeaderLine(line))
     if (headerRepeat && total >= 2 && total > allowed && already >= allowed) continue
     wordLines.push(line)
     lastKeptKey = key
