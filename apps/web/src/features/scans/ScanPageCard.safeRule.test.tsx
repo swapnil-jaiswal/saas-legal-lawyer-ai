@@ -71,6 +71,37 @@ describe('a page chosen black and white by hand', () => {
     expect(screen.queryByTestId('scan-kept-grey')).toBeNull();
   });
 
+  it('shows the line as soon as black and white is chosen, before the grey picture is ready, and adds the picture when it arrives', () => {
+    const waiting: ColourPictures = { grey: { status: 'wait' }, black_white: { status: 'wait' } };
+    const view = render(card('black_white', en, waiting));
+    const line = screen.getByTestId('scan-kept-grey');
+    expect(line.textContent).toContain(LINE);
+    expect(line.querySelector('img')).toBeNull();
+    view.rerender(card('black_white', en, pictures));
+    const both = screen.getByTestId('scan-kept-grey');
+    expect(both.textContent).toContain(LINE);
+    expect(both.querySelector('img')?.getAttribute('src')).toBe(greyPic);
+  });
+
+  it('shows the Hindi line before the grey picture is ready too', () => {
+    const waiting: ColourPictures = { grey: { status: 'wait' }, black_white: { status: 'wait' } };
+    const hi = (key: string, params?: Record<string, string | number>) => translate('hi', key, params);
+    render(card('black_white', hi, waiting));
+    const line = screen.getByTestId('scan-kept-grey');
+    expect(line.textContent).toContain(LINE_HI);
+    expect(line.querySelector('img')).toBeNull();
+  });
+
+  it('keeps the line when the grey picture failed, and drops it only when the page is back to grey', () => {
+    const failed: ColourPictures = { grey: { status: 'failed' }, black_white: { status: 'ready', address: bwPic } };
+    const waiting: ColourPictures = { grey: { status: 'wait' }, black_white: { status: 'wait' } };
+    const view = render(card('black_white', en, failed));
+    expect(screen.getByTestId('scan-kept-grey').textContent).toContain(LINE);
+    expect(screen.getByTestId('scan-kept-grey').querySelector('img')).toBeNull();
+    view.rerender(card('grey', en, waiting));
+    expect(screen.queryByTestId('scan-kept-grey')).toBeNull();
+  });
+
   it('shows the line and the grey picture beside it on one line', () => {
     render(card('black_white'));
     const line = screen.getByTestId('scan-kept-grey');
