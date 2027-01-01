@@ -205,7 +205,7 @@ describe('SendPreview: Confirm and send at the top from the second section on', 
 
   it('leaves the top button out while the tick waits for a visible name part, so the foot shows why', () => {
     setup({ visibleParts: [{ partyId: 'p1', word: 'Zorvan' }],
-      parties: [{ id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' }],
+      parties: [{ id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [] }],
       onHidePart: vi.fn() });
     expect(confirmButtons()).toHaveLength(1);
   });
