@@ -50,8 +50,8 @@ const flat = (p: GreyPlane): string => {
 describe('one safe rule for plain text', () => {
   it('names the two thresholds and the share as constants', () => {
     expect(NEAR_BLACK).toBeLessThan(NEAR_WHITE)
-    expect(PLAIN_TEXT_SHARE).toBeGreaterThan(0)
-    expect(PLAIN_TEXT_SHARE).toBeLessThan(0.05)
+    // The share is zero: any in-between pixel (a pale stamp, a thin hollow outline) keeps the page grey.
+    expect(PLAIN_TEXT_SHARE).toBe(0)
   })
 
   it('plain black text page -> black and white at three sizes', () => {
