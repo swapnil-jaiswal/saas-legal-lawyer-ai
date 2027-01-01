@@ -144,6 +144,24 @@ describe('selected-paragraph ticks when the open document changes', () => {
   });
 });
 
+describe('a paragraph marked not set in the selected-paragraphs list', () => {
+  it('shows its checkbox disabled with the reason in English', () => {
+    render(<SectionsScreen {...screenProps({ sections: { facts: mixed } })} />);
+    const group = screen.getByRole('group', { name: 'Give selected paragraphs one basis' });
+    expect(within(group).getByRole('checkbox', { name: /Invented paragraph marked not set/ })).toBeDisabled();
+    expect(within(group).getByRole('checkbox', { name: /Invented paragraph one\./ })).toBeEnabled();
+    expect(within(group).getByText('Marked not set; not changed here')).toBeInTheDocument();
+  });
+
+  it('shows its checkbox disabled with the reason in Hindi', () => {
+    renderHindi(<SectionsScreen {...screenProps({ sections: { facts: mixed } })} />);
+    const group = screen.getByRole('group', { name: 'चुने पैराग्राफ़ों को एक आधार दें' });
+    expect(within(group).getByRole('checkbox', { name: /Invented paragraph marked not set/ })).toBeDisabled();
+    expect(within(group).getByRole('checkbox', { name: /Invented paragraph one\./ })).toBeEnabled();
+    expect(within(group).getByText('अभी तय नहीं; यहाँ नहीं बदला जाएगा')).toBeInTheDocument();
+  });
+});
+
 describe('paragraph checkboxes while a section is busy', () => {
   it('disables the checkboxes in English', () => {
     render(<SectionsScreen {...screenProps({ busy: 'facts' })} />);
