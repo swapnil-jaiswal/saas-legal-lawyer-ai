@@ -826,7 +826,8 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     // A title variant prints as the title heading in the place of the first section's own heading: the generic
     // section heading is left out so the paper does not name the application twice (a type with an answers table
     // between the title and the section keeps its section heading).
-    if (titleHeadingPrintsFor(definition, m) && (definition.answersTable === undefined || !isNewPaperLayout(m))
+    if (titleHeadingPrintsFor(definition, m) && (definition.answersTable === undefined
+      || (!isNewPaperLayout(m) && definition.answersTable.rows.every((row) => row.newLayoutOnly === true)))
       && definition.sections[0]?.key === sectionId && matchingTitleVariant(definition, m.docAnswers) !== null) {
       return null;
     }

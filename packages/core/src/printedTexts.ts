@@ -472,7 +472,8 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   const headingTitleOf = (sectionId: SectionId): string | null => {
     if (definition === null) return null;
     if (definition.family === 'notice' && (sectionId === 'notice_subject' || sectionId === 'notice_body')) return null;
-    if (titleHeadingPrintsFor(definition, m) && (definition.answersTable === undefined || !isNewPaperLayout(m))
+    if (titleHeadingPrintsFor(definition, m) && (definition.answersTable === undefined
+      || (!isNewPaperLayout(m) && definition.answersTable.rows.every((row) => row.newLayoutOnly === true)))
       && definition.sections[0]?.key === sectionId && matchingTitleVariant(definition, m.docAnswers) !== null) {
       return null;
     }
