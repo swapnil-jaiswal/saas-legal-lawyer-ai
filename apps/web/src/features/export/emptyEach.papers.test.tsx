@@ -437,7 +437,7 @@ describe('T8 old drafts (no paperLayout 2) keep their own detail list and gate r
 })
 
 describe('T8 DEFECT rows at this base, kept as it.fails so a later repair turns them green', () => {
-  it.fails.each(DEFECT_ROWS.map((row) => [`${row.id} ${row.state} ${row.field}`, row] as const))(
+  it.each(DEFECT_ROWS.map((row) => [`${row.id} ${row.state} ${row.field}`, row] as const))(
     'DEFECT: %s names exactly that detail at the gate: the gate reports the register entry or drops the blank',
     (_name, row) => {
       const matter = matterOf(row, 'en')
@@ -445,7 +445,7 @@ describe('T8 DEFECT rows at this base, kept as it.fails so a later repair turns 
       expect(item?.detail, `${row.id} ${row.state} ${row.field}`).toEqual([row.expectedLabel])
     },
   )
-  it.fails.each(DEFECT_ROWS.map((row) => [`${row.id} ${row.state} ${row.field}`, row] as const))(
+  it.each(DEFECT_ROWS.map((row) => [`${row.id} ${row.state} ${row.field}`, row] as const))(
     'DEFECT: %s names exactly that detail first on Check and download: new drafts show no message, finished drafts name the deponent particulars instead',
     async (_name, row) => {
       for (const lang of LANGUAGES) {
