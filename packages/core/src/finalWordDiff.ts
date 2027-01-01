@@ -269,16 +269,11 @@ const COMMON_HI_WORDS = new Set([
   'मत', 'विचार', 'सौ', 'पाँच', 'छह', 'सात', 'आठ', 'नौ', 'दस', 'बीस', 'तीस', 'चालीस', 'पचास',
   'साठ', 'सत्तर', 'अस्सी', 'नब्बे', 'अस्वीकृत', 'स्वीकार', 'मंजूर', 'मंज़ूर', 'अनुमत', 'अनुमोदित',
   'निरस्त', 'प्रत्याख्यात', 'निदेश', 'निर्देशित', 'घोषित', 'उद्घोषित', 'निषिद्ध',
-  'अदालत', 'सुनवाई', 'सुनवायी', 'कहा', 'बोला', 'दस्तावेज़', 'कागज़', 'अनुसार', 'मुताबिक', 'समक्ष', 'सामने',
-  'उसने', 'पढ़ा', 'नियम', 'मेरा', 'तथा', 'भी', 'हुए', 'कर', 'दिया', 'गई', 'गए', 'कोई', 'कुछ', 'सभी', 'जो',
 ])
 
-const isLatinName = (token: string): boolean => /^\p{Lu}/u.test(token)
-
-// A changed Devanagari word that is not ordinary vocabulary is taken for a name (a one-word name
-// or a place); ordinary words stay folded as other.
-const isHindiNameWord = (token: string): boolean =>
-  /[\u0900-\u097F]/u.test(token) && !COMMON_HI_WORDS.has(token.toLowerCase())
+const isNameWord = (token: string): boolean =>
+  /^\p{Lu}/u.test(token) ||
+  (/[\u0900-\u097F]/u.test(token) && !COMMON_HI_WORDS.has(token.toLowerCase()))
 
 const NUMBER_WORDS = new Set([
   'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve',
@@ -326,25 +321,14 @@ const classify = (
   if (lowTokens.some((token) => NOT_WORDS.has(token))) return { reason: 'not', group: 'check' }
   if (lowTokens.some((token) => SIDE_WORDS.has(token))) return { reason: 'side', group: 'check' }
   if (lowTokens.some((token) => RELIEF_WORDS.has(token))) return { reason: 'relief', group: 'check' }
-  if (rawTokens.some(isLatinName)) return { reason: 'name', group: 'check' }
-  const goneHi = gone.map((token) => cleanToken(token.text)).filter(isHindiNameWord).length
-  const addedHi = added.map((token) => cleanToken(token.text)).filter(isHindiNameWord).length
-  if (goneHi >= 1 || addedHi >= 1) return { reason: 'name', group: 'check' }
+  if (rawTokens.some(isNameWord)) return { reason: 'name', group: 'check' }
   if (numberToken) return { reason: 'number', group: 'check' }
   return { reason: 'other', group: 'other' }
 }
 
 const factToken = (token: string): string => {
-  // An amount is compared by its value: a currency mark joined to the figure, a closing dash and
-  // thousands separators do not make a different number, and paise keep their places.
-  const clean = cleanToken(token).replace(/^(?:₹|rs\.?|रु\.?|rupees?|inr)/iu, '')
-  if (/^\d[\d,]*(?:\.\d+)?$/.test(clean)) {
-    const [whole = '', frac] = clean.replace(/,/g, '').split('.')
-    const digits = whole.replace(/^0+(?=\d)/, '')
-    if (frac === undefined) return digits
-    const paise = frac.replace(/0+$/, '')
-    return paise === '' ? digits : `${digits}.${paise}`
-  }
+  const clean = cleanToken(token)
+  if (/^\d[\d,]*$/.test(clean)) return clean.replace(/,/g, '')
   return clean
 }
 
@@ -387,7 +371,6 @@ const toDifferences = (
   ops: readonly WordToken[],
   facts: ConfirmedFacts,
   nearby: ReadonlyMap<string, string>,
-  producedLines: readonly string[],
 ): FinalWordDifference[] => {
   const factTokens = factTokensOf(facts)
   const differences: FinalWordDifference[] = []
@@ -406,30 +389,10 @@ const toDifferences = (
       index += 1
     }
     const goneText = gone.map((token) => token.text).join(' ')
-    let addedText = added.map((token) => token.text).join(' ')
-    let line = (gone.length > 0 && added.length === 0 ? gone[0]! : (added[0] ?? gone[0]!)).line
-    // An added paragraph equal to a line the app already has can be matched token by token across
-    // the line break, leaving a fragment of the next line in the quote. Quote the whole duplicated
-    // line instead.
-    if (added.length > 0 && gone.length === 0) {
-      const byLine = new Map<string, number>()
-      for (const token of added) byLine.set(token.line, (byLine.get(token.line) ?? 0) + 1)
-      if (byLine.size > 1) {
-        let bestLine = ''
-        let bestCount = 0
-        for (const [candidate, count] of byLine) {
-          if (count > bestCount) { bestLine = candidate; bestCount = count }
-        }
-        const body = stripParagraphNumber(bestLine).trim()
-        const bodyKey = lineKey(body)
-        if (body !== '' && producedLines.some((one) => lineKey(stripParagraphNumber(one)) === bodyKey)) {
-          addedText = foldMarks(body)
-          line = bestLine
-        }
-      }
-    }
+    const addedText = added.map((token) => token.text).join(' ')
     const change: FinalWordDiffChange = gone.length > 0 && added.length > 0 ? 'changed'
       : gone.length > 0 ? 'removed' : 'added'
+    const line = (change === 'removed' ? gone[0]! : (added[0] ?? gone[0]!)).line
     const { reason, group } = classify(gone, added, line, nearby.get(lineKey(line)) ?? line)
     const notInFacts = change === 'removed'
       ? !factsHave(factTokens, goneText)
@@ -442,44 +405,35 @@ const toDifferences = (
 export const compareFinalWord = (produced: string, word: string, facts: ConfirmedFacts): FinalWordDiffResult => {
   if (typeof produced !== 'string' || produced.trim() === '') return { noDraft: true }
   const producedLines = splitClean(produced)
-  // A running header has no typed paragraph number, so its copies are counted by the line without
-  // one: a numbered paragraph of the Word file that only changed its number is not a header.
-  const headerLineKey = (line: string): string => lineKey(stripParagraphNumber(line))
   const producedCounts = new Map<string, number>()
   for (const line of producedLines) {
-    const key = headerLineKey(line)
+    const key = lineKey(line)
     producedCounts.set(key, (producedCounts.get(key) ?? 0) + 1)
   }
   const wordRaw = splitClean(typeof word === 'string' ? word : '')
   const wordCounts = new Map<string, number>()
   for (const line of wordRaw) {
-    const key = headerLineKey(line)
+    const key = lineKey(line)
     wordCounts.set(key, (wordCounts.get(key) ?? 0) + 1)
   }
+  const headerKey = producedLines.length > 0 ? lineKey(producedLines[0]!) : ''
   const seen = new Map<string, number>()
   const wordLines: string[] = []
   let lastKeptKey = ''
-  for (let index = 0; index < wordRaw.length; index += 1) {
-    const line = wordRaw[index]!
-    const key = headerLineKey(line)
+  for (const line of wordRaw) {
+    const key = lineKey(line)
     const total = wordCounts.get(key) ?? 0
     const allowed = producedCounts.get(key) ?? 0
     const already = seen.get(key) ?? 0
     seen.set(key, already + 1)
-    // A running header sits at the start of a page and repeats across pages: its extra copies are
-    // dropped. One extra copy is a duplicated paragraph and is listed; a copy at the very end or
-    // next to itself is new words and is listed too.
-    const next = index + 1 < wordRaw.length ? wordRaw[index + 1]! : null
-    const startsPage = next !== null && headerLineKey(next) !== key
-    const extra = total - allowed
-    const headerRepeat = key !== '' && key !== lastKeptKey && startsPage
-      && extra >= 2 && total >= 2 && already >= allowed
-    if (headerRepeat) continue
+    // A running header repeats the first line the app printed: drop the non-adjacent repeats.
+    const headerRepeat = key !== '' && key === headerKey && lastKeptKey !== key
+    if (headerRepeat && total >= 2 && total > allowed && already >= allowed) continue
     wordLines.push(line)
     lastKeptKey = key
   }
   const ops = diffTokens(toTokens(producedLines), toTokens(wordLines))
-  const differences = toDifferences(ops, facts, nearbyByLine(producedLines, wordLines), producedLines)
+  const differences = toDifferences(ops, facts, nearbyByLine(producedLines, wordLines))
   const check = differences.filter((one) => one.group === 'check').length
   const other = differences.filter((one) => one.group === 'other').length
   return { differences, check, other }
