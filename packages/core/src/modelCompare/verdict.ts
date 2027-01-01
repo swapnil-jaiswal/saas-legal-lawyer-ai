@@ -225,17 +225,18 @@ export function verdict(
 ): K7FunctionVerdict[] {
   assertRuleBeforeRun(rule)
   const functions = Object.keys(rule.decidingQuestion)
-  const results: K7FunctionVerdict[] = []
   const plain = new Map<string, K7FunctionVerdict>()
   for (const fn of functions) {
     if (isSectionsGroup(fn)) continue
-    const computed = computeFunction(rule, fn, k4, k5, selfTest)
-    plain.set(fn, computed)
-    results.push(computed)
+    plain.set(fn, computeFunction(rule, fn, k4, k5, selfTest))
   }
+  const results: K7FunctionVerdict[] = []
   for (const fn of functions) {
-    if (!isSectionsGroup(fn)) continue
-    results.push(combineGroup(fn, Array.from(plain.values()), selfTest))
+    if (isSectionsGroup(fn)) {
+      results.push(combineGroup(fn, Array.from(plain.values()), selfTest))
+    } else {
+      results.push(plain.get(fn)!)
+    }
   }
   return results
 }
