@@ -77,7 +77,8 @@ export function readAnswer(raw: string, req: K5Request): K5Answer {
     return { questionId: req.questionId, choice: 'same', quote: '' };
   }
   const chosen = choice === 'X' ? req.x : req.y;
-  if (!chosen.includes(quote)) {
+  const lines = chosen.split('\n').map((line) => line.trim());
+  if (!lines.includes(quote)) {
     return { questionId: req.questionId, choice: 'same', quote };
   }
   return { questionId: req.questionId, choice, quote };
