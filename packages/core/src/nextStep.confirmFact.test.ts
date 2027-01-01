@@ -132,7 +132,7 @@ describe('nextStep: confirm at least one fact before the first send', () => {
 
   it('names the English line and button exactly', () => {
     expect(translate('en', 'next_step.confirm_one_fact'))
-      .toBe('Confirm at least one fact in Check facts and dates.')
+      .toBe('Confirm at least one fact in the "Check facts and dates" step.')
     expect(translate('en', 'next_step.btn_check_facts')).toBe('Check facts and dates')
   })
 
@@ -141,7 +141,7 @@ describe('nextStep: confirm at least one fact before the first send', () => {
     const button = translate('hi', 'next_step.btn_check_facts')
     const stepWords = translate('hi', 'polish_entry.step.facts')
     expect(stepWords).toBe('तथ्य और तारीखें जाँचें')
-    expect(line).toBe(`${stepWords} में कम से कम एक तथ्य की पुष्टि करें।`)
+    expect(line).toBe(`कम से कम एक तथ्य की पुष्टि "${stepWords}" चरण में करें।`)
     expect(button).toBe(stepWords)
     for (const words of [line, button]) {
       expect(words).toMatch(/[\u0900-\u097F]/)

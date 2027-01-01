@@ -168,7 +168,7 @@ describe('Overview Continue check probes', () => {
     renderDraft(body);
     await tick(20);
     expect(document.querySelector('.next-line__text')?.textContent)
-      .toBe('Confirm at least one fact in Check facts and dates.');
+      .toBe('Confirm at least one fact in the "Check facts and dates" step.');
     expect(screen.getByRole('button', { name: 'Check facts and dates' })).toBeInTheDocument();
     expect(stepStatusOf('facts', body, { diaryCount: 0 })).toEqual({
       kind: 'attention', messageKey: 'stagesix_brief.status.facts_need_check',

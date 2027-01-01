@@ -210,8 +210,8 @@ for (const width of [390, 1280] as const) {
 // ---- before the first send, with a fact brought back and none confirmed yet --------------------------------
 
 const CONFIRM_LINE = {
-  en: { line: 'Confirm at least one fact in Check facts and dates.', button: 'Check facts and dates' },
-  hi: { line: 'तथ्य और तारीखें जाँचें में कम से कम एक तथ्य की पुष्टि करें।', button: 'तथ्य और तारीखें जाँचें' },
+  en: { line: 'Confirm at least one fact in the "Check facts and dates" step.', button: 'Check facts and dates' },
+  hi: { line: 'कम से कम एक तथ्य की पुष्टि "तथ्य और तारीखें जाँचें" चरण में करें।', button: 'तथ्य और तारीखें जाँचें' },
 } as const;
 
 const switchDraftToHindi = async (page: Page, title: string): Promise<void> => {
