@@ -249,7 +249,7 @@ const REPAIR_ROWS: readonly RepairRow[] = [
 ];
 
 const NO_REPAIR: readonly ExportGateItemId[] = [
-  'earlier_petition', 'verification_numbers', 'dates_not_printed', 'format_unconfirmed', 'registry_defects',
+  'verification_numbers', 'dates_not_printed', 'format_unconfirmed', 'registry_defects',
   'doctype_unknown', 'template_invalid', 'notice_side_words', 'notice_court_words', 'register_undecided',
   'register_redraft', 'register_unread',
 ];
@@ -264,6 +264,13 @@ describe('every other repair id lands on its named place', () => {
     expect(repairsOf(item(id, 'block', []))).toEqual([]);
     render(<ExportChecks gate={gateOf([item(id, 'block', [])])} gateText={gateText} onRepair={vi.fn()} />);
     expect(screen.queryByRole('button', { name: /^Fix this in / })).toBeNull();
+  });
+
+  it.fails('WANTED: earlier_petition block offers the Fix links for Case details and Earlier proceedings', () => {
+    for (const place of ['Earlier proceedings, written answer', 'Earlier proceedings, row 1']) {
+      expect(repairsOf(item('earlier_petition', 'block', ['Case details, earlier petition', place])))
+        .toEqual([{ target: 'entry', fold: 'case' }, { target: 'entry', fold: 'questions' }]);
+    }
   });
 
   it('a placeholder or name code at a party place keeps the place table', () => {
