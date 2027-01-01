@@ -271,9 +271,24 @@ const COMMON_HI_WORDS = new Set([
   'निरस्त', 'प्रत्याख्यात', 'निदेश', 'निर्देशित', 'घोषित', 'उद्घोषित', 'निषिद्ध',
 ])
 
-const isNameWord = (token: string): boolean =>
-  /^\p{Lu}/u.test(token) ||
-  (/[\u0900-\u097F]/u.test(token) && !COMMON_HI_WORDS.has(token.toLowerCase()))
+const isLatinName = (token: string): boolean => /^\p{Lu}/u.test(token)
+
+// A Hindi name is a run of at least two Devanagari words that are not ordinary vocabulary.
+// A single changed Devanagari word is an ordinary word change and stays folded as other.
+const hasHindiNameRun = (tokens: readonly Token[]): boolean => {
+  let run = 0
+  for (const token of tokens) {
+    const clean = cleanToken(token.text)
+    const isWord = /[\u0900-\u097F]/u.test(clean) && !COMMON_HI_WORDS.has(clean.toLowerCase())
+    if (isWord) {
+      run += 1
+      if (run >= 2) return true
+    } else {
+      run = 0
+    }
+  }
+  return false
+}
 
 const NUMBER_WORDS = new Set([
   'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve',
@@ -321,7 +336,9 @@ const classify = (
   if (lowTokens.some((token) => NOT_WORDS.has(token))) return { reason: 'not', group: 'check' }
   if (lowTokens.some((token) => SIDE_WORDS.has(token))) return { reason: 'side', group: 'check' }
   if (lowTokens.some((token) => RELIEF_WORDS.has(token))) return { reason: 'relief', group: 'check' }
-  if (rawTokens.some(isNameWord)) return { reason: 'name', group: 'check' }
+  if (rawTokens.some(isLatinName) || hasHindiNameRun(gone) || hasHindiNameRun(added)) {
+    return { reason: 'name', group: 'check' }
+  }
   if (numberToken) return { reason: 'number', group: 'check' }
   return { reason: 'other', group: 'other' }
 }
