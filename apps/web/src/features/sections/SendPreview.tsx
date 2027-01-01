@@ -217,8 +217,6 @@ export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, b
   // the foot alone. An out-of-date preview (where the foot offers to make it again) and a running call (whose
   // reason the foot shows) have no top button either.
   const fromSecondSection = useMemo(() => carriesEarlierSection(json), [json]);
-  const topShown = fromSecondSection && shownPossible.length === 0 && suggestedNotInRegister.length === 0
-    && !outOfDate && !busy;
 
   // A number that looks like a phone or an Aadhaar number is named here by its kind, never by its digits. The map
   // carries hidden words, so the end of a hidden landline is reported here too, and the tick covers that warning.
@@ -227,6 +225,10 @@ export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, b
   // the masking preview offers it, and the tick covers it too.
   const checked = useChecked((visibleParts?.length ?? 0) + numbers.length + suggestedNotInRegister.length === 0 ? null
     : JSON.stringify([json, visibleParts ?? [], numbers, suggestedNotInRegister]));
+  // The top button stays away while the tick waits for a reason the foot names, as it does for a possible name,
+  // an out-of-date preview and a running call.
+  const topShown = fromSecondSection && shownPossible.length === 0 && suggestedNotInRegister.length === 0
+    && !outOfDate && !busy && !checked.waits;
 
   // Focus goes into the panel when it opens and back to the button that opened it when it goes away. After "Confirm and
   // send" that button is disabled or gone, so the part of the screen it stood in takes the focus instead.
