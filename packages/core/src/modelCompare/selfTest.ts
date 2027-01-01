@@ -17,8 +17,12 @@ export interface SelfTestAnswers {
 export function selfTest(answers: SelfTestAnswers): K5SelfTest {
   const caught = answers.planted.filter((answer) => answer.choice !== 'same').length;
   const chancePicked = answers.chance.filter((answer) => answer.choice !== 'same').length;
-  const chanceRate = chancePicked / SELF_TEST_CHANCE_PAIRS;
-  const passed = caught >= SELF_TEST_MIN_CAUGHT && chanceRate <= SELF_TEST_MAX_CHANCE_RATE;
+  const chanceRate = answers.chance.length === 0 ? 0 : chancePicked / answers.chance.length;
+  const passed =
+    answers.planted.length === SELF_TEST_PLANTED &&
+    answers.chance.length === SELF_TEST_CHANCE_PAIRS &&
+    caught >= SELF_TEST_MIN_CAUGHT &&
+    chanceRate <= SELF_TEST_MAX_CHANCE_RATE;
   return {
     planted: SELF_TEST_PLANTED,
     caught,
