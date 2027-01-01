@@ -82,7 +82,7 @@ const EN = ['c1', 'c2', 'c3', 'c4']
 const HI = ['h1-hi', 'h2-hi', 'h3-hi', 'h4-hi']
 
 const votesFor = (caseIds: string[], questionId: string, winners: Array<Side | 'same'>): K5Verdict[] =>
-  caseIds.map((caseId, i) => kv(caseId, questionId, winners[i]))
+  caseIds.map((caseId, i) => kv(caseId, questionId, winners[i] ?? 'same'))
 
 const evenK4 = (caseIds: string[], errors = 0): K4Result[] => [
   ...caseIds.flatMap((caseId) => [1, 2].map((draftNo) => k4(caseId, 'old side', draftNo as 1 | 2, count(), count({ fact: { wrong: errors } })))),
@@ -91,8 +91,7 @@ const evenK4 = (caseIds: string[], errors = 0): K4Result[] => [
 
 describe('K7 verdict table', () => {
   it('row 1: a rule saved before the run is accepted and a rule saved later throws', () => {
-    const cases = EN
-    const k5 = votesFor(cases, 'grounds-main', ['new side', 'new side', 'new side', 'new side'])
+    const k5 = votesFor(EN, 'grounds-main', ['new side', 'new side', 'new side', 'new side'])
     const past = verdict(rule({ Grounds: 'grounds-main' }), [], k5, selfTest())
     expect(past.map((r) => r.fn)).toEqual(['Grounds'])
     expect(() => verdict(
@@ -104,7 +103,6 @@ describe('K7 verdict table', () => {
   })
 
   it('row 2: counts by cases, sums both drafts for K4 errors and makes a case majority with a tie as same', () => {
-    const cases = ['c1', 'c2', 'c3']
     const k5: K5Verdict[] = [
       // c1: two drafts, both new side -> new side
       kv('c1', 'grounds-main', 'new side'),
@@ -131,7 +129,7 @@ describe('K7 verdict table', () => {
       k4('c3', 'old side', 1, count(), count()),
       k4('c3', 'old side', 2, count(), count()),
     ]
-    const [result] = verdict(rule({ Grounds: 'grounds-main' }), k4Rows, k5, selfTest())
+    const result = verdict(rule({ Grounds: 'grounds-main' }), k4Rows, k5, selfTest())[0]!
     expect(result.wonMinusLost).toBe(0)
     expect(result.outcome).toBe('no clear difference')
 
@@ -148,20 +146,20 @@ describe('K7 verdict table', () => {
       ]
       return rows
     })
-    const [sumPasses] = verdict(rule({ Grounds: 'grounds-main' }), k4b, k5b, selfTest())
+    const sumPasses = verdict(rule({ Grounds: 'grounds-main' }), k4b, k5b, selfTest())[0]!
     expect(sumPasses.wonMinusLost).toBe(4)
     expect(sumPasses.outcome).toBe('clearly better')
     const k4c = k4b.map((row) => row.side === 'old side' && row.draftNo === 2
-      ? { ...row, after: count({ fact: { wrong: 3 } }) }
+      ? { ...row, after: count({ fact: { wrong: 1 } }) }
       : row)
-    const [sumEqual] = verdict(rule({ Grounds: 'grounds-main' }), k4c, k5b, selfTest())
+    const sumEqual = verdict(rule({ Grounds: 'grounds-main' }), k4c, k5b, selfTest())[0]!
     expect(sumEqual.outcome).toBe('no clear difference')
   })
 
   it('row 3: won minus lost at least 4 of 6 and above chance is clearly better', () => {
     const cases = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6']
     const k5 = votesFor(cases, 'grounds-main', ['new side', 'new side', 'new side', 'new side', 'new side', 'old side'])
-    const [result] = verdict(rule({ Grounds: 'grounds-main' }), [], k5, selfTest({ chanceRate: 0.25 }))
+    const result = verdict(rule({ Grounds: 'grounds-main' }), [], k5, selfTest({ chanceRate: 0.25 }))[0]!
     expect(result.wonMinusLost).toBe(4)
     expect(result.outcome).toBe('clearly better')
     expect(result.en).toBe('clearly better')
@@ -171,11 +169,11 @@ describe('K7 verdict table', () => {
   it('row 4: won minus lost 3, or not above the chance level, is no clear difference', () => {
     const cases = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6']
     const k53 = votesFor(cases, 'grounds-main', ['new side', 'new side', 'new side', 'new side', 'old side', 'same'])
-    const [three] = verdict(rule({ Grounds: 'grounds-main' }), [], k53, selfTest())
+    const three = verdict(rule({ Grounds: 'grounds-main' }), [], k53, selfTest())[0]!
     expect(three.wonMinusLost).toBe(3)
     expect(three.outcome).toBe('no clear difference')
     const k5four = votesFor(cases, 'grounds-main', ['new side', 'new side', 'new side', 'new side', 'new side', 'old side'])
-    const [notAbove] = verdict(rule({ Grounds: 'grounds-main' }), [], k5four, selfTest({ chanceRate: 0.75 }))
+    const notAbove = verdict(rule({ Grounds: 'grounds-main' }), [], k5four, selfTest({ chanceRate: 0.75 }))[0]!
     expect(notAbove.wonMinusLost).toBe(4)
     expect(notAbove.outcome).toBe('no clear difference')
   })
@@ -183,7 +181,7 @@ describe('K7 verdict table', () => {
   it('row 5: lost minus won at least 4 is worse', () => {
     const cases = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6']
     const k5 = votesFor(cases, 'grounds-main', ['old side', 'old side', 'old side', 'old side', 'old side', 'new side'])
-    const [result] = verdict(rule({ Grounds: 'grounds-main' }), [], k5, selfTest())
+    const result = verdict(rule({ Grounds: 'grounds-main' }), [], k5, selfTest())[0]!
     expect(result.wonMinusLost).toBe(-4)
     expect(result.outcome).toBe('worse')
   })
@@ -194,7 +192,7 @@ describe('K7 verdict table', () => {
       'new side', 'new side', 'new side', 'new side',
       'old side', 'old side', 'old side', 'old side',
     ])
-    const [result] = verdict(rule({ Grounds: 'grounds-main' }), [], k5, selfTest())
+    const result = verdict(rule({ Grounds: 'grounds-main' }), [], k5, selfTest())[0]!
     expect(result.en).toBe('clearly better')
     expect(result.hi).toBe('worse')
     expect(result.outcome).toBe('no clear difference')
@@ -204,12 +202,12 @@ describe('K7 verdict table', () => {
     const cases = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6']
     const deciding = votesFor(cases, 'grounds-main', ['new side', 'new side', 'new side', 'new side', 'new side', 'old side'])
     const extra = votesFor(cases, 'grounds-extra', ['old side', 'old side', 'old side', 'old side', 'new side', 'new side'])
-    const [result] = verdict(rule({ Grounds: 'grounds-main' }), [], [...deciding, ...extra], selfTest())
+    const result = verdict(rule({ Grounds: 'grounds-main' }), [], [...deciding, ...extra], selfTest())[0]!
     expect(result.wonMinusLost).toBe(4)
     expect(result.outcome).toBe('no clear difference')
     // The other question never turns the verdict into worse on its own.
     const decidingWorse = votesFor(cases, 'grounds-main', ['old side', 'old side', 'old side', 'old side', 'old side', 'new side'])
-    const [worse] = verdict(rule({ Grounds: 'grounds-main' }), [], [...decidingWorse, ...extra], selfTest())
+    const worse = verdict(rule({ Grounds: 'grounds-main' }), [], [...decidingWorse, ...extra], selfTest())[0]!
     expect(worse.outcome).toBe('worse')
   })
 
@@ -217,7 +215,7 @@ describe('K7 verdict table', () => {
     const cases = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6']
     const k5 = votesFor(cases, 'grounds-main', ['new side', 'new side', 'new side', 'new side', 'new side', 'old side'])
     const sameErrors = evenK4(cases, 1)
-    const [notFewer] = verdict(rule({ Grounds: 'grounds-main' }), sameErrors, k5, selfTest())
+    const notFewer = verdict(rule({ Grounds: 'grounds-main' }), sameErrors, k5, selfTest())[0]!
     expect(notFewer.outcome).toBe('no clear difference')
     const fewerWithBigBefore: K4Result[] = cases.flatMap((caseId) => [
       k4(caseId, 'new side', 1, count({ fact: { wrong: 9 } }), count()),
@@ -225,7 +223,7 @@ describe('K7 verdict table', () => {
       k4(caseId, 'old side', 1, count(), count({ fact: { wrong: 0 } })),
       k4(caseId, 'old side', 2, count(), count({ fact: { wrong: 1 } })),
     ])
-    const [fewer] = verdict(rule({ Grounds: 'grounds-main' }), fewerWithBigBefore, k5, selfTest())
+    const fewer = verdict(rule({ Grounds: 'grounds-main' }), fewerWithBigBefore, k5, selfTest())[0]!
     expect(fewer.outcome).toBe('clearly better')
   })
 
@@ -238,7 +236,7 @@ describe('K7 verdict table', () => {
       k4(caseId, 'old side', 1, count(), count({ fact: { wrong: 9 } })),
       k4(caseId, 'old side', 2, count(), count({ fact: { wrong: 9 } })),
     ])
-    const [result] = verdict(rule({ Grounds: 'grounds-main' }), k4Rows, k5, selfTest())
+    const result = verdict(rule({ Grounds: 'grounds-main' }), k4Rows, k5, selfTest())[0]!
     expect(result.outcome).toBe('no clear difference')
     expect(result.vetoes).toContain('wrong fact left after grounding: c1')
     expect(result.vetoes).toContain('citation not supplied left after grounding: c2')
@@ -250,7 +248,7 @@ describe('K7 verdict table', () => {
       k4(caseId, 'old side', 1, count(), count({ fact: { wrong: 9 } })),
       k4(caseId, 'old side', 2, count(), count({ fact: { wrong: 9 } })),
     ])
-    const [noVeto] = verdict(rule({ Grounds: 'grounds-main' }), oneDraft, k5, selfTest())
+    const noVeto = verdict(rule({ Grounds: 'grounds-main' }), oneDraft, k5, selfTest())[0]!
     expect(noVeto.vetoes).toEqual([])
     expect(noVeto.outcome).toBe('clearly better')
   })
@@ -303,14 +301,14 @@ describe('K7 verdict table', () => {
     const k5 = votesFor(cases, 'grounds-main', ['new side', 'new side', 'new side', 'new side', 'new side', 'old side'])
     const withLength = (length: number): K4Result[] => [
       ...cases.flatMap((caseId) => [1, 2].map((draftNo) => k4(
-        caseId, 'old side', draftNo as 1 | 2, count({ length: 7 }), count({ length }),
+        caseId, 'old side', draftNo as 1 | 2, count({ length: 7 }), count({ length, fact: { wrong: 1 } }),
       ))),
       ...cases.flatMap((caseId) => [1, 2].map((draftNo) => k4(
         caseId, 'new side', draftNo as 1 | 2, count({ length: 7 }), count({ length }),
       ))),
     ]
-    const [short] = verdict(rule({ Grounds: 'grounds-main' }), withLength(100), k5, selfTest())
-    const [long] = verdict(rule({ Grounds: 'grounds-main' }), withLength(250), k5, selfTest())
+    const short = verdict(rule({ Grounds: 'grounds-main' }), withLength(100), k5, selfTest())[0]!
+    const long = verdict(rule({ Grounds: 'grounds-main' }), withLength(250), k5, selfTest())[0]!
     expect(short.cost).toBe(24 * 100)
     expect(long.cost).toBe(24 * 250)
     expect(short.outcome).toBe('clearly better')
