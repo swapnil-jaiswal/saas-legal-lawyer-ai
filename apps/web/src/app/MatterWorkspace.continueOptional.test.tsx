@@ -113,8 +113,8 @@ describe('The one next step skips the optional steps', () => {
     await tick(20);
     // The one next step is the header's next line (gf77 point 3): the overview has no Continue button of its own.
     expect(document.querySelector('.next-line__text')?.textContent)
-      .toBe('Check exactly what the AI will receive, including any names still visible.');
-    expect(screen.getByRole('button', { name: 'Review before sending' })).toBeInTheDocument();
+      .toBe('Confirm at least one fact in Check facts and dates.');
+    expect(screen.getByRole('button', { name: 'Check facts and dates' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^(Continue|Next:.*(Annexures|Hearing diary))/ })).not.toBeInTheDocument();
   });
 
