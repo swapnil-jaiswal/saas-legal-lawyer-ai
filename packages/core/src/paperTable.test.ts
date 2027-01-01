@@ -474,6 +474,23 @@ describe('the paper table: every type, both languages, with and without an advoc
     expect(xmlFaults.some((fault) => fault.includes('styles complex-script font'))).toBe(true);
   }, 120000);
 
+  it('new English drafts take the template body font for complex script', () => {
+    const definition = ALL_DEFINITIONS.find((item) => item.id === 'petition') as DocTypeDefinition;
+    const row: Row = { id: 'petition', template: 0, lang: 'en', advocate: 'with_advocate', answers: 'all_answers' };
+    const t = structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1;
+    t.body.fontFamily = 'Invented Template Font';
+    const one = buildOne(definition, row, t);
+    expect(faultsOf(one)).toEqual([]);
+    const styles = one.parts.get('word/styles.xml') ?? '';
+    const csValues = [...styles.matchAll(/w:cs="([^"]*)"/g)].map((match) => match[1] as string);
+    expect(csValues.length).toBeGreaterThan(0);
+    expect(csValues.every((value) => value === 'Invented Template Font')).toBe(true);
+    const asTimes = new Map(one.parts).set('word/styles.xml',
+      styles.replace(/w:cs="[^"]*"/g, 'w:cs="Times New Roman"'));
+    const xmlFaults = validate({ key: 'invented-font', parts: asTimes, doc: one.doc, template: t, lang: 'en' });
+    expect(xmlFaults.some((fault) => fault.includes('styles complex-script font'))).toBe(true);
+  });
+
   it('reads the shipped complex-script font from the language settings data', async () => {
     const parsed = parseLanguageSettings(HINDI_SETTINGS_DATA);
     expect(parsed.ok).toBe(true);
