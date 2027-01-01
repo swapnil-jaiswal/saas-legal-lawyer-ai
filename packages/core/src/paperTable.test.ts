@@ -419,6 +419,33 @@ describe('the paper table: every type, both languages, with and without an advoc
     expect(faultsOf(old).filter((fault) => fault.startsWith('xml'))).toEqual([]);
   });
 
+  it('old drafts in every paper type and both languages print no fault', () => {
+    const templates = COURT_TEMPLATE_DATA.map((raw) => structuredClone(raw) as CourtTemplateV1);
+    const oldRows: Built[] = [];
+    for (const definition of ALL_DEFINITIONS) {
+      for (let templateIndex = 0; templateIndex < templates.length; templateIndex += 1) {
+        for (const lang of ['en', 'hi'] as const) {
+          const row: Row = { id: definition.id, template: templateIndex, lang,
+            advocate: 'with_advocate', answers: 'all_answers' };
+          oldRows.push(buildOne(definition, row, templates[templateIndex] as CourtTemplateV1, true));
+        }
+      }
+    }
+    expect(oldRows.length).toBe(ALL_DEFINITIONS.length * templates.length * 2);
+    for (const one of oldRows) expect(one.matter.paperLayout).toBeUndefined();
+    expect(oldRows.flatMap(faultsOf)).toEqual([]);
+    const oldEnglish = oldRows.find((one) => one.row.id === 'petition' && one.row.lang === 'en'
+      && one.row.template === 0) as Built;
+    expect(oldEnglish.lines.length).toBeGreaterThan(0);
+    const styles = oldEnglish.parts.get('word/styles.xml') ?? '';
+    const templateFont = oldEnglish.template.body.fontFamily;
+    const asTemplateFont = new Map(oldEnglish.parts).set('word/styles.xml',
+      styles.replace(/w:cs="[^"]*"/g, `w:cs="${templateFont}"`));
+    const xmlFaults = validate({ key: 'old-english', parts: asTemplateFont, doc: oldEnglish.doc,
+      template: oldEnglish.template, lang: 'en' });
+    expect(xmlFaults.some((fault) => fault.includes('styles complex-script font'))).toBe(true);
+  }, 120000);
+
   it('flags a planted mistake for every general rule', () => {
     const base = built[0] as Built;
     const lineFaults = (lines: string[], styles = base.styles): string[] =>
