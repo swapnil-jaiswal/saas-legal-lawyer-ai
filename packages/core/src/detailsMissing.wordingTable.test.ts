@@ -1,12 +1,14 @@
 // The details_missing wording change touches only the message text: twenty ordinary sentences, English and Hindi,
-// typed into a matter come out unchanged, and the message is exactly the new wording for every one of them.
-// Invented sentences only.
+// typed into a matter survive a save, reload and repair unchanged, and the message is exactly the new wording for
+// every one of them. Invented sentences only.
 import { describe, expect, it } from 'vitest'
+import type { DraftRecord } from './types'
 import { messageFor, messageIn } from './messages'
 import { emptyMatter } from './matterOps'
+import { repairDraft } from './draftRepair'
 
-const EN = 'Fill Case details and the Party register row (age, parentage and address) in Parties under Brief, plus other addresses named here, or a blank line prints.'
-const HI = 'मुकदमे की कुछ जानकारी खाली है। उसे सार में भरें: न्यायालय की जानकारी "मुकदमे का विवरण" में, पक्षकार रजिस्टर की पंक्ति (आयु, माता-पिता का नाम और पता) "पक्षकार" में, और यहाँ नामित प्रेषक व प्रेषिती के पते, वरना फ़ाइल में लिखने के लिए एक खाली पंक्ति दिखेगी।'
+const EN = 'Fill court details in Case details (Court and counsel) and the Party register row (age, parentage and address) in Parties, under Brief, plus the sender and addressee addresses named here, or a blank line prints.'
+const HI = 'मुकदमे की कुछ जानकारी खाली है। उसे सार में भरें: न्यायालय की जानकारी \"मुकदमे का विवरण\" (\"न्यायालय और अधिवक्ता\") में, पक्षकार रजिस्टर की पंक्ति (आयु, माता-पिता का नाम और पता) \"पक्षकार\" में, और यहाँ नामित प्रेषक व प्रेषिती के पते, वरना फ़ाइल में लिखने के लिए एक खाली पंक्ति दिखेगी।'
 
 const TABLE: readonly { readonly lang: 'en' | 'hi'; readonly sentence: string }[] = [
   { lang: 'en', sentence: 'The shop stood on the corner of two invented lanes.' },
@@ -31,6 +33,20 @@ const TABLE: readonly { readonly lang: 'en' | 'hi'; readonly sentence: string }[
   { lang: 'hi', sentence: 'दूसरी याद काल्पनिक पते पर सौंपी गई।' },
 ]
 
+/** A stored draft holding the sentence as a party's name and address, as the store keeps it. */
+const stored = (sentence: string): DraftRecord => ({
+  schemaVersion: 1,
+  meta: {
+    id: 'd1', title: 'Invented petition', status: 'ready', dueDate: '2027-01-05', urgent: false, nextDate: null,
+    orderNote: '', paperSize: 'legal', createdAt: '2026-12-01T10:00:00.000Z', updatedAt: '2026-12-02T10:00:00.000Z',
+    versions: { devA: 1 }, revision: 1, deleted: false,
+  },
+  body: {
+    ...emptyMatter(),
+    parties: [{ id: 'party-one', role: 'petitioner', order: 1, name: sentence, aliases: [], description: '', address: sentence }],
+  },
+}) as unknown as DraftRecord
+
 describe('the details_missing wording leaves ordinary typed sentences unchanged', () => {
   it('has at least twenty ordinary sentences, English and Hindi', () => {
     expect(TABLE).toHaveLength(20)
@@ -39,15 +55,19 @@ describe('the details_missing wording leaves ordinary typed sentences unchanged'
   })
 
   it.each(TABLE.map((row) => [row.lang, row.sentence] as const))(
-    'the typed sentence stays as typed and the message keeps the new wording (%s)', (lang, sentence) => {
-      const m = emptyMatter()
-      m.parties = [{ id: 'party-one', role: 'petitioner', order: 1, name: sentence, aliases: [], description: '', address: sentence }]
-      const copy = structuredClone(m)
-      expect(copy.parties[0]?.name).toBe(sentence)
-      expect(copy.parties[0]?.address).toBe(sentence)
+    'the typed sentence comes out of a save, reload and repair as typed and the message keeps the new wording (%s)',
+    (lang, sentence) => {
+      const saved = JSON.stringify(stored(sentence))
+      const reloaded = JSON.parse(saved) as DraftRecord
+      const repaired = repairDraft(reloaded)
+      const party = (repaired.body as { parties: { name: string; address: string }[] }).parties[0]
+      expect(party?.name).toBe(sentence)
+      expect(party?.address).toBe(sentence)
+      expect(JSON.stringify(repairDraft(JSON.parse(JSON.stringify(repaired)) as DraftRecord).body)).toBe(JSON.stringify(repaired.body))
       expect(messageFor('details_missing')).toBe(EN)
       expect(messageIn('hi', 'details_missing')).toBe(HI)
       expect(messageFor('details_missing')).not.toContain(sentence)
       expect(messageIn('hi', 'details_missing')).not.toContain(sentence)
-    })
+    },
+  )
 })
