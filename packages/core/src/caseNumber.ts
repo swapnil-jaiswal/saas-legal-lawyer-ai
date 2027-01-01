@@ -369,9 +369,67 @@ export const caseNumberFor = (matter: unknown, document?: string): string => {
   if (definition === null || !definition.questions.some((one) => one.key === 'main_case')) return ''
   const answer = textOf(answers.main_case)
   if (!hasVisibleText(answer) || !/[0-9\u0966-\u096F]/u.test(answer)) return ''
+  // On a new draft the advocate's own stored choice for this exact answer decides: Yes prints the answer trimmed
+  // as typed, No prints the blank. Nothing stored, a changed answer, or an old draft falls to the rule of today.
+  if (isNewPaperLayout(m as { paperLayout?: unknown })) {
+    const choice = storedPendingCaseChoice(m, answer)
+    if (choice === 'yes') return answer
+    if (choice === 'no') return ''
+  }
   // An answer that reads as a sentence rather than a case number prints nothing, as an empty one does.
   if (!looksLikeCaseNumber(answer)) return ''
   return answer
+}
+
+/**
+ * The pending case print choice, stored beside the answers under a key that is no question of any paper: it holds
+ * the choice and the exact answer it was made for, so a changed answer drops it and never reaches a model.
+ */
+export const PENDING_CASE_PRINT_KEY = 'pending_case_print'
+
+export type PendingCasePrintChoice = 'yes' | 'no'
+
+/** The trimmed main_case answer the question is asked about, or null when no question stands. */
+const pendingCaseAnswerIn = (matter: unknown): string | null => {
+  const m = recordOf(matter)
+  if (!isNewPaperLayout(m as { paperLayout?: unknown })) return null
+  const definition = ALL_DEFINITIONS.find((one) => one.id === textOf(m.docTypeId)) ?? null
+  if (definition === null || !definition.questions.some((one) => one.key === 'main_case')) return null
+  // A number typed in Case details wins, so no question is asked while the box holds a visible text.
+  if (hasVisibleText(textOf(recordOf(m.caseDetails).caseNumber))) return null
+  const answer = textOf(recordOf(m.docAnswers).main_case)
+  if (!hasVisibleText(answer) || !/[0-9\u0966-\u096F]/u.test(answer)) return null
+  return answer
+}
+
+/** The stored choice that still holds for this exact answer, or null when none is stored or it no longer counts. */
+const storedPendingCaseChoice = (matter: unknown, answer: string): PendingCasePrintChoice | null => {
+  const stored = recordOf(recordOf(matter).docAnswers)[PENDING_CASE_PRINT_KEY]
+  if (stored === `yes:${answer}`) return 'yes'
+  if (stored === `no:${answer}`) return 'no'
+  return null
+}
+
+/** The answer the question under the Case number box shows, or null when no question stands. */
+export const pendingCasePrintAnswer = (matter: unknown): string | null => pendingCaseAnswerIn(matter)
+
+/** The choice selected for the question: the stored one for this answer, else the result of today. */
+export const pendingCasePrintChoice = (matter: unknown): PendingCasePrintChoice | null => {
+  const answer = pendingCaseAnswerIn(matter)
+  if (answer === null) return null
+  return storedPendingCaseChoice(matter, answer) ?? (looksLikeCaseNumber(answer) ? 'yes' : 'no')
+}
+
+/** Stores the choice for the answer of now; where no question stands no choice is kept. */
+export const withPendingCasePrintChoice = (matter: MatterBodyV1, choice: PendingCasePrintChoice): MatterBodyV1 => {
+  const answer = pendingCaseAnswerIn(matter)
+  const answers = { ...(matter.docAnswers ?? {}) }
+  delete answers[PENDING_CASE_PRINT_KEY]
+  if (answer !== null) answers[PENDING_CASE_PRINT_KEY] = `${choice}:${answer}`
+  const next: MatterBodyV1 = { ...matter }
+  if (Object.keys(answers).length > 0) next.docAnswers = answers
+  else delete next.docAnswers
+  return next
 }
 
 /**
