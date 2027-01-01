@@ -451,9 +451,9 @@ export const compareFinalWord = (produced: string, word: string, facts: Confirme
     const allowed = producedCounts.get(key) ?? 0
     const already = seen.get(key) ?? 0
     seen.set(key, already + 1)
-    // A running header repeats a court heading (or the first line the app printed): drop non-adjacent repeats.
+    // A repeated court header is dropped; a repeated paragraph (numbered or not) is new words.
     const headerRepeat = key !== '' && lastKeptKey !== key
-      && (key === headerKey || isCourtHeaderLine(line))
+      && (isCourtHeaderLine(line) || (key === headerKey && PARA_PREFIX.test(line)))
     if (headerRepeat && total >= 2 && total > allowed && already >= allowed) continue
     wordLines.push(line)
     lastKeptKey = key
