@@ -304,7 +304,12 @@ export const SectionCard = ({
     && current !== null && current.model !== null
     && draft !== undefined && draft.status !== 'stale' && draft.staleBecause === null;
   useEffect(() => {
-    if (draftAgainAsk && !canAskDraftAgain) setDraftAgainAsk(false);
+    if (draftAgainAsk && !canAskDraftAgain) {
+      setDraftAgainAsk(false);
+      // The button that asked is still on the card: the focus goes back to it, unless the advocate is typing in
+      // the instruction box, which keeps the keyboard.
+      if (document.activeElement !== instructionRef.current) generateRef.current?.focus();
+    }
   }, [draftAgainAsk, canAskDraftAgain]);
   // One path for every draft again press on this card: the own-words ask first, then the nothing-changed ask,
   // then the draft itself. While the nothing-changed ask stands nothing else asks or sends.
