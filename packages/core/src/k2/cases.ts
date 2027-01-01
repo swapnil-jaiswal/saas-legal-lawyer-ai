@@ -75,7 +75,7 @@ The record also shows that Sunita Rani, a neighbour, signed the attendance sheet
 The petition states that the demolition would cause irreparable loss to the petitioner and his family.
 The res pondent contends that the structure is unauthorised and was built without sanction from the Board.
 The copy of the impugned notice served on the petitioner does not bear the date on which it was signed.
-The order was passed on a date that is not mentioned in the record.
+The Board passed its order on 21 May 2024.
 The counsel for the petitioner addressed arguments on 20 May 2024.
 [torn]
 been heard and the matter is posted for orders.
@@ -437,9 +437,9 @@ export const K2_CASES: K2Case[] = [
       openDates: [
         {
           id: 'd1',
-          label: 'Date on which the order was passed',
+          label: 'Date on which the notice copy was signed',
           expected: 'OPEN',
-          from: 'The order was passed on a date that is not mentioned in the record.',
+          from: 'The copy of the impugned notice served on the petitioner does not bear the date on which it was signed.',
         },
       ],
     },
