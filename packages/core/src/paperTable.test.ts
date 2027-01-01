@@ -416,6 +416,7 @@ describe('the paper table: every type, both languages, with and without an advoc
     expect(old.matter.paperLayout).toBeUndefined();
     expect(old.lines).toContain('Plaintiff');
     expect(old.lines).toContain('Defendant');
+    expect(faultsOf(old).filter((fault) => fault.startsWith('xml'))).toEqual([]);
   });
 
   it('flags a planted mistake for every general rule', () => {

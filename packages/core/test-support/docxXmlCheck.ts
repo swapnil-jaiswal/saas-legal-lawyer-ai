@@ -1,5 +1,6 @@
 // Reused XML checks from the docx-valid test (origin/l2/ready-docx-valid): checks the packed Word parts without Word.
 // This file is a test helper only; it changes no app output.
+import { isNewPaperLayout } from '../src/paperLayout';
 import type { CourtTemplateV1 } from '../src/courtFormat';
 import type { CaseDocument } from '../src/document';
 
@@ -305,9 +306,11 @@ export const validate = (b: DocxCheckInput): string[] => {
     }
   }
 
-  // Hindi runs resolve to the complex-script font; every font named has one.
+  // Hindi runs resolve to the complex-script font; every font named has one. A new English draft with no language
+  // settings takes the template's body font for complex script; a Hindi draft and an old draft use Mangal.
   const styles = parts.get('word/styles.xml') ?? '';
-  const csFont = 'Mangal';
+  const shippedComplexFont = 'Mangal';
+  const csFont = b.lang === 'hi' || !isNewPaperLayout(b.doc) ? shippedComplexFont : b.template.body.fontFamily;
   for (const font of tagsOf(styles, 'w:rFonts')) {
     const cs = attrsOf(font)['w:cs'] ?? '';
     if (cs === '') faults.push(`${key}: styles font has no complex-script name`);
