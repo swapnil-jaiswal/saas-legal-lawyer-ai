@@ -71,6 +71,7 @@ export const authoritiesWords: UiCatalogue = {
   },
   'authorities.viewer.marked': { en: 'Marked passages', hi: 'चिह्नित अंश' },
   'authorities.passage_marked': { en: 'Passage marked', hi: 'अंश चिह्नित है' }, // translator: check
+  'authorities.see_marked_passages': { en: 'See marked passages', hi: 'चिह्नित अंश देखें' }, // translator: check
   // Judgments in the petition: only marked passages are used, and a passage marked after the Grounds is not in yet.
   'authorities.passage_offer': {
     en: 'Only passages you mark are used. Select the words, then press Mark passage.',
