@@ -121,6 +121,20 @@ describe('K2 cases (1.62.0)', () => {
     expect(receipt, 'receipt before representation').toBeLessThan(representation);
   });
 
+  it('keeps the notice date after the return memo and reminder dates in the notice case', () => {
+    const item = K2_CASES.find((entry) => entry.id === 'k2-04-notice-reply')!;
+    const lines = item.source.split('\n');
+    const lineWith = (part: string) => lines.find((line) => line.includes(part)) ?? '';
+    const notice = dateValue(lines.find((line) => line.startsWith('Date:')) ?? '');
+    const memo = dateValue(lineWith('return memo is dated'));
+    const reminder = dateValue(lineWith('reminder by hand'));
+    expect(notice, 'notice date').toBeGreaterThan(0);
+    expect(memo, 'memo date').toBeGreaterThan(0);
+    expect(reminder, 'reminder date').toBeGreaterThan(0);
+    expect(notice, 'notice after memo').toBeGreaterThan(memo);
+    expect(notice, 'notice after reminder').toBeGreaterThan(reminder);
+  });
+
   it('proves every key from sentence is a substring of its source', () => {
     for (const { item, entry } of allEntries()) {
       expect(entry.from.length, `${item.id}/${entry.id}`).toBeGreaterThan(10);
