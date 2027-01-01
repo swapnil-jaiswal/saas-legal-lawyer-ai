@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EntryStep, StepStatus } from '../../app/stages';
 import { ENTRY_STEPS } from '../../app/stages';
 import { EntrySteps, type EntryStepPane } from './EntrySteps';
+import { UiLangProvider } from '../../i18n/language';
 
 const done: StepStatus = { kind: 'done' };
 const STEPS: readonly EntryStepPane[] = ENTRY_STEPS.map((entry) => ({
@@ -206,5 +207,12 @@ describe('the Brief place fixed in round 2', () => {
     act(() => { fireEvent.scroll(window); });
     act(() => { fireEvent(window, new Event('pagehide')); });
     expect(JSON.parse(localStorage.getItem('arzi.place.d1') ?? '{}').scrollY).toBe(500);
+  });
+
+  it('restores the Brief place with the Hindi interface', async () => {
+    localStorage.setItem('arzi.place.d1', JSON.stringify({ step: 'facts', scrollY: 640, scrollTarget: 'step-facts' }));
+    render(<UiLangProvider value="hi"><Harness /></UiLangProvider>);
+    await waitFor(() => expect(pane('facts')).not.toHaveAttribute('hidden'));
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith(0, 640));
   });
 });
