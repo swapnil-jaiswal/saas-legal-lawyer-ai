@@ -511,3 +511,20 @@ export function withNotNames(answers: NameAnswers, words: readonly string[]): Na
   return fresh.length === 0 ? answers
     : Object.fromEntries([...Object.keys(answers), ...fresh].map((key) => [key, 'not_name' as const]));
 }
+
+/**
+ * The body without the answers about words that its new text no longer holds, so a word the advocate deleted does not
+ * stay in the draft. Only a change of the text drops an answer: the same text hands the same body back.
+ */
+export function withoutGoneNameAnswers<T extends object>(next: T, textBefore: string, textNow: string): T {
+  const stored = (next as { nameAnswers?: unknown }).nameAnswers;
+  if (stored === undefined || textBefore === textNow) return next;
+  const answers = readNameAnswers(stored);
+  const text = wordKey(textNow);
+  const kept = Object.keys(answers).filter((key) =>
+    new RegExp(`(?<![\\p{L}\\p{M}])${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{M}])`, 'u').test(text));
+  if (kept.length === Object.keys(answers).length) return next;
+  const { nameAnswers: _gone, ...rest } = next as T & { nameAnswers?: unknown };
+  return (kept.length === 0 ? rest
+    : { ...rest, nameAnswers: Object.fromEntries(kept.map((key) => [key, 'not_name' as const])) }) as T;
+}

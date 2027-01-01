@@ -1,7 +1,7 @@
 // The words behind the person-name question and the answers kept with a draft. Invented names only.
 import { describe, expect, it } from 'vitest';
 import { emptyMatter, parseMatterBody } from './matterOps';
-import { findPossibleNamesIn, readNameAnswers, withNotNames } from './possibleNames';
+import { findPossibleNamesIn, readNameAnswers, withNotNames, withoutGoneNameAnswers } from './possibleNames';
 
 const asked = (text: string, exclude: string[] = []): string[] =>
   findPossibleNamesIn([text], { exclude, sentenceStarts: true }).names;
@@ -40,5 +40,33 @@ describe('the answers kept with the draft', () => {
     const again = parseMatterBody(JSON.parse(saved));
     expect(again.ok && readNameAnswers((again.matter as unknown as Record<string, unknown>).nameAnswers))
       .toEqual({ quill: 'not_name', zorvax: 'not_name' });
+  });
+});
+
+describe('an answer goes when its word is gone from the text', () => {
+  const body = (answers: unknown) => ({ ...emptyMatter(), nameAnswers: answers });
+  const answersOf = (value: object): unknown => (value as Record<string, unknown>).nameAnswers;
+
+  it('drops the word that the new text no longer holds and keeps the rest', () => {
+    const next = body({ renu: 'not_name', 'रेनू': 'not_name', quill: 'not_name' });
+    expect(answersOf(withoutGoneNameAnswers(next, 'Renu and Quill. रेनू।', 'Quill signed. रेनू।')))
+      .toEqual({ 'रेनू': 'not_name', quill: 'not_name' });
+  });
+
+  it('reads whole words: Renuka does not keep an answer about Renu', () => {
+    expect(answersOf(withoutGoneNameAnswers(body({ renu: 'not_name' }), 'Renu signed.', 'Renuka signed.'))).toBeUndefined();
+  });
+
+  it('leaves no empty record behind when the last word goes', () => {
+    const left = withoutGoneNameAnswers(body({ renu: 'not_name' }), 'Renu signed.', '');
+    expect('nameAnswers' in left).toBe(false);
+  });
+
+  it('hands the same body back while the text stands, and for a draft without answers', () => {
+    const answered = body({ renu: 'not_name' });
+    expect(withoutGoneNameAnswers(answered, 'Renu signed.', 'Renu signed.')).toBe(answered);
+    expect(withoutGoneNameAnswers(answered, 'Renu signed.', 'Later Renu signed.')).toBe(answered);
+    const plain = emptyMatter();
+    expect(withoutGoneNameAnswers(plain, 'Renu signed.', '')).toBe(plain);
   });
 });

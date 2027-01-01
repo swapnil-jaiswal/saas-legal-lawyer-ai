@@ -46,6 +46,8 @@
 // put them. Only a record that holds words or saves this editor has not met is another device; the present rules
 // then apply (words pending: the line and nothing else; nothing pending: take it up). A save of this editor's own
 // that has landed in the store while its base is not updated yet is that editor's own, never another device.
+import { withoutGoneNameAnswers } from '@arzi/core/possibleNames';
+import { extractText } from '../drafting/runExtract';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DeviceId, DraftRecord, IsoDateTime } from '@arzi/core/types';
 import type { MatterBodyV1 } from '@arzi/core/matter';
@@ -922,7 +924,11 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
     if (unreadableRef.current) return;
     droppedRef.current = false;
     lostReportedRef.current = false;
-    const ruled = withStoredRules(next, baseRef.current.meta);
+    // An answer about a word of the facts goes when the advocate deletes the word, so it is not stored any longer.
+    // A draft without such answers takes the path it always took.
+    const stored = withStoredRules(next, baseRef.current.meta);
+    const ruled = (stored as { nameAnswers?: unknown }).nameAnswers === undefined ? stored
+      : withoutGoneNameAnswers(stored, extractText(matterRef.current), extractText(stored));
     matterRef.current = ruled;
     genRef.current += 1;
     setMatter(ruled);

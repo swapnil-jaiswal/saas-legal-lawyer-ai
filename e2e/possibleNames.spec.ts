@@ -101,7 +101,7 @@ test('a possible name in the send preview hides on a press and shows again', asy
   await expect(preview.getByLabel('Body to be sent')).toContainText('Suresh');
   await preview.getByRole('button', { name: 'Hide Suresh' }).click();
   await expect(preview.getByLabel('Body to be sent')).not.toContainText('Suresh');
-  // The answer stays with the draft in the browser: no request carries it.
+  // The answer is kept with the draft: no model request carries it.
   expect(world.sent.filter((one) => one.body.includes('nameAnswers'))).toHaveLength(0);
   expect(world.escaped, 'no real network').toEqual([]);
 });
