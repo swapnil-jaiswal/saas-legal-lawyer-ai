@@ -3,6 +3,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { addParty, fakeWorld, openNewDraft, openStep, openTab, signIn } from './fixtures/flow';
+import { answerNoNames } from './nameQuestion';
 
 const ON = process.env.VITE_HEARING_SHEET === 'on' && process.env.VITE_CLIENT_QUESTIONS === 'on';
 const TITLE = 'Invented print tools draft';
@@ -63,6 +64,7 @@ test.describe('tools on a printed page', () => {
     await page.getByRole('button', { name: 'Check what will be sent' }).click();
     const sheet = page.getByRole('dialog');
     await expect(sheet.getByRole('heading', { name: 'This is what will be sent' })).toBeVisible();
+    await answerNoNames(sheet);
     const tick = sheet.getByRole('checkbox', { name: 'I have checked this' });
     if (await tick.count() > 0) await tick.check();
     await sheet.getByRole('button', { name: 'Confirm and send' }).click();

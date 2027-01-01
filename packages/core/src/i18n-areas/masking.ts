@@ -94,6 +94,18 @@ export const maskingWords: UiCatalogue = {
   'masking.hidden_party_role': { en: 'Hidden name {n} ({role})', hi: 'छिपा नाम {n} ({role})' },
   'masking.possible_names_more': { en: 'and {count} more', hi: 'और {count} अन्य' },
 
+  // The person-name question on the sheet that shows what will be sent: one short list of capitalised words, each answered once for the draft.
+  'masking.name_question': { en: "Is any of these a person's name?", hi: 'क्या इनमें से कोई किसी व्यक्ति का नाम है?' },
+  // translator: check
+  'masking.not_a_name': { en: 'Not a name', hi: 'नाम नहीं' },
+  // translator: check
+  'masking.not_a_name_word': { en: 'Not a name: {word}', hi: 'नाम नहीं: {word}' },
+  // translator: check
+  'masking.not_names_rest': { en: 'Not names for all the rest', hi: 'बाकी सभी नाम नहीं' },
+  // translator: check
+  'masking.name_question_waits': { en: 'Answer the question about names first.', hi: 'पहले नामों वाले प्रश्न का उत्तर दें।' },
+  'masking.show_all_names': { en: 'Show all', hi: 'सभी दिखाएँ' },
+
   // A word or short phrase the advocate hides that is not a party: a school, an office, a village. It is masked like a
   // name, so it never reaches the model, and it is never drawn as a party.
   'masking.hide_another_heading': { en: 'Hide another word', hi: 'एक और शब्द छिपाएँ' },

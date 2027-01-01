@@ -21,6 +21,7 @@ import { useWide } from '../../ui/useWide';
 /** A phone: below 640 px the Confirm row moves to the sheet's foot. Wider screens keep their layout. */
 const PHONE_QUERY = '(max-width: 639.98px)';
 import { CheckedTick, useChecked } from './CheckedTick';
+import { NameQuestion } from '../sections/NameQuestion';
 
 /** The register as the notice reads it: which party a word belongs to, by name. The role and order, when given,
  *  let the readable view name a masking token in the party's role words ("Petitioner 1"); without them a token
@@ -411,7 +412,15 @@ export interface BlockedProps {
   blockedNoteId?: string;
 }
 
-export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps & HeldWordProps & BlockedProps> = ({
+/** Single words of the text that may be a person's name and that no list beside them names. The advocate answers each. */
+export interface PossibleNamesProps {
+  possibleNames?: readonly string[];
+  /** True in a new draft: Confirm and send waits until every word is answered. An older draft is asked and sends as before. */
+  possibleNamesWait?: boolean;
+  onNotNames?(words: readonly string[]): void;
+}
+
+export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps & HeldWordProps & BlockedProps & PossibleNamesProps> = ({
   preview,
   blocked: blockedByWorkspace = false,
   blockedNoteId,
@@ -431,13 +440,17 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps & HeldWordProp
   onHidePart,
   heldWord,
   onHeldWord,
-}: MaskPreviewProps & HideNamePartProps & HeldWordProps & BlockedProps) => {
+  possibleNames = [],
+  possibleNamesWait = false,
+  onNotNames,
+}: MaskPreviewProps & HideNamePartProps & HeldWordProps & BlockedProps & PossibleNamesProps) => {
   const t = useT();
   const headingId = useId();
   const suggestionsId = useId();
   const hideId = useId();
   const placesId = useId();
   const waitsId = useId();
+  const namesWaitId = useId();
   const sheetFoot = useContext(SheetFootContext);
   const phone = useWide(PHONE_QUERY);
   const foot = phone ? sheetFoot : null;
@@ -468,9 +481,10 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps & HeldWordProp
   // A word typed into the box and not yet hidden would leave with the text: nothing is sent until it is hidden or the
   // box is cleared.
   const wordWaits = word.trim() !== '';
-  const cannotSend = stale || leaks || checked.waits || wordWaits || blockedByWorkspace;
+  const namesWait = possibleNamesWait && possibleNames.length > 0;
+  const cannotSend = stale || leaks || checked.waits || wordWaits || namesWait || blockedByWorkspace;
   // The button is described by the word that waits, and by the workspace's note while that block is set.
-  const describedBy = [wordWaits ? waitsId : null,
+  const describedBy = [wordWaits ? waitsId : null, namesWait ? namesWaitId : null,
     blockedByWorkspace && blockedNoteId !== undefined ? blockedNoteId : null]
     .filter((id): id is string => id !== null).join(' ');
   const partyList = parties ?? NO_PARTIES;
@@ -503,9 +517,9 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps & HeldWordProp
   // Hiding a word of their own leaves through onHideWord, which answers null or the reason it cannot be hidden. A
   // reason is said in one sentence and the words stay in the box, so they can be put right; a word hidden is said in
   // words, the box is cleared and the focus stays in it.
-  const hideWord = (asked: string): void => {
+  const hideWord = (asked: string): HideProblem | null => {
     const text = asked.trim().replace(/\s+/g, ' ');
-    if (text === '') return;
+    if (text === '') return null;
     // Read without regard to case, the text holds the word or it does not. The masked text alone cannot say it: a
     // word inside a party's name stands there as a token.
     const found = holdsWord?.(text) ?? preview.masked.toLowerCase().includes(text.toLowerCase());
@@ -513,13 +527,24 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps & HeldWordProp
     if (answer !== null) {
       setProblem(answer);
       setHidden(null);
-      return;
+      return answer;
     }
     setProblem(null);
     setHidden({ word: text, found });
     setWord('');
     setChangedOn(preview);
     wordRef.current?.focus();
+    return null;
+  };
+
+  // A word of the question is hidden the same way, but a word still waiting in the box stays there.
+  const hidePossible = (asked: string): HideProblem | null => {
+    const answer = onHideWord === undefined ? null : onHideWord(asked);
+    if (answer === null) {
+      setHidden({ word: asked, found: true });
+      setChangedOn(preview);
+    }
+    return answer;
   };
 
   // A selected passage of the masked text fills the box with the words it holds, and every [[PARTY_n]] token in it
@@ -538,6 +563,9 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps & HeldWordProp
     <div style={(foot === null ? styles.actions : styles.footActions) as CSSProperties} data-send-actions="">
       {wordWaits ? (
         <p id={waitsId} role="status" style={styles.waitsLine}>{t('design_m.word_waits')}</p>
+      ) : null}
+      {namesWait ? (
+        <p id={namesWaitId} role="status" style={styles.waitsLine}>{t('masking.name_question_waits')}</p>
       ) : null}
       <button
         type="button"
@@ -660,6 +688,9 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps & HeldWordProp
       ) : null}
 
       <VisibleNameNotice visibleParts={visibleParts} parties={parties} onHidePart={onHidePart} />
+
+      <NameQuestion words={possibleNames} onHide={hidePossible} onNotAName={(one) => onNotNames?.([one])}
+        onNotNamesForRest={(words) => onNotNames?.(words)} />
 
       {preview.warnings.length > 0 ? (
         <section style={styles.section} aria-labelledby={`${headingId}-warnings`}>

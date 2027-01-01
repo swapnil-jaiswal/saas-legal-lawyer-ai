@@ -11,6 +11,7 @@ import {
   addParty, BARE_FACTS, expectNoHorizontalScroll, fakeWorld, NAME_A, NAME_B, openNewDraft, openStep, signIn,
   type World,
 } from './fixtures/flow';
+import { answerNoNames } from './nameQuestion';
 
 const PHONE = { width: 390, height: 844 };
 const PLACE_WORD = 'Kelvar';
@@ -68,6 +69,8 @@ test.describe('phone sheets at 390 x 844', () => {
     const world = await draftWithFacts(page, 'Invented phone send sheet');
     const sheet = await openSendSheet(page);
     await expectNoHorizontalScroll(page, PHONE.width, 'Send sheet');
+    // The place word is asked about first; said to be no name, it is hidden by hand below.
+    await answerNoNames(sheet);
 
     const confirm = sheet.getByRole('button', { name: 'Confirm and send' });
     const foot = sheet.locator('.side-sheet__foot');
