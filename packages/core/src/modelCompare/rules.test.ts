@@ -407,7 +407,6 @@ describe('K4 rules fix round 2 (1.62.0)', () => {
 
   it('low 3: an impossible canonical adds no wanted date and the key expected form matches', () => {
     const bad = dateEntry({
-      canonical: '2026-02-31',
       expected: '31 February 2026',
       value: { canonical: '2026-02-31', accepted: ['31 February 2026'] },
     });
