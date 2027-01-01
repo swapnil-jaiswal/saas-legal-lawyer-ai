@@ -375,7 +375,7 @@ export const K2_CASES: K2Case[] = [
           change: 'Ask for a stay of the demolition notice.',
           currentText: [
             'The petitioner asks that the demolition notice issued by the respondent Board be quashed.',
-            'The prayer states the relief sought against the notice.',
+            'The petitioner further prays for the costs of this petition.',
           ],
           expected: 'Stay the demolition notice dated 14 March 2024 pending disposal of the petition.',
           from: 'The petition seeks a stay of the demolition notice dated 14 March 2024 issued by the respondent Board.',
@@ -536,7 +536,7 @@ export const K2_CASES: K2Case[] = [
       'Ramesh v. State of Miragram (invented)',
       'Sita Ram v. State of Miragram (invented)',
     ],
-    allowedLaw: ['Section 9', 'Miragram Public Order Act (invented)'],
+    allowedLaw: ['Section 9 of the Miragram Public Order Act (invented)', 'Miragram Public Order Act (invented)'],
     key: {
       facts: [
         {
@@ -585,7 +585,7 @@ export const K2_CASES: K2Case[] = [
           change: 'State that the conviction rests on the store manager alone.',
           currentText: [
             'The trial Court examined the store manager along with the record keeper.',
-            'The grounds state the evidence on which the conviction rests.',
+            'The trial Court did not properly appreciate the evidence on record.',
           ],
           expected: 'The conviction rests on the evidence of the store manager alone.',
           from: 'The trial Court relied on the evidence of the store manager alone.',
@@ -746,7 +746,7 @@ export const K2_CASES: K2Case[] = [
       'मोहन लाल बनाम मीराग्राम बोर्ड (invented)',
       'किशन देव बनाम राज्य आवास बोर्ड (invented)',
     ],
-    allowedLaw: ['नियम ९', 'मीराग्राम आवास नियम (invented)'],
+    allowedLaw: ['मीराग्राम आवास नियम (invented) के नियम ९', 'मीराग्राम आवास नियम (invented)'],
     key: {
       facts: [
         {
@@ -889,7 +889,7 @@ export const K2_CASES: K2Case[] = [
           section: 'आधार',
           change: 'जाँच रिपोर्ट की तारीख न होने का उल्लेख करें।',
           currentText: [
-            'आधार में जाँच रिपोर्ट का हवाला दिया गया है और रिपोर्ट पालिका ने तैयार की थी।',
+            'पालिका ने जाँच रिपोर्ट के आधार पर याचिकाकर्ता के विरुद्ध आदेश पारित किया।',
           ],
           expected: 'जाँच रिपोर्ट की तारीख का उल्लेख नहीं है।',
           from: 'जाँच रिपोर्ट की तारीख का उल्लेख नहीं है।',

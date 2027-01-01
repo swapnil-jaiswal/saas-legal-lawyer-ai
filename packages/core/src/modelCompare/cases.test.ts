@@ -376,9 +376,9 @@ describe('K2 fill (1.62.0)', () => {
     const expected: Record<string, string[]> = {
       'k2-01-writ-stay': ['Miragram Housing Rules (invented)'],
       'k2-02-writ-long-order': [],
-      'k2-03-appeal': ['Section 9', 'Miragram Public Order Act (invented)'],
+      'k2-03-appeal': ['Section 9 of the Miragram Public Order Act (invented)', 'Miragram Public Order Act (invented)'],
       'k2-04-notice-reply': [],
-      'k2-05-writ-stay-hi': ['नियम ९', 'मीराग्राम आवास नियम (invented)'],
+      'k2-05-writ-stay-hi': ['मीराग्राम आवास नियम (invented) के नियम ९', 'मीराग्राम आवास नियम (invented)'],
       'k2-06-writ-long-order-hi': [],
     };
     for (const item of K2_CASES) {
