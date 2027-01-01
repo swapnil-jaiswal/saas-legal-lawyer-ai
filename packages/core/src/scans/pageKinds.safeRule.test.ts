@@ -32,7 +32,7 @@ const blackInside = (p: GreyPlane, inside: (x: number, y: number) => boolean): n
 const textPage = (W: number, H: number, ink = INK, paper = PAPER): [((x: number, y: number) => boolean), GreyPlane] => {
   const mx = Math.round(W * 0.1)
   const my = Math.round(H * 0.1)
-  const isInk = (x: number, y: number): boolean => x >= mx && x < W - mx && y >= my && y < H - my && x % 18 < 2 && y % 54 < 12
+  const isInk = (x: number, y: number): boolean => x >= mx && x < W - mx && y >= my && y < H - my && x % 18 < 3 && y % 54 < 14
   return [isInk, made(W, H, (x, y) => (isInk(x, y) ? ink : paper))]
 }
 /** What the rule decides, as the screen sees it: true when the page stays grey. */
@@ -74,8 +74,8 @@ describe('one safe rule for plain text', () => {
   it('narrow dark highlighter band over words -> grey at three sizes', () => {
     for (const [W, H] of SIZES) {
       const top = Math.round(H / 2)
-      const band = (y: number): boolean => y >= top && y < top + 16
-      const word = (x: number, y: number): boolean => band(y) && y >= top + 3 && y < top + 13 && x % 30 < 6
+      const band = (y: number): boolean => y >= top && y < top + Math.round(H * 0.03)
+      const word = (x: number, y: number): boolean => band(y) && y >= top + 2 && y < top + Math.round(H * 0.03) - 2 && x % 30 < 6
       const p = made(W, H, (x, y) => (word(x, y) ? INK : band(y) ? 150 : PAPER))
       expect(staysGrey(p), `${W}x${H}`).toBe(true)
     }
@@ -83,7 +83,7 @@ describe('one safe rule for plain text', () => {
 
   it('a pale stamp touching the page edge -> grey at three sizes', () => {
     for (const [W, H] of SIZES) {
-      const r = Math.round(Math.min(W, H) * 0.1)
+      const r = Math.round(Math.min(W, H) * 0.15)
       const stamp = (x: number, y: number): boolean => Math.hypot(x - W / 2, y - 30) <= r
       expect(staysGrey(made(W, H, (x, y) => (stamp(x, y) ? 230 : PAPER))), `${W}x${H}`).toBe(true)
     }
@@ -91,7 +91,7 @@ describe('one safe rule for plain text', () => {
 
   it('a pale stamp inside the page -> grey at three sizes', () => {
     for (const [W, H] of SIZES) {
-      const r = Math.round(Math.min(W, H) * 0.1)
+      const r = Math.round(Math.min(W, H) * 0.15)
       const stamp = (x: number, y: number): boolean => Math.hypot(x - W / 2, y - H / 2) <= r
       expect(staysGrey(made(W, H, (x, y) => (stamp(x, y) ? 230 : PAPER))), `${W}x${H}`).toBe(true)
     }

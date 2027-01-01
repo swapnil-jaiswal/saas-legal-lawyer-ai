@@ -101,17 +101,11 @@ export const applyEdits = (plane: GreyPlane, edits: PageEdits): GreyPlane => {
   return out
 }
 
-// Black and white. Two questions are asked of each pixel, and either yes makes it black:
-//  - Is it writing? Writing is thin: thinner than STROKE. The page with everything thin and dark filled in (a
-//    "closing") is what lies around and under the writing: paper, a highlighter band, table shading or a pale
-//    stamp. A pixel clearly darker than that is writing, whatever it stands on.
-//  - Is it the inside of a solid mark? Then it is much darker than the paper of its part of the page.
-// Black and white is never clever: a page goes to black and white only when it is clean. If the ground holds any
-// dark or mid-tone area larger than a letter-sized stroke (a stamp, seal, shadow, photo or border), the page stays
-// grey. The one exception is a scanner's border that runs along a whole edge of the page and is evenly black: it is
-// cut off as before. A flat pale mark looks in grey exactly like a highlighter band, so it becomes white: words on
-// it are never risked. The one exception is a pale mark touching the page edge: it cannot be told from a faded stamp
-// or shadow cut by the margin, so the page stays grey.
+// Black and white. One safe rule decides whether a page may be turned black and white on its own: it must be clearly
+// plain text, almost every pixel near-white or near-black and hardly anything in between (see isPlainText below).
+// Every doubt stays grey. The picture itself is made by asking two questions of each pixel, and either yes makes it
+// black: is it writing (clearly darker than what lies around and under it), or is it the inside of a solid mark
+// (much darker than the paper of its part of the page)? Nothing is ever removed or changed on a grey page.
 
 /** The thickest stroke of writing, as a part of the longer side: about 2.2 mm on a legal page. */
 const STROKE_DIVISOR = 160
@@ -123,18 +117,14 @@ export const WRITING_SHARE = 0.94
 const WRITING_LEVELS = 6
 /** The inside of a solid mark is darker than this share of the paper. A highlighter band is lighter. */
 export const SOLID_SHARE = 0.62
-/** A mark at the page edge cannot be told from a faded stamp or a shadow cut by the margin, so any area touching an
- * edge that is darker than its paper by more than grain (3%) keeps the page grey, however pale the mark is. */
-const EDGE_SHARE = 0.97
-/** A mark inside the page that is this share of its paper or lighter is a pale stamp; a darker flat area is a shaded
- * table row or a highlighted paragraph and becomes white. */
-const PALE_MARK_SHARE = 0.88
 const BLOCK_DIVISOR = 200
 const BLOCK_MIN = 4
-/** A border along a whole edge is evenly black: every block of it is at most this share of the paper, and its blocks
- * range by no more than BORDER_SPREAD levels. Anything else that is dark over a stroke keeps the page grey. */
-const BORDER_SHARE = 0.2
-const BORDER_SPREAD = 24
+/** One safe rule for plain text: a pixel at or below NEAR_BLACK is ink, at or above NEAR_WHITE is paper, and a pixel
+ * in between may be faint print, a stamp, shading or a shadow. A page is turned black and white on its own only when
+ * at most PLAIN_TEXT_SHARE of its pixels lie in between. Every doubt stays grey. */
+export const NEAR_BLACK = 70
+export const NEAR_WHITE = 236
+export const PLAIN_TEXT_SHARE = 0.004
 /** No paper anywhere on the page: an all-dark page stays dark. */
 export const PAPERLESS_BELOW = 100
 
@@ -242,173 +232,14 @@ export const readGround = (plane: GreyPlane): Ground => {
   return { scale, width, height, small, under, stroke, block, cols, rows, means, paper, brightest: paper.reduce((most, v) => Math.max(most, v), 0) }
 }
 
-/**
- * Whether the page holds a connected dark or mid-tone area larger than a letter-sized stroke: a stamp, seal, shadow,
- * photo or the like. The ground `under` has already closed every stroke, so a block of it darker than SOLID_SHARE of
- * its paper belongs to such an area. A paler area belongs to one too when it touches the page edge (EDGE_SHARE). Any
- * such area keeps the page grey. A scanner's border is the one exception: a
- * connected area that runs along a whole edge of the page and is evenly black is cut off as before. Different areas
- * are joined when they touch in the ground, so a seal in a shadow is one area.
- */
-const largeAreas = (ground: Ground): boolean => {
-  const { cols, rows, paper, under, width, height, block, small, stroke } = ground
-  // A thin band or stripe across the page, darker than SOLID_SHARE of its paper, is a mark on the page and not
-  // writing: the closing erases it because it is thinner than a stroke. Keep the page grey. An evenly black band
-  // along a whole page edge is a scanner's border and is cut off as before, so it is skipped.
-  const stripe = (acrossX: boolean): boolean => {
-    const across = acrossX ? width : height
-    const along = acrossX ? height : width
-    const marks = new Uint8Array(along)
-    const black = new Uint8Array(along)
-    for (let line = 0; line < along; line += 1) {
-      let run = 0
-      let mid = 0
-      for (let step = 0; step < across; step += 1) {
-        const x = acrossX ? step : line
-        const y = acrossX ? line : step
-        const bx = Math.min(cols - 1, (x / block) | 0)
-        const by = Math.min(rows - 1, (y / block) | 0)
-        const p = paper[by * cols + bx]!
-        const v = small[y * width + x]!
-        if (v < p * SOLID_SHARE) {
-          run += 1
-          if (v >= p * BORDER_SHARE) mid = 1
-          if (run * 5 >= across * 2) marks[line] = 1
-        } else {
-          run = 0
-          mid = 0
-        }
-      }
-      black[line] = marks[line] === 1 && mid === 0 ? 1 : 0
-    }
-    for (let line = 0; line < along; line += 1) {
-      if (marks[line] !== 1) continue
-      let end = line
-      while (end + 1 < along && marks[end + 1] === 1) end += 1
-      if (line === 0 || end === along - 1) {
-        let dark = 0
-        for (let i = line; i <= end; i += 1) if (black[i] === 1) dark += 1
-        if (dark * 2 >= end - line + 1) {
-          line = end
-          continue
-        }
-      }
-      return true
-    }
-    return false
+/** True only when the page is clearly plain text: almost every pixel near-white or near-black, hardly anything in between. */
+export const isPlainText = (plane: GreyPlane): boolean => {
+  let between = 0
+  for (let i = 0; i < plane.data.length; i += 1) {
+    const v = plane.data[i]!
+    if (v > NEAR_BLACK && v < NEAR_WHITE) between += 1
   }
-  if (stripe(true) || stripe(false)) return true
-  // A pale stamp drawn as an outline is thinner than a stroke, so the closing erases it from the ground. Read its
-  // shape from the page itself: a compact pale mark larger than a stroke, solid or hollow, keeps the page grey.
-  const paleMask = new Uint8Array(cols * rows)
-  let hasPale = false
-  for (let at = 0; at < paleMask.length; at += 1) {
-    const bx = at % cols
-    const by = (at / cols) | 0
-    const v = small[Math.min(height - 1, by * block + (block >> 1)) * width + Math.min(width - 1, bx * block + (block >> 1))]!
-    const p = paper[at]!
-    if (v < p * EDGE_SHARE && v >= p * PALE_MARK_SHARE) {
-      paleMask[at] = 1
-      hasPale = true
-    }
-  }
-  if (hasPale) {
-    for (let start = 0; start < paleMask.length; start += 1) {
-      if (paleMask[start] !== 1) continue
-      const members = [start]
-      paleMask[start] = 2
-      for (let next = 0; next < members.length; next += 1) {
-        const at = members[next]!
-        const x = at % cols
-        const look = (to: number, ok: boolean): void => { if (ok && paleMask[to] === 1) { paleMask[to] = 2; members.push(to) } }
-        look(at - 1, x > 0)
-        look(at + 1, x < cols - 1)
-        look(at - cols, at >= cols)
-        look(at + cols, at < cols * (rows - 1))
-      }
-      let minX = cols
-      let maxX = -1
-      let minY = rows
-      let maxY = -1
-      for (const at of members) {
-        const x = at % cols
-        const y = (at / cols) | 0
-        minX = Math.min(minX, x)
-        maxX = Math.max(maxX, x)
-        minY = Math.min(minY, y)
-        maxY = Math.max(maxY, y)
-      }
-      const spanX = maxX - minX + 1
-      const spanY = maxY - minY + 1
-      const longer = Math.max(spanX, spanY) * block
-      if (longer >= stroke * 2 && members.length >= 0.25 * spanX * spanY && Math.max(spanX, spanY) <= 3.5 * Math.min(spanX, spanY)) return true
-    }
-  }
-  const patch = new Uint8Array(cols * rows)
-  const mid = new Uint8Array(cols * rows)
-  for (let at = 0; at < patch.length; at += 1) {
-    const bx = at % cols
-    const by = (at / cols) | 0
-    const middle = under[Math.min(height - 1, by * block + (block >> 1)) * width + Math.min(width - 1, bx * block + (block >> 1))]!
-    mid[at] = middle
-    if (middle < paper[at]! * EDGE_SHARE) patch[at] = 1
-  }
-  for (let start = 0; start < patch.length; start += 1) {
-    if (patch[start] !== 1) continue
-    const members = [start]
-    patch[start] = 2
-    for (let next = 0; next < members.length; next += 1) {
-      const at = members[next]!
-      const x = at % cols
-      const look = (to: number, ok: boolean): void => { if (ok && patch[to] === 1) { patch[to] = 2; members.push(to) } }
-      look(at - 1, x > 0)
-      look(at + 1, x < cols - 1)
-      look(at - cols, at >= cols)
-      look(at + cols, at < cols * (rows - 1))
-    }
-    let top = 0
-    let bottom = 0
-    let left = 0
-    let right = 0
-    let low = 255
-    let high = 0
-    let black = true
-    let solid = false
-    let pale = true
-    let minX = cols
-    let maxX = -1
-    let minY = rows
-    let maxY = -1
-    for (const at of members) {
-      const x = at % cols
-      const y = (at / cols) | 0
-      minX = Math.min(minX, x)
-      maxX = Math.max(maxX, x)
-      minY = Math.min(minY, y)
-      maxY = Math.max(maxY, y)
-      if (y === 0) top += 1
-      if (y === rows - 1) bottom += 1
-      if (x === 0) left += 1
-      if (x === cols - 1) right += 1
-      const tone = mid[at]!
-      low = Math.min(low, tone)
-      high = Math.max(high, tone)
-      if (tone > paper[at]! * BORDER_SHARE) black = false
-      if (tone < paper[at]! * SOLID_SHARE) solid = true
-      if (tone < paper[at]! * PALE_MARK_SHARE) pale = false
-    }
-    const wholeEdge = top === cols || bottom === cols || left === rows || right === rows
-    const border = wholeEdge && black && high - low <= BORDER_SPREAD
-    if (border) continue
-    // A solid mark anywhere keeps the page grey; a pale one does too when it touches the page edge. A pale flat mark
-    // that is compact, solid or just its outline, like the round or rectangular stamp it is, also keeps it grey: it is
-    // a stamp, not a band or a wide shaded table row.
-    const spanX = maxX - minX + 1
-    const spanY = maxY - minY + 1
-    const compact = pale && members.length >= 0.25 * spanX * spanY && Math.max(spanX, spanY) <= 3.5 * Math.min(spanX, spanY)
-    if (solid || compact || top > 0 || bottom > 0 || left > 0 || right > 0) return true
-  }
-  return false
+  return between <= plane.data.length * PLAIN_TEXT_SHARE
 }
 
 /** Only 0 and 255: writing on whatever it stands on. When `doubt` is given and the page holds a connected dark or
@@ -418,7 +249,7 @@ export const toBlackWhite = (plane: GreyPlane, doubt?: { unsure: boolean }): Gre
   const out = new Uint8Array(width * height)
   const ground = readGround(plane)
   if (ground.brightest < PAPERLESS_BELOW) return { width, height, data: out }
-  if (doubt !== undefined && largeAreas(ground)) doubt.unsure = true
+  if (doubt !== undefined && !isPlainText(plane)) doubt.unsure = true
   const { scale, block, cols, rows, paper, under } = ground
   const size = block * scale
   // The paper is smoothed between the middles of the blocks.
@@ -445,5 +276,3 @@ export const toBlackWhite = (plane: GreyPlane, doubt?: { unsure: boolean }): Gre
   }
   return { width, height, data: out }
 }
-
-

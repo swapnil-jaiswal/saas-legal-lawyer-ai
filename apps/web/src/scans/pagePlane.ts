@@ -41,7 +41,7 @@ export const makeFullPage = async (
     out = next
   }
   if (colour === 'black_white') {
-    // When the page holds a stamp, seal, shadow or photo larger than a stroke, it keeps its grey picture and the caller says so.
+    // Only a page that is clearly plain text is turned black and white; any doubt keeps its grey picture and the caller says so.
     const doubt = { unsure: false };
     const binary = toBlackWhite(out, doubt);
     if (doubt.unsure) {

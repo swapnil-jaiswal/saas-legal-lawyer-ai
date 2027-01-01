@@ -45,6 +45,8 @@ export const scansWords: UiCatalogue = {
   // translator: check
   'scans.colour_compare': { en: 'Black and white can lose pencil, stamps and light ink. Compare before you choose.', hi: 'काले और सफ़ेद में पेंसिल, मुहर और हल्की स्याही छूट सकती है। चुनने से पहले दोनों की तुलना करें।' },
   // translator: check
+  'scans.kept_grey_warning': { en: 'Faint print or a stamp may be lost', hi: 'हल्की छपाई या मुहर मिट सकती है' },
+  // translator: check
   'scans.all_bw': { en: 'All pages black and white', hi: 'सभी पृष्ठ काले और सफ़ेद करें' },
   // translator: check
   'scans.undo': { en: 'Undo', hi: 'वापस लें' },

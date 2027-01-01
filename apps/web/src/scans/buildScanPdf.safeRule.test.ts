@@ -1,6 +1,6 @@
 // A mix of five pages keeps its count and its order in the built PDF, whatever colour each page takes.
 import { deflateSync } from 'node:zlib'
-import { PDFDocument, PDFName, PDFRawStream } from 'pdf-lib'
+import { PDFDict, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib'
 import { describe, expect, it, vi } from 'vitest'
 import { DEFAULT_OPTIONS, NO_EDITS } from '@arzi/core/scans/contract'
 import type { ChosenPage, GreyPlane, ScanColour, ScanPage } from '@arzi/core/scans/contract'
@@ -25,13 +25,12 @@ const quiet = { onPage: () => undefined, isCancelled: () => false }
 const deps = { encodeJpeg: vi.fn(async () => new Uint8Array(JPEG)), deflate: async (bytes: Uint8Array) => new Uint8Array(deflateSync(bytes)) }
 
 const filterOfPage = (doc: PDFDocument, index: number): string => {
-  const page = doc.getPages()[index]!
-  const xobjects = page.node.Resources()?.lookup(PDFName.of('XObject'), PDFRawStream) as unknown
-  const dict = page.node.Resources()?.lookup(PDFName.of('XObject')) as { keys(): ReturnType<typeof PDFName.of>[]; lookup(name: ReturnType<typeof PDFName.of>): PDFRawStream } | undefined
-  void xobjects
-  const key = dict?.keys()[0]
-  const stream = key === undefined ? undefined : dict?.lookup(key)
-  return stream?.dict.get(PDFName.of('Filter'))?.toString() ?? ''
+  const xobjects = doc.getPages()[index]!.node.Resources()?.lookup(PDFName.of('XObject'))
+  if (!(xobjects instanceof PDFDict)) return ''
+  const key = xobjects.keys()[0]
+  const stream = key === undefined ? undefined : xobjects.lookup(key)
+  if (!(stream instanceof PDFRawStream)) return ''
+  return stream.dict.get(PDFName.of('Filter'))?.toString() ?? ''
 }
 
 describe('a mix of five pages in the built PDF', () => {

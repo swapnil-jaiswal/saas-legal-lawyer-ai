@@ -150,6 +150,10 @@ export const ScanPageCard: FC<ScanPageCardProps> = (props) => {
       <figcaption className="scans__compare-label">{t(one === 'grey' ? 'scans.colour_grey' : 'scans.colour_bw')}</figcaption>
     </figure>
   ));
+  // The safe rule kept this page grey though black and white was chosen by hand: the grey picture is the one shown.
+  const greyReady = pictures.grey.status === 'ready' ? pictures.grey.address : null;
+  const bwReady = pictures.black_white.status === 'ready' ? pictures.black_white.address : null;
+  const keptGrey = colour === 'black_white' && greyReady !== null && greyReady === bwReady;
   const button = (action: 'turn_left' | 'turn_right' | 'earlier' | 'later' | 'remove', off: boolean, onClick: () => void) => (
     <button
       type="button"
@@ -182,6 +186,12 @@ export const ScanPageCard: FC<ScanPageCardProps> = (props) => {
         {t('scans.page_from', { name: page.fileName, n: page.pageNumber, total: page.pagesInFile })}
       </p>
       <div className="scans__compare">{compare}</div>
+      {keptGrey && (
+        <p className="scans__kept-grey" data-testid="scan-kept-grey">
+          <span>{t('scans.kept_grey_warning')}</span>{' '}
+          <img className="scans__img" src={greyReady} alt={t('scans.picture_grey_alt', { n })} />
+        </p>
+      )}
       <div
         className="scans__colour"
         role="group"
