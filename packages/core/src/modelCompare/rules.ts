@@ -4,7 +4,7 @@
 import type {
   ChangeEntry, DraftUnderTest, K2Case, K4Count, K4Result, KeyEntry, KindCount, OpenDateEntry, SectionKey,
 } from './keyTypes';
-import { statedDates, statedSums } from '../grounding';
+import { figureValues, statedDates, statedSums } from '../grounding';
 import type { ParsedDate } from '../grounding';
 
 const emptyKind = (): KindCount => ({ wrong: 0, invented: 0, missing: 0, notCheckable: 0 });
@@ -334,6 +334,7 @@ const countCitations = (out: K4Count, draft: DraftUnderTest, c: K2Case): void =>
 const hasCheckableValue = (sentence: string): boolean => {
   if (datesIn(sentence).size > 0) return true;
   if (statedSums(sentence).length > 0) return true;
+  if (figureValues(sentence).size > 0) return true;
   if (nameCandidates(sentence).length > 0) return true;
   return false;
 };
