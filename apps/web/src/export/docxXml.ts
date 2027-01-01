@@ -710,7 +710,7 @@ function sectPrXml(doc: CaseDocument, t: CourtTemplateV1, references: readonly s
 // Every style this file uses is defined here in full: fonts, size, colour, bold and italic stated outright, and the
 // paragraph properties that matter. Nothing is left to a Word built-in style, so a built-in heading look (colour or
 // size) cannot leak in. Bold and italic follow the template's emphasis rules and nothing else.
-function stylesXml(t: CourtTemplateV1, language: DraftLanguageSettings | null, newPaper: boolean): string {
+function stylesXml(t: CourtTemplateV1, language: DraftLanguageSettings | null): string {
   const font = t.body.fontFamily;
   const bodySize = halfPoints(t.body.fontSizePt);
   const headingSize = halfPoints(t.headings.fontSizePt);
@@ -718,11 +718,9 @@ function stylesXml(t: CourtTemplateV1, language: DraftLanguageSettings | null, n
   const italicHeading = t.emphasis.italic.includes('heading');
   // The template's body font stays the Latin font. A Hindi draft's complex-script font is set here as well; an
   // English draft takes the shipped one too, so a Hindi name in an English file prints in a font that has the glyphs,
-  // and the bidi language marks the complex-script runs while the Latin text keeps its own font and size. A new draft
-  // with no language settings takes the template's own font for complex script too; an old draft keeps the shipped one.
+  // and the bidi language marks the complex-script runs while the Latin text keeps its own font and size.
   const script = language !== null && language.complexScriptFont !== ''
-    ? language.complexScriptFont
-    : newPaper ? font : SHIPPED_COMPLEX_SCRIPT_FONT ?? font;
+    ? language.complexScriptFont : SHIPPED_COMPLEX_SCRIPT_FONT ?? font;
   const fonts = `<w:rFonts${attr('w:ascii', font)}${attr('w:hAnsi', font)}` +
     `${attr('w:cs', script)}${attr('w:eastAsia', font)}/>`;
   // w:lang sits after w:szCs in the schema order; bidi only describes the complex-script runs.
@@ -1014,7 +1012,7 @@ function buildDocxPartsFor(doc: CaseDocument, t: CourtTemplateV1,
   parts.set('[Content_Types].xml', contentTypesXml(headers, footers, carriesCustom));
   parts.set('_rels/.rels', rootRelsXml(carriesCustom));
   parts.set('word/document.xml', documentXml);
-  parts.set('word/styles.xml', stylesXml(t, language, cleanPaste));
+  parts.set('word/styles.xml', stylesXml(t, language));
   parts.set('word/settings.xml', settingsXml());
   parts.set('word/_rels/document.xml.rels', documentRelsXml(rels));
   parts.set('docProps/core.xml', corePropsXml(doc, language));

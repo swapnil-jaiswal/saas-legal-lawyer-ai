@@ -80,7 +80,7 @@ const EXPECTED: readonly Expected[] = [
     pgMar: '<w:pgMar w:top="2160" w:right="720" w:bottom="1440" w:left="2520" w:header="720" w:footer="720" w:gutter="0"/>',
     line: '480',
     font: {
-      en: '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman" w:eastAsia="Times New Roman"/>',
+      en: '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Mangal" w:eastAsia="Times New Roman"/>',
       hi: '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Mangal" w:eastAsia="Times New Roman"/>',
     },
     sizes: ['28'],
@@ -91,7 +91,7 @@ const EXPECTED: readonly Expected[] = [
     pgMar: '<w:pgMar w:top="1134" w:right="2268" w:bottom="1134" w:left="2268" w:header="720" w:footer="720" w:gutter="0"/>',
     line: '360',
     font: {
-      en: '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman" w:eastAsia="Times New Roman"/>',
+      en: '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Mangal" w:eastAsia="Times New Roman"/>',
       hi: '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Mangal" w:eastAsia="Times New Roman"/>',
     },
     sizes: ['28'],
