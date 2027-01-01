@@ -200,8 +200,14 @@ describe('notice rows on new drafts (paperLayout: 2)', () => {
 
   it('blocks the download when the sender or addressee name is missing', () => {
     for (const one of [
-      { side: 'sender', parties: [party('s1', 'petitioner', 1, ''), party('a1', 'respondent', 2, 'Mirel Tandakar')] },
-      { side: 'addressee', parties: [party('s1', 'petitioner', 1, 'Zorvan Quillfeather'), party('a1', 'respondent', 2, '')] },
+      { side: 'sender', parties: [
+        party('s1', 'petitioner', 1, '', { parentage: 'son of Shri Arvind Quillfeather', address: '14 Mall Road, Invented Town' }),
+        party('a1', 'respondent', 2, 'Mirel Tandakar', { parentage: 'wife of Shri Dev Tandakar', address: '22 Station Road, Invented Town' }),
+      ] },
+      { side: 'addressee', parties: [
+        party('s1', 'petitioner', 1, 'Zorvan Quillfeather', { parentage: 'son of Shri Arvind Quillfeather', address: '14 Mall Road, Invented Town' }),
+        party('a1', 'respondent', 2, '', { parentage: 'wife of Shri Dev Tandakar', address: '22 Station Road, Invented Town' }),
+      ] },
     ]) {
       const m = make('notice_ni_138', { parties: one.parties })
       const gate = exportGate({ matter: m, documentId: 'notice_ni_138', template: tpl(), unconfirmed: [],
