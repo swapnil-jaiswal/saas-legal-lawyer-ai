@@ -84,10 +84,6 @@ export const authoritiesWords: UiCatalogue = {
     en: 'Revise Grounds using this passage',
     hi: 'इस अंश का उपयोग करके आधार फिर से तैयार करें',
   },
-  'authorities.petition.revise_instruction': {
-    en: 'Use the marked passage from {title}.',
-    hi: '{title} के चिह्नित अंश का उपयोग करें।',
-  },
   'authorities.petition.revise_instruction_passage': {
     en: 'Use the marked passage from {title}: “{passage}”',
     hi: '{title} के चिह्नित अंश का उपयोग करें: “{passage}”',
