@@ -94,7 +94,6 @@ describe('notice rows on new drafts (paperLayout: 2)', () => {
     expect(out).toContain('प्रति,')
     expect(out).toContain('महोदय/महोदया,')
     expect(out).toContain('दिनांक:')
-    expect(out).toMatch(/[\u0900-\u097F]/)
   })
 
   it.each(NOTICE_TYPES)('%s prints a fill-in address and warns when the addressee address is missing', (id) => {
@@ -261,7 +260,10 @@ describe('notice rows on new drafts (paperLayout: 2)', () => {
 
   it.each(NOTICE_TYPES)('%s prints the fixed opening when the subject section has no revision', (id) => {
     const m = make(id, {
-      sections: { notice_body: sec('notice_body', ['The cheque bounced.']) } as MatterBodyV1['sections'],
+      sections: {
+        notice_subject: { sectionId: 'notice_subject', status: 'drafted', currentRev: 0, staleBecause: null, revisions: [] },
+        notice_body: sec('notice_body', ['The cheque bounced.']),
+      } as MatterBodyV1['sections'],
     })
     const out = lines(build(m, id)).join('\n')
     expect(out).toContain('Dated: 10 November 2026')
