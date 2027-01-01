@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
+import { renderHindi } from '../../i18n/testing';
 import { CaseDetails } from './CaseDetails';
 import type { CaseDetails as CaseDetailsValue, InterviewAnswer } from '@arzi/core/matter';
 
@@ -428,6 +429,34 @@ describe('CaseDetails: an open optional field survives being cleared', () => {
       expect(box).toHaveValue('Invented Replacement Court');
     });
   }
+});
+
+// The gate reads a detail holding only an unclear mark as blank on every draft; the form shows the box for that blank
+// on an old draft too, so the Fix that names the detail lands on a box that is there.
+describe('CaseDetails: an old draft holding only an unclear mark shows its box', () => {
+  const CASES: readonly (readonly [keyof CaseDetailsValue, string, string])[] = [
+    ['court', 'Court', 'न्यायालय'],
+    ['bench', 'Bench', 'न्यायपीठ'],
+    ['caseNumber', 'Case number', 'वाद संख्या'],
+    ['advocateName', 'Advocate name', 'अधिवक्ता का नाम'],
+    ['advocateEnrolment', 'Advocate enrolment', 'अधिवक्ता का नामांकन'],
+    ['counselFor', 'Counsel for', 'किसकी ओर से'],
+    ['deponent', 'Deponent', 'शपथकर्ता'],
+    ['place', 'Place', 'स्थान'],
+    ['date', 'Date', 'दिनांक'],
+  ];
+  it.each(CASES)('%s: shows its box in English and Hindi', (field, en, hi) => {
+    const details = { [field]: '\u200B' } as CaseDetailsValue;
+    for (const lang of ['en', 'hi'] as const) {
+      const label = lang === 'en' ? en : hi;
+      const view = lang === 'en'
+        ? render(<CaseDetails docType="petition" paperLayout={1} details={details} onChange={vi.fn()} />)
+        : renderHindi(<CaseDetails docType="petition" paperLayout={1} details={details} onChange={vi.fn()} />);
+      expect(screen.getByRole('textbox', { name: label }), `${field} ${lang}`).toBeInTheDocument();
+      expect(screen.queryByText(`${label}: \u200B`), `${field} ${lang} line`).not.toBeInTheDocument();
+      view.unmount();
+    }
+  });
 });
 
 // A typed bench the paper does not print stands under the heading that says so, never under the values printed on the

@@ -674,6 +674,13 @@ describe('T8 pressing Fix in the real Brief opens the fold that holds the emptie
     ['a reopened old draft (no paperLayout 2) opens the deponent box', deponentCase('petition', 'finished', (lang) =>
       paperMatter(ALL_DEFINITIONS.find((one) => one.id === 'petition')!, 'finished', lang,
         { layout: 1, blankField: 'deponent' }))],
+    ['a reopened old draft holding an unclear deponent mark opens the deponent box',
+      deponentCase('petition', 'finished', (lang) => {
+        const matter = paperMatter(ALL_DEFINITIONS.find((one) => one.id === 'petition')!, 'finished', lang,
+          { layout: 1, blankField: 'deponent' })
+        ;(matter.caseDetails as Record<string, unknown>).deponent = '\u200B'
+        return matter
+      })],
   ]
 
   it.each(DEPONENT_FIX_CASES)('%s, in English and Hindi', async (name, row) => {
