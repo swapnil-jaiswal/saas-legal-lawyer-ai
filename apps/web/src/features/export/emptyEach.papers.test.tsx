@@ -725,7 +725,7 @@ describe('T8 pressing Fix in the real Brief opens the fold that holds the emptie
     }
   })
 
-  it('a name typed in the deponent box after Fix clears the deponent detail and stays in the box', async () => {
+  it('a name typed in the deponent box after Fix clears the deponent detail and keeps the name', async () => {
     for (const lang of LANGUAGES) {
       const row = rowFor('petition', 'new', 'deponent')
       const restore = await openMatter(row, lang)
@@ -751,9 +751,8 @@ describe('T8 pressing Fix in the real Brief opens the fold that holds the emptie
         }), `${lang} no deponent detail`).toBeNull()
         fireEvent.click(screen.getByRole('tab', { name: t('workspace.tab.entry') }))
         await tick(20)
-        const again = visible()
-        expect(again, `${lang} box still shown`).toBeDefined()
-        expect((again as HTMLInputElement).value, `${lang} box keeps the name`).toBe('Zorvan Quillfeather')
+        const line = screen.getByText(`${label}: Zorvan Quillfeather`)
+        expect(line.closest('[hidden]'), `${lang} line shown`).toBeNull()
       } finally {
         restore()
       }

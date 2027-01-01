@@ -14,6 +14,7 @@ import { PLACEHOLDER_TEXT, type DetailBlocker, type ExportGateSaid } from '@arzi
 import { sideOfDetail } from '@arzi/core/partySides';
 import { DETAIL_LABELS } from '@arzi/core/printedTexts';
 import { isIsoDate } from '@arzi/core/drafts';
+import { hasVisibleText } from '@arzi/core/visibleText';
 import { UI_CATALOGUE } from '@arzi/core/i18n';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
 import type { DocTypeDefinition } from '@arzi/core/doctype';
@@ -628,8 +629,9 @@ const firstEmptyAnswer = (pane: HTMLElement, words: readonly string[], date = fa
     // The Brief stage and its steps are hidden while Check is in front: only a box hidden inside its own step is skipped.
     const hidden = field?.closest('[hidden]') ?? null;
     if (field === null || (hidden !== null && hidden !== pane && pane.contains(hidden))) continue;
-    // A date box that holds a real date is filled in; a shaped non-date (2030-02-31) counts as empty, as the gate reads it.
-    if ((field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement) && field.value.trim() !== ''
+    // A date box that holds a real date is filled in; a shaped non-date (2030-02-31) counts as empty, as the gate
+    // reads it. A value holding no visible character (an unclear mark alone) is empty under the gate's own rule.
+    if ((field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement) && hasVisibleText(field.value)
       && (!date || (field instanceof HTMLInputElement && isIsoDate(field.value.trim())))) continue;
     return field;
   }
@@ -1047,18 +1049,21 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
   const ready = blocked.length === 0;
   // Blanks to fill by hand: a case detail left empty prints as a line to fill in by hand. They fold under Ready and
   // never make the paper Not ready.
-  const blanks: { text: string; fold: string }[] = [];
-  const details = gate.items.find((item) => item.id === 'details_missing')?.detail ?? [];
+  const blanks: { text: string; fold: string; detail: string }[] = [];
+  const detailsItem = gate.items.find((item) => item.id === 'details_missing');
+  const details = detailsItem?.detail ?? [];
   const sideLabel = (label: string): boolean => Object.hasOwn(SIDE_WORDS, label);
   for (const label of details) {
     if (sideLabel(label)) {
       const word = detailWords(t, label).trim() || label;
       const side = lang === 'en' ? word.charAt(0).toLowerCase() + word.slice(1) : word;
       const text = t('export_panel.verdict.no_side', { side });
-      if (!blanks.some((one) => one.text === text)) blanks.push({ text, fold: 'parties' });
+      if (!blanks.some((one) => one.text === text)) blanks.push({ text, fold: 'parties', detail: label });
     } else {
       const text = t('export_panel.verdict.blank_detail', { detail: detailWords(t, label).trim() || label });
-      if (!blanks.some((one) => one.text === text)) blanks.push({ text, fold: partyDetail(label) ? 'parties' : 'case' });
+      if (!blanks.some((one) => one.text === text)) {
+        blanks.push({ text, fold: partyDetail(label) ? 'parties' : 'case', detail: label });
+      }
     }
   }
   // A blocked details_missing row already names each blank in the red panel; the fold would name the same blank twice.
@@ -1070,7 +1075,14 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
         {blanks.map((one) => (
           <li key={one.text} style={lineStyle}>
             {onRepair === undefined ? one.text : (
-              <button type="button" style={verdictLinkStyle} onClick={() => { onRepair('entry', one.fold); }}>
+              <button type="button" style={verdictLinkStyle} onClick={() => {
+                // A blank case detail opens its box with the same repair the blocking row uses, so the keyboard lands
+                // in the box itself; the party details keep their own token path.
+                if (one.fold === 'case' && detailsItem !== undefined) {
+                  runRepair({ ...detailsItem, detail: [one.detail] }, { target: 'entry', fold: 'case' },
+                    onRepair, t, lang, blocksDetail);
+                } else onRepair('entry', one.fold);
+              }}>
                 {one.text}
               </button>
             )}
