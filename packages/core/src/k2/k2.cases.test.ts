@@ -151,6 +151,15 @@ describe('K2 cases (1.62.0)', () => {
     }
   });
 
+  it('keeps every court and place name invented', () => {
+    const realPlaces = ['sitapur', 'lucknow', 'kanpur', 'delhi', 'mumbai', 'kolkata', 'chennai', 'varanasi', 'agra', 'jaipur', 'patna', 'bhopal', 'nagpur', 'surat', 'pune', 'hyderabad', 'bengaluru', 'ahmedabad'];
+    for (const item of K2_CASES) {
+      for (const place of realPlaces) {
+        expect(new RegExp(`\\b${place}\\b`, 'i').test(item.source), `${item.id} ${place}`).toBe(false);
+      }
+    }
+  });
+
   it('proves every key from sentence is a substring of its source', () => {
     for (const { item, entry } of allEntries()) {
       expect(entry.from.length, `${item.id}/${entry.id}`).toBeGreaterThan(10);
