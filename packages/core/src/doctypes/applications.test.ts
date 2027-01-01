@@ -111,8 +111,8 @@ describe('application definitions', () => {
     expect(d.limitationCheck).toBe(true)
     expect(d.dateFields.map((f) => f.key)).toEqual(['death_date', 'knowledge_date'])
     // Decision (p2-filed-under): every application asks the provision it is filed under first.
-    expect(d.questions.map((q) => q.key)).toEqual(['filed_under', 'deceased_party', 'legal_representatives',
-      'setting_aside_abatement'])
+    expect(d.questions.map((q) => q.key)).toEqual(['filed_under', 'deceased_party', 'deceased_side',
+      'legal_representatives', 'setting_aside_abatement', 'right_to_sue_survives', 'abatement_reason'])
     for (const q of d.questions) expect(q.interviewKey).toBeNull()
   })
 
