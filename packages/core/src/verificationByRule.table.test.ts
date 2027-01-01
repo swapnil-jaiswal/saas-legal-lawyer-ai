@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { definitionFor, verificationClauseByRule, verificationRuleNeedsReview,
   verificationRulePromptVersion, verificationRuleScope } from './buildDocument'
-import { editParagraph, setParagraphBasis } from './paragraphEdit'
+import { editParagraph, setParagraphBasis, undoEdit } from './paragraphEdit'
 import { revisionInForce } from './sections'
 import type { Basis, MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter'
 
@@ -218,6 +218,19 @@ describe('petition verification by rule: the table', () => {
     expect(verificationRuleNeedsReview(deleted, definition), 'deleted').toBe(true)
     const moved = withFacts([facts[1]!, facts[0]!])
     expect(verificationRuleNeedsReview(moved, definition), 'moved').toBe(true)
+  })
+
+  it('a source paragraph edit undone puts the verification approval back', () => {
+    const { m, definition } = stamped()
+    const outcome = editParagraph(m, {
+      sectionId: 'facts', paragraphId: 'f1', text: 'Invented fact changed.', at: AT })
+    expect(outcome.ok).toBe(true)
+    if (!outcome.ok) return
+    expect(outcome.matter.sections.verification?.status).toBe('stale')
+    const undone = undoEdit(outcome.matter, 'facts', 'f1', outcome.before)
+    expect(verificationRuleNeedsReview(undone, definition)).toBe(false)
+    expect(undone.sections.verification?.status).toBe('approved')
+    expect(undone.sections.verification?.staleBecause).toBeNull()
   })
 
   it('a draft reopened after JSON save keeps the stamp and its review readings', () => {
