@@ -147,6 +147,20 @@ describe('petition verification by rule in the drafting hook', () => {
     expect(revisionInForce(next.sections.verification)?.promptVersion).toBe(stamp);
   });
 
+  it('does not overwrite a clause the advocate edited by hand when drafted again', async () => {
+    const definition = definitionFor('petition')!;
+    const base = bodyOf();
+    const stamp = verificationRulePromptVersion(base, definition);
+    const hand: SectionDraft = draftOf('verification',
+      [['v1', 'My own verification words.', 'personal_knowledge']], stamp);
+    const body = bodyOf({ sections: { ...base.sections, verification: hand } });
+    const view = setup(body);
+    await act(async () => { view.result.current.generate('verification'); await flush(); });
+    const next = lastChange!(body);
+    expect(revisionInForce(next.sections.verification)?.paragraphs[0]?.text).toBe('My own verification words.');
+    expect(next.sections.verification?.revisions).toHaveLength(1);
+  });
+
   it('writes no second revision when the same rule clause is drafted again and nothing changed', async () => {
     const definition = definitionFor('petition')!;
     const base = bodyOf();
