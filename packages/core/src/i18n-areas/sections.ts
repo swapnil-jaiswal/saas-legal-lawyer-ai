@@ -265,7 +265,7 @@ export const sectionsWords: UiCatalogue = {
   'sections.basis_selected_title': {
     en: 'Give selected paragraphs one basis',
     // translator: check
-    hi: 'चुने पैराग्राफ़ों को एक आधार दें',
+    hi: 'चुने हुए पैराग्राफ़ों को एक आधार दें',
   },
   'sections.basis_selected_list': {
     en: 'Sworn paragraphs in this document',
@@ -275,12 +275,12 @@ export const sectionsWords: UiCatalogue = {
   'sections.basis_selected_choose': {
     en: 'Basis for the selected paragraphs',
     // translator: check
-    hi: 'चुने पैराग्राफ़ों का आधार',
+    hi: 'चुने हुए पैराग्राफ़ों का आधार',
   },
   'sections.basis_selected_apply': {
     en: 'Apply to selected paragraphs',
     // translator: check
-    hi: 'चुने पैराग्राफ़ों पर लागू करें',
+    hi: 'चुने हुए पैराग्राफ़ों पर लागू करें',
   },
   'sections.basis_selected_not_set': {
     en: 'Marked not set; not changed here',

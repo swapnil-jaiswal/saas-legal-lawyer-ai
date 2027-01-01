@@ -41,7 +41,7 @@ describe('section title in the selected-paragraphs list', () => {
 
   it('shows the section title as text and in the checkbox name in Hindi', () => {
     renderHindi(<SectionsScreen {...screenProps({ sections: { facts } })} />);
-    const group = screen.getByRole('group', { name: 'चुने पैराग्राफ़ों को एक आधार दें' });
+    const group = screen.getByRole('group', { name: 'चुने हुए पैराग्राफ़ों को एक आधार दें' });
     expect(within(group).getByText('तथ्य')).toBeInTheDocument();
     expect(within(group).getByRole('checkbox', { name: /तथ्य/ })).toBeInTheDocument();
   });
@@ -67,9 +67,9 @@ describe('verification preview when only not-set paragraphs are ticked', () => {
   it('shows no verification sentence and keeps Apply disabled in Hindi', async () => {
     renderHindi(<SectionsScreen {...screenProps({ sections: { facts: mixed } })} />);
     await userEvent.click(screen.getByRole('checkbox', { name: /Invented paragraph marked not set/ }));
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'चुने पैराग्राफ़ों का आधार' }), 'records');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'चुने हुए पैराग्राफ़ों का आधार' }), 'records');
     expect(screen.queryByText(/सत्यापन में लिखा जाएगा:/)).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'चुने पैराग्राफ़ों पर लागू करें' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'चुने हुए पैराग्राफ़ों पर लागू करें' })).toBeDisabled();
   });
 });
 
@@ -92,12 +92,12 @@ describe('after one basis is applied to the selected paragraphs', () => {
     renderHindi(<SectionsScreen {...screenProps({ sections: { facts: mixed }, onSetBasis })} />);
     const box = screen.getByRole('checkbox', { name: /Invented paragraph one\./ });
     await userEvent.click(box);
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'चुने पैराग्राफ़ों का आधार' }), 'records');
-    await userEvent.click(screen.getByRole('button', { name: 'चुने पैराग्राफ़ों पर लागू करें' }));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'चुने हुए पैराग्राफ़ों का आधार' }), 'records');
+    await userEvent.click(screen.getByRole('button', { name: 'चुने हुए पैराग्राफ़ों पर लागू करें' }));
     expect(onSetBasis).toHaveBeenCalledTimes(1);
     expect(box).not.toBeChecked();
-    expect(screen.getByRole('combobox', { name: 'चुने पैराग्राफ़ों का आधार' })).toHaveValue('');
-    expect(screen.getByRole('button', { name: 'चुने पैराग्राफ़ों पर लागू करें' })).toBeDisabled();
+    expect(screen.getByRole('combobox', { name: 'चुने हुए पैराग्राफ़ों का आधार' })).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'चुने हुए पैराग्राफ़ों पर लागू करें' })).toBeDisabled();
   });
 });
 
@@ -110,7 +110,7 @@ describe('empty option of the selected-paragraphs basis select', () => {
 
   it('labels the empty option as a placeholder in Hindi', () => {
     renderHindi(<SectionsScreen {...screenProps()} />);
-    const select = screen.getByRole('combobox', { name: 'चुने पैराग्राफ़ों का आधार' }) as HTMLSelectElement;
+    const select = screen.getByRole('combobox', { name: 'चुने हुए पैराग्राफ़ों का आधार' }) as HTMLSelectElement;
     expect(select.selectedOptions[0]?.textContent).toBe('आधार चुनें');
   });
 });
@@ -136,11 +136,11 @@ describe('selected-paragraph ticks when the open document changes', () => {
   it('clears the tick and the chosen basis on a document switch in Hindi', async () => {
     const { rerender } = renderHindi(<SectionsScreen {...props('misc_application')} />);
     await userEvent.click(screen.getByRole('checkbox', { name: /Invented shared paragraph\./ }));
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'चुने पैराग्राफ़ों का आधार' }), 'records');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'चुने हुए पैराग्राफ़ों का आधार' }), 'records');
     rerender(<SectionsScreen {...props('condonation_application')} />);
     expect(screen.getByRole('checkbox', { name: /Invented shared paragraph\./ })).not.toBeChecked();
-    expect(screen.getByRole('combobox', { name: 'चुने पैराग्राफ़ों का आधार' })).toHaveValue('');
-    expect(screen.getByRole('button', { name: 'चुने पैराग्राफ़ों पर लागू करें' })).toBeDisabled();
+    expect(screen.getByRole('combobox', { name: 'चुने हुए पैराग्राफ़ों का आधार' })).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'चुने हुए पैराग्राफ़ों पर लागू करें' })).toBeDisabled();
   });
 });
 
@@ -155,7 +155,7 @@ describe('a paragraph marked not set in the selected-paragraphs list', () => {
 
   it('shows its checkbox disabled with the reason in Hindi', () => {
     renderHindi(<SectionsScreen {...screenProps({ sections: { facts: mixed } })} />);
-    const group = screen.getByRole('group', { name: 'चुने पैराग्राफ़ों को एक आधार दें' });
+    const group = screen.getByRole('group', { name: 'चुने हुए पैराग्राफ़ों को एक आधार दें' });
     expect(within(group).getByRole('checkbox', { name: /Invented paragraph marked not set/ })).toBeDisabled();
     expect(within(group).getByRole('checkbox', { name: /Invented paragraph one\./ })).toBeEnabled();
     expect(within(group).getByText('अभी तय नहीं; यहाँ नहीं बदला जाएगा')).toBeInTheDocument();
@@ -170,7 +170,7 @@ describe('the selected-paragraphs group when the paper has no selectable paragra
 
   it('is not shown in Hindi for a paper with no basis-asking section', () => {
     renderHindi(<SectionsScreen {...screenProps({ catalogue: catalogueOf(ALL_DEFINITIONS), document: 'first_appeal', sections: {} })} />);
-    expect(screen.queryByRole('group', { name: 'चुने पैराग्राफ़ों को एक आधार दें' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'चुने हुए पैराग्राफ़ों को एक आधार दें' })).not.toBeInTheDocument();
   });
 
   it('is not shown in English for a petition before any section has text', () => {

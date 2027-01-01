@@ -194,8 +194,8 @@ describe('one basis applied to the paragraphs the advocate selects', () => {
   it('shows the selection controls and resulting sentence in Hindi', async () => {
     renderHindi(<SectionsScreen {...screenProps({ sections: { facts: mixed }, labels })} />);
     await userEvent.click(screen.getByRole('checkbox', { name: /Invented paragraph one/ }));
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'चुने पैराग्राफ़ों का आधार' }), 'records');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'चुने हुए पैराग्राफ़ों का आधार' }), 'records');
     expect(screen.getByText('सत्यापन में लिखा जाएगा: अभिलेखों के अनुसार सत्य हैं')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'चुने पैराग्राफ़ों पर लागू करें' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'चुने हुए पैराग्राफ़ों पर लागू करें' })).toBeInTheDocument();
   });
 });
