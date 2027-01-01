@@ -202,8 +202,8 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
       {/* Always on the screen, so the reading and the result count are spoken when they change. */}
       <div role="status" aria-live="polite">
         {reading && <p className="muted">{t('final_word.reading')}</p>}
-        {!reading && report !== null && 'differences' in report && report.differences.length > 0 && (
-          <h3 className="section-title">{t('final_word.found', { count: report.differences.length })}</h3>
+        {!reading && report !== null && 'differences' in report && report.check > 0 && (
+          <h3 className="section-title">{t('final_word.found', { count: report.check })}</h3>
         )}
       </div>
       {stale && !reading && report === null && failure === null && <p className="muted">{t('final_word.check_again')}</p>}
