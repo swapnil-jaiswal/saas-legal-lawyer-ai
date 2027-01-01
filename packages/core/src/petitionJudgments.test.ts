@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { emptyMatter } from './matterOps'
 import type { MatterBodyV1, SectionDraft } from './matter'
 import { translate } from './i18n'
-import { groundsDrafted, hasMarkedPassage, marksOutsidePetition, shouldOfferJudgments } from './petitionJudgments'
+import { groundsDrafted, hasMarkedPassage, marksOutsidePetition, offersJudgments, shouldOfferJudgments } from './petitionJudgments'
 
 const AT = '2026-12-30T10:00:00.000Z'
 
@@ -31,7 +31,17 @@ describe('judgments in the petition', () => {
     expect(shouldOfferJudgments(fresh, 'grounds')).toBe(true)
     expect(shouldOfferJudgments({ ...fresh, authorities: [entry('a1', true)] }, 'grounds')).toBe(false)
     expect(shouldOfferJudgments({ ...fresh, sections: { grounds: grounds('Invented ground.') } }, 'grounds')).toBe(false)
+    expect(shouldOfferJudgments({ ...fresh, sections: { grounds: grounds('Invented ground.') } }, 'grounds_of_appeal')).toBe(false)
     expect(shouldOfferJudgments(fresh, 'facts')).toBe(false)
+  })
+
+  it('uses one predicate for the card condition with the answer passed in', () => {
+    const facts = { sectionId: 'grounds', canGenerate: true, hasAuthorityList: true,
+      groundsHaveWords: false, markedPassages: false, offerAnswered: false }
+    expect(offersJudgments(facts)).toBe(true)
+    expect(offersJudgments({ ...facts, offerAnswered: true })).toBe(false)
+    expect(offersJudgments({ ...facts, markedPassages: true })).toBe(false)
+    expect(offersJudgments({ ...facts, sectionId: 'grounds_of_appeal' })).toBe(true)
   })
 
   it('names a marked passage that is not cited in the Grounds yet, and drops it once the Grounds cite it', () => {
