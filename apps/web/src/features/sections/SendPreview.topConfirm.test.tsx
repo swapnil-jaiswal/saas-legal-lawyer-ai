@@ -62,17 +62,28 @@ describe('SendPreview: Confirm and send at the top from the second section on', 
 
   it('offers it at the top too from the second section on, read from the request body, one handler', () => {
     const props = setup();
-    expect(confirmButtons()).toHaveLength(2);
-    const [top, bottom] = confirmButtons();
+    const buttons = screen.getAllByRole<HTMLButtonElement>('button', { name: 'Confirm and send' });
+    expect(buttons).toHaveLength(2);
+    const [top, bottom] = buttons;
     const heading = screen.getByRole('heading', { name: 'What will be sent' });
     // The top one comes after the heading and before the body; the bottom one stays at the foot.
     expect(heading.compareDocumentPosition(top!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(top!.compareDocumentPosition(bottom!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(top).not.toHaveAttribute('tabindex');
+    expect(bottom).not.toHaveAttribute('tabindex');
+    expect(bottom).not.toHaveAttribute('aria-hidden');
     fireEvent.click(top!);
     expect(props.onConfirm).toHaveBeenCalledTimes(1);
     fireEvent.click(bottom!);
     expect(props.onConfirm).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the foot button in the tab order and readable to a screen reader when the top one is shown', () => {
+    setup();
+    expect(screen.getAllByRole('button', { name: 'Confirm and send' })).toHaveLength(2);
+    const [, bottom] = confirmButtons();
+    expect(bottom).not.toHaveAttribute('tabindex');
+    expect(bottom).not.toHaveAttribute('aria-hidden');
   });
 
   it('puts the top button out for the same second-section body in each paper type', () => {
@@ -168,10 +179,10 @@ describe('SendPreview: Confirm and send at the top from the second section on', 
 
   it('reads the top button in Hindi with the words of the bottom one', () => {
     setup({}, true);
-    const all = Array.from(document.querySelectorAll('button')).filter((b) => b.textContent?.includes('पुष्टि करके भेजें'));
+    const all = screen.getAllByRole('button', { name: 'पुष्टि करके भेजें' });
     expect(all).toHaveLength(2);
-    expect(screen.getAllByRole('button', { name: 'पुष्टि करके भेजें' })).toHaveLength(1);
     expect(all[0]).not.toHaveAttribute('tabindex');
+    expect(all[1]).not.toHaveAttribute('tabindex');
     cleanup();
   });
 });
