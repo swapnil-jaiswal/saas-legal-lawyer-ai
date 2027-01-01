@@ -97,7 +97,7 @@ function evaluateScope(
   }
 
   const caseSet = new Set(cases)
-  const scopeK4 = k4.filter((r) => inScope(r.caseId) && (caseSet.size === 0 || caseSet.has(r.caseId)))
+  const scopeK4 = k4.filter((r) => caseSet.has(r.caseId))
   let newErrors = 0
   let oldErrors = 0
   for (const r of scopeK4) {
