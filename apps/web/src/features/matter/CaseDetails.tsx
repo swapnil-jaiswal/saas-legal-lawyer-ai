@@ -17,13 +17,16 @@
 // still reads the court from here.
 import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import type { CaseDetails as CaseDetailsValue, DocumentId, InterviewAnswer } from '@arzi/core/matter';
+import type { CaseDetails as CaseDetailsValue, DocumentId, InterviewAnswer, MatterBodyV1 } from '@arzi/core/matter';
 import { CAUSE_TITLE_DETAIL_FIELDS, neededCaseDetailsFor, unprintedCaseDetailsFor } from '@arzi/core/neededCaseDetails';
 import { definitionFor } from '@arzi/core/buildDocument';
 import { isNewPaperLayout } from '@arzi/core/paperLayout';
 import { noSuchDate } from '@arzi/core/noSuchDate';
 import { draftCourtOf } from '@arzi/core/draftCourt';
 import { hasVisibleText } from '@arzi/core/visibleText';
+import { pendingCasePrintAnswer, pendingCasePrintChoice, withPendingCasePrintChoice } from '@arzi/core/caseNumber';
+import type { PendingCasePrintChoice } from '@arzi/core/caseNumber';
+import type { DocAnswers } from '@arzi/core/docAnswers';
 import { useT } from '../../i18n/language';
 import { loadMyDetails, saveMyDetails } from '../settings/myDetails';
 import { Icon } from '../../ui/Icon';
@@ -41,6 +44,10 @@ export interface CaseDetailsProps {
   templateId?: string;
   /** The draft's paper layout mark: an old notice (not paperLayout 2) still shows its Date box. */
   paperLayout?: unknown;
+  /** The draft's stored answers, read only for the pending case print question; absent asks nothing. */
+  docAnswers?: DocAnswers;
+  /** Stores the pending case print choice beside the answers; absent keeps nothing. */
+  onDocAnswersChange?(answers: DocAnswers): void;
   /** Kept so older callers compile; never read: the radio shows only the stored choice. */
   interview?: readonly InterviewAnswer[];
 }
@@ -88,6 +95,12 @@ const EARLIER_PETITION_CHOICES: readonly { value: string; labelKey: string }[] =
 
 const chosenEarlierPetition = (details: CaseDetailsValue): string =>
   details.earlierPetition === 'none_filed' || details.earlierPetition === 'filed' ? details.earlierPetition : '';
+
+// The two answers to the pending case print question: print the answer trimmed, or leave the case number blank.
+const PENDING_PRINT_CHOICES: readonly { value: PendingCasePrintChoice; labelKey: string }[] = [
+  { value: 'yes', labelKey: 'parties.case.pending_print_yes' },
+  { value: 'no', labelKey: 'parties.case.pending_print_no' },
+];
 
 const pageStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, padding: 16 };
 
@@ -152,7 +165,7 @@ const controlStyle: CSSProperties = {
 // keeps a blank field that was typed into in its place under its heading while the advocate is still in it.
 interface Editing { field: keyof CaseDetailsValue; inGroup: boolean }
 
-export const CaseDetails = ({ details, onChange, docType = 'petition', accountKey = null, fromMyDetails, templateId, paperLayout }: CaseDetailsProps) => {
+export const CaseDetails = ({ details, onChange, docType = 'petition', accountKey = null, fromMyDetails, templateId, paperLayout, docAnswers, onDocAnswersChange }: CaseDetailsProps) => {
   const t = useT();
   const id = useId();
   const headingId = `${id}-heading`;
@@ -270,6 +283,41 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', accountKe
   const dateNote = (field: keyof CaseDetailsValue) => (field === 'date' && noSuchDate(rawOf(field))
     ? <p role="status" className="muted" style={lineStyle}>{t('facts.date_not_in_calendar')}</p> : null);
 
+  // The question under the Case number box, on a new draft whose paper asks main_case: the answer of the pending
+  // case and the advocate's own choice, today's result preselected. Nothing here is decided from the words alone.
+  const pendingMatter = { docTypeId: docType, paperLayout, caseDetails: details, docAnswers } as unknown as MatterBodyV1;
+  const pendingAnswer = docAnswers === undefined ? null : pendingCasePrintAnswer(pendingMatter);
+  const pendingChoice = pendingAnswer === null ? null : pendingCasePrintChoice(pendingMatter);
+  const setPendingChoice = (choice: PendingCasePrintChoice): void => {
+    const next = withPendingCasePrintChoice(pendingMatter, choice);
+    onDocAnswersChange?.(next.docAnswers ?? {});
+  };
+  const pendingQuestion = pendingAnswer === null || pendingChoice === null ? null : (
+    <div style={{ ...choiceSetStyle, marginTop: 8 }} role="group" aria-label={t('parties.case.pending_print_question')}>
+      <p style={{ ...lineStyle, fontSize: 'var(--small-text, 13px)', fontWeight: 600, marginBottom: 4 }}>
+        {t('parties.case.pending_print_question')}
+      </p>
+      <p style={{ ...lineStyle, marginBottom: 4 }}>{pendingAnswer}</p>
+      {PENDING_PRINT_CHOICES.map((option) => {
+        const optionId = `${id}-pending-print-${option.value}`;
+        return (
+          <div style={choiceRowStyle} key={option.value}>
+            <input
+              id={optionId}
+              style={radioStyle}
+              type="radio"
+              name={`${id}-pending-print`}
+              value={option.value}
+              checked={pendingChoice === option.value}
+              onChange={() => setPendingChoice(option.value)}
+            />
+            <label style={choiceLabelStyle} htmlFor={optionId}>{t(option.labelKey)}</label>
+          </div>
+        );
+      })}
+    </div>
+  );
+
   const renderField = (field: keyof CaseDetailsValue, labelKey: string, hintKey: string) => {
     const fieldId = `${id}-${field}`;
     const hintId = `${fieldId}-hint`;
@@ -319,6 +367,7 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', accountKe
           }}
         />
         {dateNote(field)}
+        {field === 'caseNumber' ? pendingQuestion : null}
       </div>
     );
   };

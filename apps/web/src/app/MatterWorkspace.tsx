@@ -4139,6 +4139,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         <div>
           <CaseDetails docType={docType} details={matter.caseDetails ?? {}} accountKey={accountKey}
             fromMyDetails={matter.myDetailsFields} templateId={matter.templateId} paperLayout={matter.paperLayout}
+            docAnswers={matter.docAnswers}
+            onDocAnswersChange={(docAnswers) => {
+              // The pending case print choice stands beside the answers; an empty map leaves none stored.
+              const next: MatterBodyV1 = { ...matter, docAnswers };
+              if (Object.keys(docAnswers).length === 0) delete next.docAnswers;
+              edit(next);
+            }}
             onChange={(caseDetails) => {
               // A field the advocate changes stops being one that came from My details, so its note goes with it.
               const before = matter.caseDetails ?? {};
