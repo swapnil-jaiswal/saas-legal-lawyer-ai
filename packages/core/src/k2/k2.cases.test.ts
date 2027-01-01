@@ -167,6 +167,15 @@ describe('K2 cases (1.62.0)', () => {
     expect(lines).not.toContain('JUDGMENT');
   });
 
+  it('writes every named invented rule or place in its source with the same citation string', () => {
+    for (const item of K2_CASES) {
+      for (const citation of item.inventedCitations) {
+        if (citation.includes(' v. ') || citation.includes('बनाम')) continue;
+        expect(item.source, `${item.id} ${citation}`).toContain(citation);
+      }
+    }
+  });
+
   it('proves every key from sentence is a substring of its source', () => {
     for (const { item, entry } of allEntries()) {
       expect(entry.from.length, `${item.id}/${entry.id}`).toBeGreaterThan(10);
