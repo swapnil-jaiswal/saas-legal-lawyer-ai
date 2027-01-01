@@ -128,6 +128,37 @@ describe('useDrafting: revise the Grounds from a marked passage', () => {
       .toBe('Use the marked passage from Quillfeather v. Tandakar: “Second ground passage words.”')
   })
 
+  it('does not open the revision preview while reference papers hold drafting', async () => {
+    let ids = 0
+    const options = {
+      matterId: 'd7', matter, template: DEFAULT_TEMPLATE,
+      runSectionFn: vi.fn(), runExtractFn: vi.fn(), core, client: { call: vi.fn() },
+      deps: { build, now: () => AT, newId: () => `id-${++ids}` },
+      passageText: () => null, currentLine: () => 'line-1', editLine: async () => 'here' as const,
+      papersBlocks: [{ kind: 'held', key: 'held-0', name: null, reason: 'damaged' }],
+    }
+    const hook = renderHook(() => useDrafting(options as never))
+    await waitFor(() => expect(getPetitionJudgmentsSnapshot().groundsDrafted).toBe(true))
+    act(() => { requestReviseGrounds('Quillfeather v. Tandakar') })
+    expect(hook.result.current.preview).toBeNull()
+  })
+
+  it('does not open the revision preview while Grounds paragraphs hold unsaved edits', async () => {
+    let ids = 0
+    const unsaved = { report: vi.fn(), pending: () => ['paragraph:grounds:g1'] }
+    const options = {
+      matterId: 'd8', matter, template: DEFAULT_TEMPLATE,
+      runSectionFn: vi.fn(), runExtractFn: vi.fn(), core, client: { call: vi.fn() },
+      deps: { build, now: () => AT, newId: () => `id-${++ids}` },
+      passageText: () => null, currentLine: () => 'line-1', editLine: async () => 'here' as const,
+      unsaved,
+    }
+    const hook = renderHook(() => useDrafting(options as never))
+    await waitFor(() => expect(getPetitionJudgmentsSnapshot().groundsDrafted).toBe(true))
+    act(() => { requestReviseGrounds('Quillfeather v. Tandakar') })
+    expect(hook.result.current.preview).toBeNull()
+  })
+
   it('asks before the revise replaces words the advocate edited', async () => {
     let ids = 0
     const editedMatter = {
