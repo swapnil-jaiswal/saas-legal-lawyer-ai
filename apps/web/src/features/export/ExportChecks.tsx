@@ -16,6 +16,7 @@ import { DETAIL_LABELS } from '@arzi/core/printedTexts';
 import { isIsoDate } from '@arzi/core/drafts';
 import { hasVisibleText } from '@arzi/core/visibleText';
 import { UI_CATALOGUE } from '@arzi/core/i18n';
+import { messageIn } from '@arzi/core/messages';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
 import type { DocTypeDefinition } from '@arzi/core/doctype';
 import type { UiLang } from '@arzi/core/signaturesNext';
@@ -839,6 +840,10 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; defi
   const longDetails = item.id === 'details_missing' && item.detail.length > LONG_DETAILS;
   const earlierQuestion = item.id === 'earlier_petition' && item.status === 'warn' && item.detail.includes('question');
   const earlierStop = item.id !== 'earlier_petition' ? null : earlierStopWords(item.detail[0]);
+  // L1's three contradictions keep their own sentence; a stop of the writ statement (nothing stated about earlier
+  // petitions) says its own message, naming both places.
+  const earlierStopKey = item.id === 'earlier_petition' && item.status === 'block' && earlierStop === null
+    ? 'earlier_petition_no_statement' : null;
   return (
     <li className={tone === '' ? undefined : tone} style={{ ...itemStyle, ...(tone === '' ? passRowStyle : needRowStyle) }}>
       <div style={headStyle}>
@@ -849,7 +854,8 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; defi
         <span className="export-check-status" style={{ ...statusStyle, color: statusColour }}>{t(STATUS_KEY[item.status])}</span>
       </div>
       <div style={bodyStyle}>
-        {sentence === '' ? null : <p style={lineStyle}>{sentence}</p>}
+        {sentence === '' && earlierStopKey === null ? null
+          : <p style={lineStyle}>{earlierStopKey === null ? sentence : messageIn(lang, earlierStopKey)}</p>}
         {earlierStop === null ? null : <p style={lineStyle}>{t(earlierStop)}</p>}
         {earlierQuestion ? <p style={noteStyle}>{t('export_panel.earlier.question_note')}</p> : null}
         {item.id === 'earlier_petition' && item.detail.includes('none_stated')
@@ -1286,9 +1292,11 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
                   {t(STATUS_KEY.block)}
                 </span>
               </div>
-              {sentence === '' ? null : (
+              {sentence === '' && !(item.id === 'earlier_petition' && item.status === 'block') ? null : (
                 <p style={lineStyle}>
-                  {earlierStop === null ? sentence : t(earlierStop)}
+                  {earlierStop !== null ? t(earlierStop)
+                    : item.id === 'earlier_petition' && item.status === 'block'
+                      ? messageIn(lang, 'earlier_petition_no_statement') : sentence}
                 </p>
               )}
               {placesKey === undefined || item.detail.length === 0 ? null : (
