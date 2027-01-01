@@ -331,6 +331,38 @@ describe('the bail application contract used to write the model drafting instruc
     expect(reopened).toContainEqual(['Notice to Public Prosecutor / informant / victim served on (date)', 'Invented notice line.'])
   })
 
+  it('prints no section heading without an answer row under it in a new draft, in English and Hindi', () => {
+    const required = Object.fromEntries(definition().questions
+      .filter((q) => q.required === true && q.kind !== 'yes_no' && q.key !== 'filed_under').map((q) => [q.key, 'Invented answer.']))
+    const headingLabels = new Set(BAIL_TABLE.rows.filter((row) => row.kind === 'heading').flatMap((row) => [row.label, row.labelHi]))
+    for (const draftLanguage of ['en', 'hi'] as const) {
+      for (const docAnswers of [{}, required]) {
+        const rows = tableRows({ paperLayout: 2, draftLanguage, docAnswers })
+        for (const [at, row] of rows.entries()) {
+          if (!headingLabels.has(row[0] ?? '')) continue
+          const next = rows.findIndex((one, i) => i > at && headingLabels.has(one[0] ?? ''))
+          const under = rows.slice(at + 1, next < 0 ? undefined : next)
+          expect(under.some((one) => !headingLabels.has(one[0] ?? '')), `${draftLanguage} ${row[0]}`).toBe(true)
+        }
+      }
+    }
+  })
+
+  it('keeps an empty optional row of the original table in a new draft, in English and Hindi', () => {
+    const base: Record<string, string | boolean> = Object.fromEntries(
+      definition().questions.filter((q) => q.kind !== 'yes_no' && q.key !== 'filed_under').map((q) => [q.key, 'Invented base.']))
+    for (const key of ['maximum_punishment', 'arrest_date', 'custody_period', 'trial_stage', 'witnesses_cited',
+      'witnesses_examined', 'co_accused_bail', 'warrant_issued', 'proclaimed']) {
+      const row = BAIL_TABLE.rows.find((one) => one.kind === 'answer' && one.question === key)
+      if (row === undefined || row.kind !== 'answer') throw new Error(`no row ${key}`)
+      for (const draftLanguage of ['en', 'hi'] as const) {
+        const label = draftLanguage === 'hi' ? row.labelHi : row.label
+        expect(tableRows({ paperLayout: 2, draftLanguage, docAnswers: { ...base, [key]: '' } }), `${draftLanguage} ${key}`)
+          .toContainEqual([label, BLANK_DETAIL])
+      }
+    }
+  })
+
   it('prints the edit the advocate makes to any old table answer, and a blank where that answer is cleared', () => {
     const d = definition()
     const oldRows = BAIL_TABLE.rows.filter((row) => !('newLayoutOnly' in row && row.newLayoutOnly === true))
