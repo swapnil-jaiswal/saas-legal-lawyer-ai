@@ -2,7 +2,7 @@
 import { useId } from 'react';
 import type { FC, RefObject } from 'react';
 import { FILING_LIMITS } from '@arzi/core/pdfJoinFormat';
-import type { ScanColour, ScanPaper } from '@arzi/core/scans/contract';
+import type { ScanPaper } from '@arzi/core/scans/contract';
 import type { T } from '../../contractNext';
 
 /** The limit in decimal MB: null when the box is empty, undefined when what is typed is not a number in range. */
@@ -17,19 +17,17 @@ export const readLimit = (text: string): number | null | undefined => {
 
 export interface ScanSettingsProps {
   t: T;
-  colour: ScanColour;
   paper: ScanPaper;
   limit: string;
   limitBad: boolean;
   disabled: boolean;
   limitRef: RefObject<HTMLInputElement | null>;
-  onColour(colour: ScanColour): void;
   onPaper(paper: ScanPaper): void;
   onLimit(text: string): void;
 }
 
 export const ScanSettings: FC<ScanSettingsProps> = (props) => {
-  const { t, colour, paper, limit, limitBad, disabled } = props;
+  const { t, paper, limit, limitBad, disabled } = props;
   const group = useId();
   const limitId = useId();
   const helpId = useId();
@@ -37,18 +35,6 @@ export const ScanSettings: FC<ScanSettingsProps> = (props) => {
   return (
     <fieldset className="scans__settings" disabled={disabled}>
       <legend className="scans__legend">{t('scans.settings')}</legend>
-      <div className="scans__group" role="group" aria-labelledby={`${group}-colour`} aria-describedby={`${group}-colour-help`}>
-        <span id={`${group}-colour`} className="scans__label">{t('scans.colour')}</span>
-        <label className="scans__choice">
-          <input type="radio" name={`${group}-colour`} value="black_white" checked={colour === 'black_white'} onChange={() => { props.onColour('black_white'); }} />
-          <span>{t('scans.colour_bw')}</span>
-        </label>
-        <label className="scans__choice">
-          <input type="radio" name={`${group}-colour`} value="grey" checked={colour === 'grey'} onChange={() => { props.onColour('grey'); }} />
-          <span>{t('scans.colour_grey')}</span>
-        </label>
-        <p id={`${group}-colour-help`} className="scans__help">{t('scans.colour_help')}</p>
-      </div>
       <div className="scans__group" role="group" aria-labelledby={`${group}-paper`}>
         <span id={`${group}-paper`} className="scans__label">{t('scans.paper')}</span>
         <label className="scans__choice">
