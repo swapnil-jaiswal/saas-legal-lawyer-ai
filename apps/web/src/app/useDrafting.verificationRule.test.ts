@@ -7,6 +7,7 @@ import { act, renderHook } from '@testing-library/react';
 import type { Basis, MatterBodyV1, SectionDraft } from '@arzi/core/matter';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
 import { buildSectionRequest, revisionInForce } from '@arzi/core/sections';
+import { definitionFor, VERIFICATION_SOURCE_CHANGED_REASON, verificationRulePromptVersion } from '@arzi/core/buildDocument';
 import { buildMaskMapFromParties } from '@arzi/core/masking';
 import type { DraftingCore, DraftingResult } from '../contract';
 import { buildOutgoing } from '../drafting/outgoing';
@@ -122,5 +123,38 @@ describe('petition verification by rule in the drafting hook', () => {
     expect(next).toBe(body);
     expect(revisionInForce(next.sections.verification)?.paragraphs[0]?.basis).toBe('records');
     expect(next.sections.verification?.revisions).toHaveLength(1);
+  });
+
+  it('restamps a rule clause whose source changed when drafted again, even when the words are the same', async () => {
+    const definition = definitionFor('petition')!;
+    const base = bodyOf();
+    const stamp = verificationRulePromptVersion(base, definition);
+    const stale: SectionDraft = {
+      ...draftOf('verification', [['v1', CLAUSE, null]], stamp),
+      status: 'stale', staleBecause: VERIFICATION_SOURCE_CHANGED_REASON,
+    };
+    const body = bodyOf({ sections: { ...base.sections, verification: stale } });
+    const view = setup(body);
+    await act(async () => { view.result.current.generate('verification'); await flush(); });
+    expect(editLine).toHaveBeenCalledTimes(1);
+    const next = lastChange!(body);
+    expect(revisionInForce(next.sections.verification)?.paragraphs[0]?.text).toBe(CLAUSE);
+    expect(next.sections.verification?.status).toBe('drafted');
+    expect(next.sections.verification?.staleBecause).toBeNull();
+    expect(next.sections.verification?.revisions).toHaveLength(2);
+    expect(next.sections.verification?.revisions[0]?.paragraphs[0]?.text).toBe(CLAUSE);
+    expect(revisionInForce(next.sections.verification)?.promptVersion).toBe(stamp);
+  });
+
+  it('writes no second revision when the same rule clause is drafted again and nothing changed', async () => {
+    const definition = definitionFor('petition')!;
+    const base = bodyOf();
+    const stamp = verificationRulePromptVersion(base, definition);
+    const body = bodyOf({ sections: { ...base.sections,
+      verification: draftOf('verification', [['v1', CLAUSE, null]], stamp) } });
+    const view = setup(body);
+    await act(async () => { view.result.current.generate('verification'); await flush(); });
+    expect(editLine).toHaveBeenCalledTimes(1);
+    expect(lastChange!(body)).toBe(body);
   });
 });
