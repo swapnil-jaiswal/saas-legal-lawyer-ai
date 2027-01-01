@@ -65,8 +65,8 @@ const nextLine = async (body: MatterBodyV1): Promise<{ line: string; button: HTM
 describe('The one next step, with no annexure and no hearing', () => {
   it('offers the facts that wait for a check, not the optional Annexures', async () => {
     const { line, button } = await nextLine(ready('proposed'));
-    expect(line).toBe('1 fact is not confirmed and will be left out of the draft.');
-    expect(button.textContent).toBe('Review the fact');
+    expect(line).toBe('Confirm at least one fact in Check facts and dates.');
+    expect(button.textContent).toBe('Check facts and dates');
     expect(document.querySelector('.draft-overview .btn-primary')).toBeNull();
   });
 

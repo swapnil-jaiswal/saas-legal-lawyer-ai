@@ -4,7 +4,7 @@ import { useCallback } from 'react';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import type { DocTypeDefinition } from '@arzi/core/doctype';
 import { requiredQuestionGaps } from '@arzi/core/exportGate';
-import { definitionFor, sectionAsksBasis } from '@arzi/core/buildDocument';
+import { definitionFor, sectionAsksBasis, sectionRequiresFacts } from '@arzi/core/buildDocument';
 import { revisionInForce } from '@arzi/core/sections';
 import { basisOf } from '@arzi/core/oneBasis';
 import { hindiSideLabel, sectionTitleKey } from '@arzi/core/hindiPrint';
@@ -94,6 +94,10 @@ export function buildNextState({ docType, matter, definition, blockingCount, las
   }
   const orderGiven = (matter.impugnedOrder?.text.trim() ?? '') !== '' || matter.bareFacts.trim() !== '';
   const factsBroughtBack = matter.facts.length > 0;
+  const factsConfirmed = matter.facts.filter((fact) => fact.status === 'confirmed').length;
+  // The next section to draft needs a confirmed fact, read from the paper's own definition by the one function.
+  const nextNeedsFact = undrafted !== undefined && undrafted !== null
+    && sectionRequiresFacts(docType as Parameters<typeof sectionRequiresFacts>[0], undrafted.key);
   const typedAwaitingSend = orderGiven && !factsBroughtBack;
   const authoritiesMarked = matter.authorities.filter((entry) => entry.passages.length > 0);
   // A judgment marked after the Grounds was drafted is not yet in the petition: the current Grounds does not cite any
@@ -117,6 +121,8 @@ export function buildNextState({ docType, matter, definition, blockingCount, las
     typedAwaitingSend,
     factsUnconfirmed: matter.facts.filter((fact) => fact.status === 'proposed').length,
     datesUnconfirmed: matter.chronology.filter((row) => row.status === 'proposed').length,
+    factsConfirmed,
+    nextNeedsFact,
     stoppingQuestions: requiredQuestionGaps(matter, definition).length,
     sections: { total: sectionsList.length, drafted,
       nextName: undrafted === undefined || undrafted === null ? null : titleInLang(undrafted.title, lang ?? 'en'),
@@ -149,6 +155,19 @@ const BRIEF_STEP: Partial<Record<NextStep['place'], EntryStep>> = {
   parties: 'parties', order: 'order', facts: 'facts', dates: 'facts', questions: 'questions',
 };
 
+// The field the Parties step puts the focus on, read from the screen at press time: an empty name box of the open
+// party form first, else the first role button of a party that has no role yet, else the Add party button.
+const partyRevealField = (): string | null => {
+  if (typeof document === 'undefined') return null;
+  const register = document.getElementById('party-register');
+  if (register === null) return null;
+  const nameBox = register.querySelector<HTMLInputElement>('[role="dialog"] .party-sheet input[id$="-input"]');
+  if (nameBox !== null && nameBox.id !== '' && nameBox.value.trim() === '') return nameBox.id;
+  const roleButton = register.querySelector<HTMLElement>('[data-party-role]');
+  if (roleButton !== null && roleButton.id !== '') return roleButton.id;
+  return register.querySelector<HTMLElement>('#party-register-add') !== null ? 'party-register-add' : null;
+};
+
 export interface NextGo {
   setStage(next: Stage): void;
   setStep(step: EntryStep): void;
@@ -165,7 +184,8 @@ export function useNextGo({ setStage, setStep, requestReveal, setDraftView }: Ne
       const briefStep = step.focus === 'petitioner' || step.focus === 'respondent' ? 'parties' : BRIEF_STEP[step.place];
       if (briefStep === undefined) return;
       setStep(briefStep);
-      requestReveal('target');
+      if (step.place === 'parties') requestReveal('target', partyRevealField());
+      else requestReveal('target');
       return;
     }
     // A review step asked from Check still opens the section in Draft, or the press would do nothing there.

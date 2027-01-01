@@ -298,7 +298,7 @@ for (const width of [390, 1280] as const) {
       if (lang === 'hi') {
         await switchDraftToHindi(page, title);
       } else {
-        await expectOneNext(page, 'parties', 'Only one side added. The cause title needs both.', 'Add respondent');
+        await expectOneNext(page, 'parties', 'Only one side added. The cause title needs both.', 'Add Respondent');
       }
       await page.locator('.next-line__go').click();
       await expect.poll(() => focusOnFirstRoleButton(page)).toBe(true);

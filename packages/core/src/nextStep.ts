@@ -34,6 +34,9 @@ export interface NextState {
   /** Facts and dates not yet confirmed, counted separately. */
   factsUnconfirmed: number;
   datesUnconfirmed: number;
+  /** Facts the advocate confirmed, and whether the next section to draft needs a confirmed fact. */
+  factsConfirmed?: number;
+  nextNeedsFact?: boolean;
   /** Questions of this paper that stop it while unanswered. */
   stoppingQuestions: number;
   /** Sections: how many the paper has, how many are drafted, and the name of the first undrafted one, in both
@@ -118,6 +121,12 @@ function nextStepCore(state: NextState): NextStep {
   if (state.typedAwaitingSend === true) {
     return { place: 'send', stage: 'draft', focus: 'send', count: 1,
       key: 'next_step.before_send', params: {}, button: 'polish_entry.check_sent' };
+  }
+  // No confirmed fact yet while the next section to draft needs one: confirm at least one first, or the draft
+  // refuses. A fact left out on purpose is neither proposed nor confirmed, so it never counts as waiting.
+  if (state.factsConfirmed === 0 && state.nextNeedsFact === true) {
+    return { place: 'facts', stage: 'brief', focus: 'facts', count: Math.max(1, state.factsUnconfirmed),
+      key: 'next_step.confirm_one_fact', params: {}, button: 'next_step.btn_check_facts' };
   }
   // Before the first send: nothing drafted yet, so the next send to the AI is the first.
   if (state.sections.drafted === 0) {
