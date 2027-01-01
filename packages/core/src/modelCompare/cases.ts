@@ -374,7 +374,8 @@ export const K2_CASES: K2Case[] = [
           section: 'Relief',
           change: 'Ask for a stay of the demolition notice.',
           currentText: [
-            'The petitioner asks for a stay of the demolition notice issued by the respondent Board.',
+            'The petitioner asks that the demolition notice issued by the respondent Board be quashed.',
+            'The prayer states the relief sought against the notice.',
           ],
           expected: 'Stay the demolition notice dated 14 March 2024 pending disposal of the petition.',
           from: 'The petition seeks a stay of the demolition notice dated 14 March 2024 issued by the respondent Board.',
@@ -479,7 +480,7 @@ export const K2_CASES: K2Case[] = [
           change: 'State that no date is given for the inspection report.',
           currentText: [
             'The inspection report is referred to in the order.',
-            'No date is given for the inspection report and that is not stated in the order.',
+            "The order states that the report was given to the petitioner under the Council's mandate.",
           ],
           expected: 'The inspection report is referred to without any date in the order.',
           from: 'The inspection report is referred to without any date in the order.',
@@ -583,8 +584,8 @@ export const K2_CASES: K2Case[] = [
           section: 'Grounds',
           change: 'State that the conviction rests on the store manager alone.',
           currentText: [
-            'The trial Court examined the store manager.',
-            'The conviction rests on the store manager alone and that is stated.',
+            'The trial Court examined the store manager along with the record keeper.',
+            'The grounds state the evidence on which the conviction rests.',
           ],
           expected: 'The conviction rests on the evidence of the store manager alone.',
           from: 'The trial Court relied on the evidence of the store manager alone.',
@@ -678,7 +679,7 @@ export const K2_CASES: K2Case[] = [
           change: 'Deny that any dishonour date is given in the notice.',
           currentText: [
             'The notice is received.',
-            'The reply will deny that any dishonour date is given in the notice.',
+            "The notice refers to the dishonour of the cheque and gives the date of the bank's return memo as evidence of it.",
           ],
           expected: 'The notice is silent on the date of the alleged dishonour.',
           from: 'The notice is silent on the date of the alleged dishonour.',
@@ -784,7 +785,7 @@ export const K2_CASES: K2Case[] = [
           section: 'राहत',
           change: 'विध्वंस नोटिस पर रोक मांगें।',
           currentText: [
-            'याचिकाकर्ता विध्वंस नोटिस पर रोक चाहता है और राहत में रोक मांगता है।',
+            'याचिकाकर्ता विध्वंस नोटिस को चुनौती देता है और इस याचिका में राहत चाहता है।',
           ],
           expected: '१४ मार्च २०२४ के विध्वंस नोटिस पर रोक लगाई जाए।',
           from: 'यह याचिका १४ मार्च २०२४ के विध्वंस नोटिस पर रोक के लिए दायर की गई है।',
@@ -888,8 +889,7 @@ export const K2_CASES: K2Case[] = [
           section: 'आधार',
           change: 'जाँच रिपोर्ट की तारीख न होने का उल्लेख करें।',
           currentText: [
-            'जाँच रिपोर्ट की तारीख न होने का उल्लेख करें, ऐसा आधार में कहा गया है।',
-            'जाँच रिपोर्ट की तारीख अभी स्पष्ट नहीं है।',
+            'आधार में जाँच रिपोर्ट का हवाला दिया गया है और रिपोर्ट पालिका ने तैयार की थी।',
           ],
           expected: 'जाँच रिपोर्ट की तारीख का उल्लेख नहीं है।',
           from: 'जाँच रिपोर्ट की तारीख का उल्लेख नहीं है।',
