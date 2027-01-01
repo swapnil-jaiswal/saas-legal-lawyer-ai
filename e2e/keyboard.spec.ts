@@ -425,7 +425,7 @@ test('the send preview takes the focus and gives it back on Escape', async ({ pa
   await openStep(page, 'The order and the facts');
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
   await openTab(page, 'Preview');
-  await page.getByRole('dialog').getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect(page.getByRole('dialog')).toBeHidden();
   await openStep(page, 'Check facts and dates');
   await page.getByRole('list', { name: 'Facts' }).getByRole('button', { name: 'Confirm' }).first().click();
@@ -608,7 +608,7 @@ const sendMaskedPreview = async (page: Page): Promise<void> => {
   await page.getByRole('button', { name: 'Check what will be sent' }).click();
   const sheet = page.getByRole('dialog');
   await expect(sheet).toBeVisible();
-  await sheet.getByRole('button', { name: 'Confirm and send' }).click();
+  await sheet.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect(page.getByRole('dialog')).toBeHidden();
 };
 
@@ -722,7 +722,7 @@ test('the result of a drafted section is announced', async ({ page }) => {
   const editSections = page.getByRole('button', { name: 'Edit sections' });
   if (await editSections.isVisible()) await editSections.click();
   await page.getByRole('button', { name: 'Draft this section' }).first().click();
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect.poll(() => world.sent.filter((s) => s.path === '/v1/model').length).toBe(2);
 
   // The section was written, and the advocate is told to read it before approving it.

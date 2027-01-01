@@ -27,7 +27,7 @@ const enterMatter = async (page: Page, world: World): Promise<void> => {
   await openStep(page, 'The order and the facts');
   await page.getByRole('button', { name: 'Check what will be sent' }).click();
   await expect(sheet).toBeVisible();
-  await sheet.getByRole('button', { name: 'Confirm and send' }).click();
+  await sheet.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect(sheet).toBeHidden();
   await expect.poll(() => modelCalls(world, 'extract')).toBe(1);
   await openTab(page, 'Entry');
@@ -47,7 +47,7 @@ const draftFacts = async (page: Page, world: World): Promise<void> => {
   if (await editSections.isVisible()) await editSections.click();
   const card = page.getByRole('region', { name: 'Facts', exact: true });
   await card.getByRole('button', { name: 'Draft this section' }).click();
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect.poll(() => modelCalls(world, 'draft_section')).toBe(1);
   await expect(card).toContainText(NAME_A);
 };
@@ -118,7 +118,7 @@ const readOrder = async (page: Page): Promise<void> => {
     .setInputFiles({ name: 'order.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await pdf.save()) });
   await page.getByRole('button', { name: 'Summary' }).click();
   await page.getByRole('button', { name: 'See what will be sent' }).click();
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect(page.getByRole('region', { name: 'Points' })).toBeVisible();
 };
 
@@ -224,7 +224,7 @@ test('printing the reading result of an uploaded paper prints a relay fault aler
   const editSections = page.getByRole('button', { name: 'Edit sections' });
   if (await editSections.isVisible()) await editSections.click();
   await page.getByRole('button', { name: 'Draft this section', disabled: false }).first().click();
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).first().click();
   const notice = page.locator('[role="alert"]').filter({ hasText: 'The service took too long to answer' });
   await expect(notice).toBeVisible();
   // Back to the Brief step, where the reading result is on screen beside the alert's plain wrapper div.

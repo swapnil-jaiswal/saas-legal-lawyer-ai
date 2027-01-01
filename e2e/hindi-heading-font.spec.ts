@@ -28,7 +28,7 @@ const enterMatter = async (page: Page, world: World): Promise<void> => {
   await openStep(page, 'The order and the facts');
   await page.getByRole('button', { name: 'Check what will be sent' }).click();
   await expect(sheet).toBeVisible();
-  await sheet.getByRole('button', { name: 'Confirm and send' }).click();
+  await sheet.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect(sheet).toBeHidden();
   await expect.poll(() => modelCalls(world, 'extract')).toBe(1);
   await openTab(page, 'Entry');
@@ -46,7 +46,7 @@ const draftFacts = async (page: Page, world: World): Promise<void> => {
   if (await editSections.isVisible()) await editSections.click();
   const card = page.getByRole('region', { name: 'Facts', exact: true });
   await card.getByRole('button', { name: 'Draft this section' }).click();
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect.poll(() => modelCalls(world, 'draft_section')).toBe(1);
   await expect(card).toContainText(NAME_A);
 };

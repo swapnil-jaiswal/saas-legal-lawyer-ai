@@ -488,7 +488,7 @@ test('a Hindi draft prints Devanagari paragraph numbers in the file and says its
   await openStep(page, 'The order and the facts');
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
   await page.getByRole('button', { name: 'Check what will be sent' }).click();
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect.poll(() => modelCalls(world, 'extract')).toBe(1);
   await openTab(page, 'Entry');
   await openStep(page, 'Check facts and dates');
@@ -504,7 +504,7 @@ test('a Hindi draft prints Devanagari paragraph numbers in the file and says its
   await openCards(page);
   const card = page.getByRole('region', { name: 'Body of the notice' });
   await card.getByRole('button', { name: 'Draft this section' }).click();
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect.poll(() => modelCalls(world, 'draft_section')).toBe(1);
   await expect(card).toContainText('dismissed by');
 

@@ -135,7 +135,7 @@ test('Review with a second paper sends it as reference and shows both places and
   await expect(region).toContainText('Second paper');
   await expect(region).toContainText('served a notice on [[PARTY_1]] on 3 March');
   await expect(region).not.toContainText('Quillfeather');
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).first().click();
 
   const good = page.getByRole('region', { name: 'Points' });
   await expect(good).toContainText(`${NAME} was served a notice in March.`);
@@ -175,7 +175,7 @@ test('Review without a second paper sends no reference key', async ({ page }) =>
   await page.getByLabel('Document to read').setInputFiles({ name: 'statement.pdf', mimeType: 'application/pdf', buffer: await makePdf(LINE) });
   await page.getByRole('button', { name: REVIEW_BUTTON }).click();
   await page.getByRole('button', { name: 'See what will be sent' }).click();
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect(page.getByRole('region', { name: 'Points' })).toContainText(`${NAME} filed a suit for rent.`);
 
   const toRelay = sent.filter((s) => s.path === '/v1/reading');

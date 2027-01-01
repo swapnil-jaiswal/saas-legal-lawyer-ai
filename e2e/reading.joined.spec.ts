@@ -133,7 +133,7 @@ test('a surname with an honorific joined to it leaves as the party token and the
     buffer: await makePdf() });
   await page.getByRole('button', { name: 'Summary' }).click();
   await page.getByRole('button', { name: 'See what will be sent' }).click();
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect(page.getByRole('region', { name: 'Points' })).toContainText(`${NAME} filed a suit for rent.`);
 
   // The ending joined to the surname is no part of the name: the name is the party's token and the ending stays.

@@ -66,7 +66,7 @@ const draftSections = async (page: Page, lang: 'en' | 'hi', title: string): Prom
   await page.getByLabel(L('Bare facts')).fill(FACT);
   await page.getByRole('button', { name: L('Check what will be sent') }).click();
   const sheet = page.getByRole('dialog');
-  await sheet.getByRole('button', { name: L('Confirm and send') }).click();
+  await sheet.getByRole('button', { name: L('Confirm and send') }).first().click();
   await expect(sheet).toBeHidden();
   await expect.poll(() => world.sent.filter((s) => s.body.includes('"task":"extract"')).length).toBe(1);
   await tab('Brief');

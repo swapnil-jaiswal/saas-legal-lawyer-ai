@@ -38,7 +38,7 @@ test('a possible name in the send preview hides on a press and shows again', asy
   await page.getByRole('button', { name: 'Check what will be sent' }).click();
   const sheet = page.getByRole('dialog');
   await expect(sheet.getByRole('heading', { name: 'This is what will be sent' })).toBeVisible();
-  await sheet.getByRole('button', { name: 'Confirm and send' }).click();
+  await sheet.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect(sheet).toBeHidden();
   await expect.poll(() => world.sent.filter((s) => s.body.includes('"task":"extract"')).length).toBe(1);
   await openTab(page, 'Entry');
@@ -83,7 +83,7 @@ test('a possible name in the send preview hides on a press and shows again', asy
   await expect(preview.getByRole('button', { name: 'Confirm and send' })).toBeEnabled();
 
   // A single name typed only in the words of a revision is marked the same way, and hidden on a press.
-  await preview.getByRole('button', { name: 'Confirm and send' }).click();
+  await preview.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect(preview).toBeHidden();
   const words = page.getByLabel('Tell Arzi what to change').first();
   await words.fill('Correct the name of the client to Suresh.');

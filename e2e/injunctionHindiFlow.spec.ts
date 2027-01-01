@@ -198,7 +198,7 @@ const enterPartiesAndFactsHi = async (page: Page, world: World): Promise<void> =
   await page.getByRole('button', { name: hi('polish_entry.check_sent') }).click();
   const sheet = page.getByRole('dialog');
   await expect(sheet.getByRole('heading', { name: hi('polish_q5.sheet_title') })).toBeVisible();
-  await sheet.getByRole('button', { name: hi('masking.confirm') }).click();
+  await sheet.getByRole('button', { name: hi('masking.confirm') }).first().click();
   await expect(sheet).toBeHidden();
   await expect.poll(() => modelCalls(world, 'extract')).toBe(1);
   await openTabHi(page, 'entry');

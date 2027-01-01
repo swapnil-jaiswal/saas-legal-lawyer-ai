@@ -151,7 +151,7 @@ const enterMatter = async (page: Page, width: number) => {
   await page.getByRole('button', { name: 'Check what will be sent' }).click();
   const sheet = page.getByRole('dialog');
   await expect(sheet.getByRole('heading', { name: 'This is what will be sent' })).toBeVisible();
-  await sheet.getByRole('button', { name: 'Confirm and send' }).click();
+  await sheet.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect(sheet).toBeHidden();
   await openTab(page, 'Entry');
   await openStep(page, 'Check facts and dates');
@@ -187,7 +187,7 @@ const draftFacts = async (page: Page) => {
   if (await editSections.isVisible()) await editSections.click();
   const card = page.getByRole('region', { name: 'Facts', exact: true });
   await card.getByRole('button', { name: 'Draft this section' }).click();
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).first().click();
   // The card shows the real names again; the paragraph the model wrote cites the marked passage.
   await expect(card).toContainText(NAME_A);
 };

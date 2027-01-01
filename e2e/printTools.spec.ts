@@ -65,7 +65,7 @@ test.describe('tools on a printed page', () => {
     await expect(sheet.getByRole('heading', { name: 'This is what will be sent' })).toBeVisible();
     const tick = sheet.getByRole('checkbox', { name: 'I have checked this' });
     if (await tick.count() > 0) await tick.check();
-    await sheet.getByRole('button', { name: 'Confirm and send' }).click();
+    await sheet.getByRole('button', { name: 'Confirm and send' }).first().click();
     await expect(sheet).toBeHidden();
     await openTab(page, 'Entry');
     await openStep(page, 'Check facts and dates');

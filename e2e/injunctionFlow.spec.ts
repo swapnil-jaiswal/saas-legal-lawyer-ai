@@ -115,7 +115,7 @@ const enterPartiesAndFacts = async (page: Page, world: World): Promise<void> => 
   await page.getByRole('button', { name: 'Check what will be sent' }).click();
   const sheet = page.getByRole('dialog');
   await expect(sheet.getByRole('heading', { name: 'This is what will be sent' })).toBeVisible();
-  await sheet.getByRole('button', { name: 'Confirm and send' }).click();
+  await sheet.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect(sheet).toBeHidden();
   await expect.poll(() => modelCalls(world, 'extract')).toBe(1);
   await openTab(page, 'Entry');
@@ -141,7 +141,7 @@ const draftSection = async (page: Page, title: string, basis: Basis): Promise<vo
   await expect(card).toBeVisible();
   await card.getByRole('button', { name: 'Draft this section' }).click();
   await expect(page.getByRole('region', { name: 'What will be sent' })).toBeVisible();
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect(card.getByRole('button', { name: 'Approve', exact: true })).toBeVisible({ timeout: 10_000 });
   if (basis !== null) {
     const select = card.getByRole('combobox', { name: 'Basis of verification' });

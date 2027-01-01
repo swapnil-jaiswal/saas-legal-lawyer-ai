@@ -93,7 +93,7 @@ test('a detail missing from the drafted facts is named, may be left out, and is 
   await openStep(page, 'The order and the facts');
   await page.getByLabel('Bare facts').fill(DETAILS_NOTE);
   await page.getByRole('button', { name: 'Check what will be sent' }).click();
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect.poll(() => world.sent.filter((sent) => sent.path === '/v1/model' && sent.body.includes('"task":"extract"')).length)
     .toBe(1);
   await openTab(page, 'Entry');
@@ -109,7 +109,7 @@ test('a detail missing from the drafted facts is named, may be left out, and is 
   await openCards(page);
   const card = page.getByRole('region', { name: 'Facts', exact: true });
   await card.getByRole('button', { name: 'Draft this section' }).click();
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect(card).toContainText(VILLAGE);
   await expect(page.getByRole('region', { name: HEADING })).toHaveCount(0);
 

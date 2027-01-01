@@ -180,7 +180,7 @@ test('the guide from sign-in to the backup, step by step', async ({ page }) => {
     await expect(exactText).not.toContainText(part);
   }
   await expect(sheet.getByText('Names not masked', { exact: true })).toHaveCount(0);
-  await sheet.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Confirm and send', exact: true }).first().click();
   await expect(sheet).toBeHidden();
   await expect.poll(() => modelCalls(world, 'extract')).toBe(1);
 
