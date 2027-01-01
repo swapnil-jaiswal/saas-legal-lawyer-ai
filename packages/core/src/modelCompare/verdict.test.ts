@@ -125,6 +125,18 @@ describe('K7 verdict table', () => {
     expect(worse.outcome).toBe('worse')
   })
 
+  it('the result keeps the rule decidingQuestion key order, with the sections group in its place', () => {
+    const cases = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6']
+    const k5 = votesFor(cases, 'grounds-main', ['new side', 'new side', 'new side', 'new side', 'new side', 'old side'])
+    const results = verdict(rule({
+      sections: 'sections-main',
+      Grounds: 'grounds-main',
+      Facts: 'facts-main',
+      Prayer: 'prayer-main',
+    }), [], k5, selfTest())
+    expect(results.map((r) => r.fn)).toEqual(['sections', 'Grounds', 'Facts', 'Prayer'])
+  })
+
   it('row 2: counts by cases, sums both drafts for K4 errors and makes a case majority with a tie as same', () => {
     const k5: K5Verdict[] = [
       // c1: two drafts, both new side -> new side
