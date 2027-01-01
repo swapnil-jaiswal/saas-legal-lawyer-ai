@@ -1,6 +1,8 @@
-// Compare the text the app produced for download with the finished Word file, word by word, and list every difference.
-// Formatting alone (whitespace, line breaks, page numbers and running headers, smart quotes, dash kinds) is not a
-// difference. Rules only sort a difference into 'check' or 'other'; they never hide one. Pure code: no model call.
+// Compare the text the app produced for download with the finished Word file, paragraph by paragraph, and list every
+// difference. Formatting alone (whitespace, line breaks, smart quotes, dash kinds) is not a difference. The body of the
+// file is compared; headers, footers and page numbers live in their own parts and are not read. A body paragraph that
+// merely looks like a page line is still listed, sorted into group 'page'. Rules only sort a difference into 'check',
+// 'other' or 'page'; they never hide one. Pure code: no model call.
 import { PAGE_MARK_CLOSE, PAGE_MARK_OPEN } from './pageFieldText'
 
 /** The confirmed facts of the matter, each as the advocate confirmed it, and the case's own list of names. */
@@ -11,7 +13,7 @@ export interface ConfirmedFacts {
 }
 
 export type FinalWordDiffChange = 'removed' | 'added' | 'changed'
-export type FinalWordDiffGroup = 'check' | 'other'
+export type FinalWordDiffGroup = 'check' | 'other' | 'page'
 export type FinalWordDiffReason =
   | 'date' | 'amount' | 'section' | 'case' | 'number' | 'side' | 'not' | 'relief' | 'name' | 'other'
 
@@ -23,7 +25,7 @@ export interface FinalWordDifference {
   gone: string
   /** Words added in the Word file (empty when nothing was added). */
   added: string
-  /** The line the difference is on: the Word file's line, or the app text's line for a removal. */
+  /** The line the difference is on: the Word file's raw paragraph, or the app text's raw paragraph for a removal. */
   line: string
   /** True when a check item's new (added) value is not among the confirmed facts. */
   notInFacts: boolean
@@ -31,7 +33,7 @@ export interface FinalWordDifference {
 
 export type FinalWordDiffResult =
   | { noDraft: true }
-  | { noDraft?: false; differences: FinalWordDifference[]; check: number; other: number }
+  | { noDraft?: false; differences: FinalWordDifference[]; check: number; other: number; page: number }
 
 const DEVA_DIGITS = '०१२३४५६७८९'
 const asciiDigits = (text: string): string =>
@@ -64,18 +66,12 @@ const stripParagraphNumber = (line: string): string => {
   return line.replace(PARA_PREFIX, '')
 }
 
-// The app prints its own paragraph label beside a line that already carries a typed number ("4 1. ...").
-// The line shown is the typed paragraph, without that extra label.
-const DOUBLE_PREFIX = /^\s*(?:[0-9]{1,4}|[\u0966-\u096F]{1,4})\s+(?=\(?(?:[0-9]{1,4}|[\u0966-\u096F]{1,4})[.)]\s)/
-const withoutExtraLabel = (line: string): string => {
-  const match = DOUBLE_PREFIX.exec(line)
-  return match === null ? line : line.slice(match[0].length)
-}
+const lineKey = (line: string): string => foldMarks(line).replace(/\s+/g, ' ').trim()
 
-// One printed line may hold several numbered paragraphs run together. The line a change is shown on is the
-// numbered paragraph that holds the changed words.
+// One Word paragraph may hold several typed numbered paragraphs run together. For sorting only, the classify rules
+// look at the numbered part that holds the changed words; the raw paragraph is still what is shown to the advocate.
 const NUMBERED_START = /(?:^|\s)(?=(?:[0-9]{1,4}|[\u0966-\u096F]{1,4})[.)]\s)/gu
-const paragraphOf = (line: string, words: readonly string[]): string => {
+const numberedContext = (line: string, words: readonly string[]): string => {
   const starts: number[] = []
   for (const match of line.matchAll(NUMBERED_START)) {
     const at = match.index + (match[0].length - (match[0].trim().length === 0 ? 1 : 0))
@@ -91,29 +87,35 @@ const paragraphOf = (line: string, words: readonly string[]): string => {
   return line
 }
 
-const lineKey = (line: string): string => foldMarks(line).replace(/\s+/g, ' ').trim()
+const isPageLine = (raw: string): boolean => {
+  const flat = asciiDigits(foldMarks(raw)).replace(/\s+/g, ' ').trim()
+  if (flat === '') return false
+  return EXPLICIT_PAGE_LINE.test(flat) || BARE_PAGE_LINE.test(flat)
+}
 
-const splitClean = (text: string): string[] => {
-  const lines = text
-    .split(/\r?\n/)
-    .map((line) => line
-      .replace(new RegExp(`${PAGE_MARK_OPEN}[^${PAGE_MARK_CLOSE}]*${PAGE_MARK_CLOSE}`, 'g'), ' ')
-      .replace(new RegExp(`[${PAGE_MARK_OPEN}${PAGE_MARK_CLOSE}]`, 'g'), '')
-      .trim())
-  const explicit = lines.map((line) =>
-    line !== '' && EXPLICIT_PAGE_LINE.test(asciiDigits(foldMarks(line)).trim()))
-  const out: string[] = []
-  for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index]!
-    if (line === '' || explicit[index]) continue
-    if (BARE_PAGE_LINE.test(asciiDigits(foldMarks(line)).trim())) {
-      let prev = index - 1
-      while (prev >= 0 && lines[prev] === '') prev -= 1
-      let next = index + 1
-      while (next < lines.length && lines[next] === '') next += 1
-      if ((prev >= 0 && explicit[prev]) || (next < lines.length && explicit[next])) continue
+interface Paragraph {
+  /** The paragraph exactly as the text has it, for showing to the advocate. */
+  raw: string
+  /** Folded marks, collapsed spaces, ASCII digits and one leading paragraph number off, for comparing only. */
+  key: string
+  /** The words of the key, for the half-overlap pairing only. */
+  words: string[]
+}
+
+const paragraphsOf = (text: string): Paragraph[] => {
+  if (typeof text !== 'string') return []
+  const out: Paragraph[] = []
+  const marked = new RegExp(`${PAGE_MARK_OPEN}[^${PAGE_MARK_CLOSE}]*${PAGE_MARK_CLOSE}`, 'g')
+  const marks = new RegExp(`[${PAGE_MARK_OPEN}${PAGE_MARK_CLOSE}]`, 'g')
+  for (const original of text.split(/\r?\n/)) {
+    let raw = original
+    if (raw.includes(PAGE_MARK_OPEN) || raw.includes(PAGE_MARK_CLOSE)) {
+      raw = raw.replace(marked, ' ').replace(marks, '').trim()
     }
-    out.push(line)
+    if (raw.trim() === '') continue
+    const flat = asciiDigits(foldMarks(raw)).replace(/\s+/g, ' ').trim()
+    const key = stripParagraphNumber(flat)
+    out.push({ raw, key, words: key.split(' ').filter((word) => word !== '') })
   }
   return out
 }
@@ -126,14 +128,12 @@ interface Token {
   line: string
 }
 
-const toTokens = (lines: readonly string[]): Token[] => {
+const wordTokensOf = (paragraph: Paragraph, line: string): Token[] => {
   const tokens: Token[] = []
-  for (const line of lines) {
-    const body = stripParagraphNumber(line)
-    for (const raw of body.split(/\s+/)) {
-      if (raw === '') continue
-      tokens.push({ text: raw, key: foldMarks(raw), line })
-    }
+  const body = stripParagraphNumber(paragraph.raw)
+  for (const raw of body.split(/\s+/)) {
+    if (raw === '') continue
+    tokens.push({ text: raw, key: asciiDigits(foldMarks(raw)), line })
   }
   return tokens
 }
@@ -251,7 +251,6 @@ const diffMiddle = (a: readonly Token[], b: readonly Token[]): WordToken[] => {
   solve(0, n, 0, m)
   return out
 }
-
 
 const diffTokens = (a: readonly Token[], b: readonly Token[]): WordToken[] => {
   let endA = a.length
@@ -409,66 +408,206 @@ const nearbyByLine = (producedLines: readonly string[], wordLines: readonly stri
   return map
 }
 
+const overlapOf = (a: Paragraph, b: Paragraph): number => {
+  const total = a.words.length + b.words.length
+  if (total === 0) return 0
+  const counts = new Map<string, number>()
+  for (const word of a.words) counts.set(word, (counts.get(word) ?? 0) + 1)
+  let common = 0
+  for (const word of b.words) {
+    const left = counts.get(word) ?? 0
+    if (left > 0) {
+      common += 1
+      counts.set(word, left - 1)
+    }
+  }
+  return (2 * common) / total
+}
+
 const toDifferences = (
-  ops: readonly WordToken[],
+  produced: readonly Paragraph[],
+  word: readonly Paragraph[],
   facts: ConfirmedFacts,
   nearby: ReadonlyMap<string, string>,
 ): FinalWordDifference[] => {
   const factTokens = factTokensOf(facts)
   const nameWords = nameWordsOf(facts)
   const differences: FinalWordDifference[] = []
-  let index = 0
-  while (index < ops.length) {
-    if (ops[index]!.type === 'equal') {
-      index += 1
-      continue
+
+  const pushDifference = (
+    change: FinalWordDiffChange,
+    goneText: string,
+    addedText: string,
+    line: string,
+    goneTokens: readonly Token[],
+    addedTokens: readonly Token[],
+    notInFacts: boolean,
+    contextLine: string = line,
+  ): void => {
+    let group: FinalWordDiffGroup
+    let reason: FinalWordDiffReason
+    if (isPageLine(line)) {
+      group = 'page'
+      reason = 'other'
+    } else {
+      const sorted = classify(goneTokens, addedTokens, contextLine, nearby.get(lineKey(line)) ?? line, nameWords)
+      group = sorted.group
+      reason = sorted.reason
     }
-    const gone: Token[] = []
-    const added: Token[] = []
-    while (index < ops.length && ops[index]!.type !== 'equal') {
-      const op = ops[index]!
-      if (op.type === 'delete') gone.push(op.token)
-      else added.push(op.token)
-      index += 1
-    }
-    const goneText = gone.map((token) => token.text).join(' ')
-    const change: FinalWordDiffChange = gone.length > 0 && added.length > 0 ? 'changed'
-      : gone.length > 0 ? 'removed' : 'added'
-    let addedText = added.map((token) => token.text).join(' ')
-    const rawLine = withoutExtraLabel((change === 'removed' ? gone[0]! : (added[0] ?? gone[0]!)).line)
-    const shownTokens = change === 'removed' ? gone : added
-    let line = paragraphOf(rawLine, shownTokens.map((token) => token.text))
-    // An added hunk spanning more than one line quotes each whole added line, so no new line is lost.
-    if (added.length > 0 && gone.length === 0) {
-      const touched: string[] = []
-      for (const token of added) {
-        const raw = withoutExtraLabel(token.line)
-        if (!touched.includes(raw)) touched.push(raw)
-      }
-      if (touched.length > 1) {
-        addedText = touched
-          .map((one) => stripParagraphNumber(one).trim())
-          .filter((one) => one !== '')
-          .join(' ')
-        line = touched[0]!
-      }
-    }
-    const { reason, group } = classify(gone, added, line, nearby.get(lineKey(line)) ?? line, nameWords)
-    const notInFacts = change === 'removed'
-      ? !factsHave(factTokens, goneText)
-      : !factsHave(factTokens, addedText)
     differences.push({ change, group, reason, gone: goneText, added: addedText, line, notInFacts })
   }
+
+  const emitChangedPair = (removedPara: Paragraph, addedPara: Paragraph): void => {
+    const aTokens = wordTokensOf(removedPara, removedPara.raw)
+    const bTokens = wordTokensOf(addedPara, addedPara.raw)
+    const ops = diffTokens(aTokens, bTokens)
+    let index = 0
+    while (index < ops.length) {
+      if (ops[index]!.type === 'equal') {
+        index += 1
+        continue
+      }
+      const gone: Token[] = []
+      const added: Token[] = []
+      while (index < ops.length && ops[index]!.type !== 'equal') {
+        const op = ops[index]!
+        if (op.type === 'delete') gone.push(op.token)
+        else added.push(op.token)
+        index += 1
+      }
+      if (gone.length === 0 && added.length === 0) continue
+      const goneText = gone.map((token) => token.text).join(' ')
+      const addedText = added.map((token) => token.text).join(' ')
+      const change: FinalWordDiffChange = gone.length > 0 && added.length > 0 ? 'changed'
+        : gone.length > 0 ? 'removed' : 'added'
+      const line = change === 'removed' ? removedPara.raw : addedPara.raw
+      const notInFacts = change === 'removed'
+        ? !factsHave(factTokens, goneText)
+        : !factsHave(factTokens, addedText)
+      const shown = (change === 'removed' ? gone : added).map((token) => token.text)
+      pushDifference(change, goneText, addedText, line, gone, added, notInFacts, numberedContext(line, shown))
+    }
+  }
+
+  const emitRemovedParagraph = (para: Paragraph): void => {
+    const tokens = wordTokensOf(para, para.raw)
+    pushDifference('removed', para.raw, '', para.raw, tokens, [], !factsHave(factTokens, para.raw))
+  }
+
+  const emitAddedParagraph = (para: Paragraph): void => {
+    const tokens = wordTokensOf(para, para.raw)
+    pushDifference('added', '', para.raw, para.raw, [], tokens, !factsHave(factTokens, para.raw))
+  }
+
+  const processGap = (removed: Paragraph[], added: Paragraph[]): void => {
+    if (removed.length === 0 && added.length === 0) return
+    const usedRemoved = new Array<boolean>(removed.length).fill(false)
+    const usedAdded = new Array<boolean>(added.length).fill(false)
+
+    // A split (one paragraph becomes two lines) or a join (two lines become one) gives no difference.
+    // A page-shaped line between the two content lines does not break the pair; it is sorted later as a page line.
+    let matched = true
+    while (matched) {
+      matched = false
+      outerAdded: for (let i = 0; i < added.length; i += 1) {
+        if (usedAdded[i] || isPageLine(added[i]!.raw)) continue
+        let joined = added[i]!.key
+        for (let j = i + 1; j < added.length; j += 1) {
+          if (usedAdded[j]) break
+          if (isPageLine(added[j]!.raw)) continue
+          joined = `${joined} ${added[j]!.key}`
+          const ri = removed.findIndex((one, at) => !usedRemoved[at] && one.key === joined)
+          if (ri >= 0) {
+            for (let k = i; k <= j; k += 1) if (!isPageLine(added[k]!.raw)) usedAdded[k] = true
+            usedRemoved[ri] = true
+            matched = true
+            break outerAdded
+          }
+        }
+      }
+      if (matched) continue
+      outerRemoved: for (let i = 0; i < removed.length; i += 1) {
+        if (usedRemoved[i] || isPageLine(removed[i]!.raw)) continue
+        let joined = removed[i]!.key
+        for (let j = i + 1; j < removed.length; j += 1) {
+          if (usedRemoved[j]) break
+          if (isPageLine(removed[j]!.raw)) continue
+          joined = `${joined} ${removed[j]!.key}`
+          const ai = added.findIndex((one, at) => !usedAdded[at] && one.key === joined)
+          if (ai >= 0) {
+            for (let k = i; k <= j; k += 1) if (!isPageLine(removed[k]!.raw)) usedRemoved[k] = true
+            usedAdded[ai] = true
+            matched = true
+            break outerRemoved
+          }
+        }
+      }
+    }
+
+    // Each remaining removed paragraph is paired with the first later added paragraph that shares at least half.
+    const pairedWith = new Array<number>(removed.length).fill(-1)
+    const pairedAdded = new Array<boolean>(added.length).fill(false)
+    for (let ri = 0; ri < removed.length; ri += 1) {
+      if (usedRemoved[ri]) continue
+      for (let ai = 0; ai < added.length; ai += 1) {
+        if (usedAdded[ai] || pairedAdded[ai]) continue
+        if (overlapOf(removed[ri]!, added[ai]!) >= 0.5) {
+          pairedWith[ri] = ai
+          pairedAdded[ai] = true
+          break
+        }
+      }
+    }
+
+    for (let ri = 0; ri < removed.length; ri += 1) {
+      if (usedRemoved[ri]) continue
+      const ai = pairedWith[ri] ?? -1
+      if (ai >= 0) emitChangedPair(removed[ri]!, added[ai]!)
+      else emitRemovedParagraph(removed[ri]!)
+    }
+    for (let ai = 0; ai < added.length; ai += 1) {
+      if (usedAdded[ai] || pairedAdded[ai]) continue
+      emitAddedParagraph(added[ai]!)
+    }
+  }
+
+  const paraToken = (para: Paragraph): Token => ({ text: para.raw, key: para.key, line: para.raw })
+  const producedTokens = produced.map(paraToken)
+  const wordTokens = word.map(paraToken)
+  const ops = diffTokens(producedTokens, wordTokens)
+  let removed: Paragraph[] = []
+  let added: Paragraph[] = []
+  for (const op of ops) {
+    if (op.type === 'equal') {
+      processGap(removed, added)
+      removed = []
+      added = []
+    } else if (op.type === 'delete') {
+      const at = producedTokens.indexOf(op.token)
+      const para = at >= 0 ? produced[at]! : { raw: op.token.text, key: op.token.key, words: op.token.key.split(' ').filter((word) => word !== '') }
+      removed.push(para)
+    } else {
+      const at = wordTokens.indexOf(op.token)
+      const para = at >= 0 ? word[at]! : { raw: op.token.text, key: op.token.key, words: op.token.key.split(' ').filter((word) => word !== '') }
+      added.push(para)
+    }
+  }
+  processGap(removed, added)
   return differences
 }
 
 export const compareFinalWord = (produced: string, word: string, facts: ConfirmedFacts): FinalWordDiffResult => {
   if (typeof produced !== 'string' || produced.trim() === '') return { noDraft: true }
-  const producedLines = splitClean(produced)
-  const wordLines = splitClean(typeof word === 'string' ? word : '')
-  const ops = diffTokens(toTokens(producedLines), toTokens(wordLines))
-  const differences = toDifferences(ops, facts, nearbyByLine(producedLines, wordLines))
+  const producedParas = paragraphsOf(produced)
+  const wordParas = paragraphsOf(typeof word === 'string' ? word : '')
+  const differences = toDifferences(
+    producedParas,
+    wordParas,
+    facts,
+    nearbyByLine(producedParas.map((para) => para.raw), wordParas.map((para) => para.raw)),
+  )
   const check = differences.filter((one) => one.group === 'check').length
   const other = differences.filter((one) => one.group === 'other').length
-  return { differences, check, other }
+  const page = differences.filter((one) => one.group === 'page').length
+  return { differences, check, other, page }
 }

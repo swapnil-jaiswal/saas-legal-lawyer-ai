@@ -36,8 +36,10 @@ describe('compareFinalWord: 200 seeded changes on the invented papers', () => {
       return seed / 0x100000000
     }
     let done = 0
+    const seenLangs = new Set<string>()
     for (let step = 0; step < 200; step += 1) {
       const base = FAULT_CASES[Math.floor(next() * FAULT_CASES.length)]!
+      seenLangs.add(base.lang)
       const lines = base.produced.split('\n')
       const kind = step % 5
       if (kind === 0) {
@@ -92,6 +94,8 @@ describe('compareFinalWord: 200 seeded changes on the invented papers', () => {
       done += 1
     }
     expect(done).toBe(200)
+    expect(seenLangs.has('en')).toBe(true)
+    expect(seenLangs.has('hi')).toBe(true)
   })
 })
 

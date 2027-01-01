@@ -1,5 +1,5 @@
 // The list of every difference between the app's text and the finished Word file.
-// Group 'check' items are listed one by one; group 'other' items are folded under one line.
+// Group 'check' items are listed one by one; group 'other' and group 'page' items are folded under one line each.
 import type { FC } from 'react';
 import type { FinalWordDifference, FinalWordDiffResult } from '@arzi/core/finalWordDiff';
 import { useT } from '../../i18n/language';
@@ -26,6 +26,7 @@ export const FinalWordDiffList: FC<FinalWordDiffListProps> = ({ report }) => {
   }
   const checks = report.differences.filter((one) => one.group === 'check');
   const others = report.differences.filter((one) => one.group === 'other');
+  const pages = report.differences.filter((one) => one.group === 'page');
   if (report.differences.length === 0) {
     return <p className="muted">{t('final_word.diff_none')}</p>;
   }
@@ -54,6 +55,21 @@ export const FinalWordDiffList: FC<FinalWordDiffListProps> = ({ report }) => {
           <summary>{t('final_word.diff_other_folded', { count: others.length })}</summary>
           <ul className="final-word__list">
             {others.map((difference, index) => (
+              <li key={index} className="final-word__item">
+                <p>
+                  <strong>{t(sentenceKey(difference), paramsOf(difference))}</strong>
+                </p>
+                <blockquote>{difference.line}</blockquote>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {pages.length > 0 && (
+        <details className="final-word-diff__page">
+          <summary>{t('final_word.diff_page_folded', { count: pages.length })}</summary>
+          <ul className="final-word__list">
+            {pages.map((difference, index) => (
               <li key={index} className="final-word__item">
                 <p>
                   <strong>{t(sentenceKey(difference), paramsOf(difference))}</strong>

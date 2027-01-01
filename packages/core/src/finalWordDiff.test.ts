@@ -72,17 +72,27 @@ describe('compareFinalWord: the 60 faults', () => {
 })
 
 describe('compareFinalWord: the 1,120 clean cases', () => {
-  it('finds no difference on any clean Word-style edit', () => {
+  it('finds no check or other difference on any clean Word-style edit, and only page lines where page numbers were added', () => {
     let withDifference = 0
     for (const one of CLEAN_CASES) {
       const report = compareFinalWord(one.produced, one.word, one.facts)
       if ('noDraft' in report) throw new Error(`${one.id}: unexpected noDraft`)
       if (report.differences.length > 0) withDifference += 1
-      expect(report.differences, one.id).toEqual([])
       expect(report.check, one.id).toBe(0)
       expect(report.other, one.id).toBe(0)
+      const hasPageEdit = one.edit === 'page_numbers' || one.edit === 'combined_one'
+      if (hasPageEdit) {
+        expect(report.differences.length, one.id).toBeGreaterThan(0)
+        for (const difference of report.differences) {
+          expect(difference.group, one.id).toBe('page')
+          expect(difference.reason, one.id).toBe('other')
+        }
+      } else {
+        expect(report.differences, one.id).toEqual([])
+      }
+      expect(report.page, one.id).toBe(report.differences.filter((one) => one.group === 'page').length)
     }
-    expect(withDifference).toBe(0)
+    expect(withDifference).toBe(CLEAN_CASES.filter((one) => one.edit === 'page_numbers' || one.edit === 'combined_one').length)
   })
 })
 
@@ -402,17 +412,21 @@ describe('compareFinalWord: name only from the case list, no word list or capita
   it('puts a changed capitalised word in the other group when it is not a case name', () => {
     const report = compareFinalWord('1. Ravi Kumar signed.', '1. Rohan Mehta signed.', { facts: [] })
     if ('noDraft' in report) throw new Error('unexpected noDraft')
-    expect(report.differences).toHaveLength(1)
-    expect(report.differences[0]).toMatchObject({ change: 'changed', group: 'other', reason: 'other' })
+    expect(report.differences).toHaveLength(2)
+    expect(report.differences).toMatchObject([
+      { change: 'removed', group: 'other', reason: 'other', gone: '1. Ravi Kumar signed.', added: '', line: '1. Ravi Kumar signed.' },
+      { change: 'added', group: 'other', reason: 'other', gone: '', added: '1. Rohan Mehta signed.', line: '1. Rohan Mehta signed.' },
+    ])
     expect(report.check).toBe(0)
-    expect(report.other).toBe(1)
+    expect(report.other).toBe(2)
   })
 
   it('puts a changed word in check as a name when it is in the case list', () => {
     const report = compareFinalWord('1. Ravi Kumar signed.', '1. Rohan Mehta signed.', { facts: [], names: ['Ravi Kumar', 'R. Kumar'] })
     if ('noDraft' in report) throw new Error('unexpected noDraft')
-    expect(report.differences).toHaveLength(1)
-    expect(report.differences[0]).toMatchObject({ change: 'changed', group: 'check', reason: 'name' })
+    expect(report.differences).toHaveLength(2)
+    expect(report.differences[0]).toMatchObject({ change: 'removed', group: 'check', reason: 'name', gone: '1. Ravi Kumar signed.' })
+    expect(report.differences[1]).toMatchObject({ change: 'added', group: 'other', reason: 'other', added: '1. Rohan Mehta signed.' })
   })
 
   it('puts a changed single Hindi word in check as a name only when the case list holds it', () => {
@@ -678,6 +692,18 @@ describe('compareFinalWord: a copied paragraph is one added difference quoting i
       expect(difference.change).toBe('added')
       expect(difference.added).toBe('A line.')
       expect(difference.line).toBe('A line.')
+    }
+    const hindi = compareFinalWord(
+      'एक पंक्ति।\nदो पंक्ति।\nतीन पंक्ति।\nचार पंक्ति।',
+      'एक पंक्ति।\nदो पंक्ति।\nएक पंक्ति।\nतीन पंक्ति।\nएक पंक्ति।\nचार पंक्ति।',
+      { facts: [] },
+    )
+    if ('noDraft' in hindi) throw new Error('unexpected noDraft')
+    expect(hindi.differences).toHaveLength(2)
+    for (const difference of hindi.differences) {
+      expect(difference.change).toBe('added')
+      expect(difference.added).toBe('एक पंक्ति।')
+      expect(difference.line).toBe('एक पंक्ति।')
     }
   })
 })
