@@ -100,11 +100,19 @@ function evaluateScope(
   const scopeK4 = k4.filter((r) => caseSet.has(r.caseId))
   let newErrors = 0
   let oldErrors = 0
+  let newRows = 0
+  let oldRows = 0
   for (const r of scopeK4) {
-    if (r.side === 'new side') newErrors += k4ErrorCount(r.after)
-    else oldErrors += k4ErrorCount(r.after)
+    if (r.side === 'new side') {
+      newRows += 1
+      newErrors += k4ErrorCount(r.after)
+    } else {
+      oldRows += 1
+      oldErrors += k4ErrorCount(r.after)
+    }
   }
-  if (outcome === 'clearly better' && scopeK4.length > 0 && !(newErrors < oldErrors)) {
+  if (outcome === 'clearly better' && k4.length > 0
+    && (newRows === 0 || oldRows === 0 || !(newErrors < oldErrors))) {
     outcome = 'no clear difference'
   }
 
