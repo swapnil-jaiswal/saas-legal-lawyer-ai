@@ -202,6 +202,8 @@ interface Row {
   label: string
   kind: Kind
   expectedLabel: string
+  /** A matter built differently from the row's own blank, e.g. an old draft or a value emptied later. */
+  build?: (lang: UiLang) => MatterBodyV1
 }
 
 const caseRows: readonly Row[] = ALL_DEFINITIONS.flatMap((definition) =>
@@ -236,6 +238,7 @@ const OLD_ROWS: readonly Row[] = ALL_DEFINITIONS.flatMap((definition) =>
 const OK_ROWS = ALL_ROWS
 
 const matterOf = (row: Row, lang: UiLang, blank = true): MatterBodyV1 => {
+  if (row.build !== undefined) return row.build(lang)
   if (row.kind === 'opening') {
     const particular = OPENING_FIELDS.find((field) => OPENING_LABEL[field] === row.field)
     return paperMatter(row.definition, row.state, lang, blank ? { blankParticular: particular } : {})
@@ -652,19 +655,78 @@ describe('T8 pressing Fix in the real Brief opens the fold that holds the emptie
     }
   })
 
-  it.fails.each(LANGUAGES.map((lang) => [lang] as const))(
-    'DEFECT: the deponent detail Fix opens the fold and shows its box (%s)', async (lang) => {
+  const deponentCase = (id: string, state: State, build?: (lang: UiLang) => MatterBodyV1): Row =>
+    ({ ...rowFor(id, state, 'deponent'), ...(build === undefined ? {} : { build }) })
+  const deponentEmptied = (value: string) => (lang: UiLang): MatterBodyV1 => {
+    const matter = matterOf(rowFor('petition', 'new', 'deponent'), lang, false)
+    ;(matter.caseDetails as Record<string, unknown>).deponent = value
+    return matter
+  }
+  const DEPONENT_FIX_CASES: readonly (readonly [string, Row])[] = [
+    ['a new petition opens the Case step at the emptied deponent box', deponentCase('petition', 'new')],
+    ['a finished petition opens the Case step at the emptied deponent box', deponentCase('petition', 'finished')],
+    ['a new misc_application opens the Case step at the emptied deponent box', deponentCase('misc_application', 'new')],
+    ['a finished misc_application opens the Case step at the emptied deponent box',
+      deponentCase('misc_application', 'finished')],
+    ['a new rejoinder opens the Case step at the emptied deponent box', deponentCase('rejoinder', 'new')],
+    ['a finished rejoinder opens the Case step at the emptied deponent box', deponentCase('rejoinder', 'finished')],
+    ['a deponent emptied after a name opens its box', deponentCase('petition', 'new', deponentEmptied(''))],
+    ['a deponent holding an unclear mark opens its box', deponentCase('petition', 'new', deponentEmptied('\u200B'))],
+    ['a reopened old draft (no paperLayout 2) opens the deponent box', deponentCase('petition', 'finished', (lang) =>
+      paperMatter(ALL_DEFINITIONS.find((one) => one.id === 'petition')!, 'finished', lang,
+        { layout: 1, blankField: 'deponent' }))],
+  ]
+
+  it.each(DEPONENT_FIX_CASES)('%s, in English and Hindi', async (name, row) => {
+    for (const lang of LANGUAGES) {
+      const restore = await openMatter(row, lang)
+      try {
+        closeBriefFolds()
+        await pressFix(row, lang)
+        const t = (key: string): string => translate(lang, key)
+        expect(screen.getByRole('tab', { name: t('workspace.tab.entry') }).getAttribute('aria-selected'),
+          `${name} ${lang} Brief selected`).toBe('true')
+        const got = visibleBox(row, lang)
+        expect(got.visible, `${name} ${lang} field visible`).toBe(true)
+        expect(got.foldsOpen, `${name} ${lang} fold open`).toBe(true)
+      } finally {
+        restore()
+      }
+    }
+  })
+
+  it('a name typed in the deponent box after Fix clears the deponent detail and stays in the box', async () => {
+    for (const lang of LANGUAGES) {
       const row = rowFor('petition', 'new', 'deponent')
       const restore = await openMatter(row, lang)
       try {
         closeBriefFolds()
         await pressFix(row, lang)
-        const got = visibleBox(row, lang)
-        expect(got.visible, `${lang} field visible`).toBe(true)
-        expect(got.foldsOpen, `${lang} fold open`).toBe(true)
+        const t = (key: string): string => translate(lang, key)
+        const label = t('parties.case.deponent')
+        const visible = (): HTMLElement | undefined => screen.queryAllByLabelText(label, { exact: true })
+          .find((one) => one.closest('[hidden]') === null)
+        const box = visible()
+        expect(box, `${lang} deponent box shown`).toBeDefined()
+        fireEvent.change(box as HTMLElement, { target: { value: 'Zorvan Quillfeather' } })
+        await tick(30)
+        expect((box as HTMLInputElement).value, `${lang} box filled again`).toBe('Zorvan Quillfeather')
+        fireEvent.click(screen.getByRole('tab', { name: t('stagesix_header.stage.check') }))
+        await tick(20)
+        const fold = screen.queryByRole('button', { name: t('export_panel.verdict.blanks_one') })
+        if (fold !== null && fold.getAttribute('aria-expanded') !== 'true') fireEvent.click(fold)
+        await tick(10)
+        expect(screen.queryByRole('button', {
+          name: t('export_panel.verdict.blank_detail', { detail: label }),
+        }), `${lang} no deponent detail`).toBeNull()
+        fireEvent.click(screen.getByRole('tab', { name: t('workspace.tab.entry') }))
+        await tick(20)
+        const again = visible()
+        expect(again, `${lang} box still shown`).toBeDefined()
+        expect((again as HTMLInputElement).value, `${lang} box keeps the name`).toBe('Zorvan Quillfeather')
       } finally {
         restore()
       }
-    },
-  )
+    }
+  })
 })
