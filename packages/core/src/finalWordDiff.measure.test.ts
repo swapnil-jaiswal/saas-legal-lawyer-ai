@@ -146,15 +146,11 @@ const paragraphLines = (xml: string): string[] => {
   return out
 }
 
-/** The text a real Word reader gives: document paragraphs, then any header lines the file carries. */
+/** The body of the Word file as the app reads it: only the paragraphs of word/document.xml. */
 const readBack = (parts: ReadonlyMap<string, string>): string => {
   const bytes = writeDocx(parts, { zip: writeZipStore })
   expect(bytes.length).toBeGreaterThan(0)
-  const lines = paragraphLines(parts.get('word/document.xml') ?? '')
-  for (const name of [...parts.keys()].filter((key) => /^word\/header\d*\.xml$/.test(key)).sort()) {
-    lines.push(...paragraphLines(parts.get(name) ?? ''))
-  }
-  return lines.join('\n')
+  return paragraphLines(parts.get('word/document.xml') ?? '').join('\n')
 }
 
 const readBackOf = (definition: DocTypeDefinition, lang: 'en' | 'hi', lines: readonly string[]): string =>
@@ -190,12 +186,9 @@ describe('finalWordDiff measured on real built Word files', () => {
       if ('noDraft' in report) throw new Error(`${one.id}: unexpected noDraft`)
       expect(report.differences.length, `${one.id} (${one.paperType}, ${one.lang})`).toBeGreaterThanOrEqual(1)
       const difference = report.differences[0]!
-      const flat = (text: string): string => text.replace(/\s+/g, ' ').trim()
-      expect(flat(difference.line), one.id).toContain(flat(one.expectedLine))
+      expect(difference.line, one.id).toBe(one.expectedLine)
       expect(difference.group, one.id).toBe(one.expectedGroup)
-      if (flat(difference.line) === flat(one.expectedLine)) {
-        expect(difference.reason, one.id).toBe(one.expectedReason)
-      }
+      expect(difference.reason, one.id).toBe(one.expectedReason)
       listed += 1
     }
     expect(listed).toBe(60)

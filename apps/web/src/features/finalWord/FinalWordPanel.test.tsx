@@ -23,7 +23,7 @@ const show = (over: { file?: string | null; draft?: string | null; facts?: reado
   };
   return { ...props, ...render(<FinalWordPanel {...props} />) };
 };
-const choose = (file: File) => { fireEvent.change(screen.getByLabelText('Word file (.docx)'), { target: { files: [file] } }); };
+const choose = (file: File) => { fireEvent.change(screen.getByLabelText('Choose the Word file'), { target: { files: [file] } }); };
 
 afterEach(cleanup);
 
@@ -204,7 +204,8 @@ describe('FinalWordPanel', () => {
     expect(limits).toHaveTextContent('The Word reader puts each table cell on its own line, so a change moved between cells is shown on its own line');
     expect(limits).toHaveTextContent('Sums written in words, such as “five thousand rupees”, are compared');
     expect(limits).toHaveTextContent('other numbers written in words may not be read');
-    expect(limits).toHaveTextContent('Headers repeated at each page start are dropped; footers are not read');
+    expect(limits).toHaveTextContent('Only the body of the file is read; headers, footers and page numbers are not read');
+    expect(limits).not.toHaveTextContent('Headers repeated at each page start are dropped');
   });
   it('shows no check heading when only folded other changes exist', async () => {
     show({ draft: '1. The fee was kept.', file: '1. The fee was held.' });
@@ -249,7 +250,7 @@ describe('FinalWordPanel', () => {
     const { readDraft } = show();
     choose(docx());
     await screen.findAllByRole('listitem');
-    expect(screen.getByLabelText<HTMLInputElement>('Word file (.docx)').value).toBe('');
+    expect(screen.getByLabelText<HTMLInputElement>('Choose the Word file').value).toBe('');
     choose(docx());
     await waitFor(() => expect(readDraft).toHaveBeenCalledTimes(2));
   });

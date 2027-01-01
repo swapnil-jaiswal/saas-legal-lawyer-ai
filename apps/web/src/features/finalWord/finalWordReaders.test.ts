@@ -84,6 +84,22 @@ describe('finalWordReaders', () => {
     const zip = writeZipStore([{ name: 'word/document.xml', data: new TextEncoder().encode(xml) }]);
     expect(await readEditedFile(new File([Uint8Array.from(zip)], 'empty-invented.docx'))).toEqual({ text: '' });
   });
+  it('reads only the body of the Word file and not its header part', async () => {
+    const xml = '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>The body line stands here.</w:t></w:r></w:p></w:body></w:document>'
+    const header = '<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>IN THE INVENTED HIGH COURT</w:t></w:r></w:p></w:hdr>'
+    const zip = writeZipStore([
+      { name: 'word/document.xml', data: new TextEncoder().encode(xml) },
+      { name: 'word/header1.xml', data: new TextEncoder().encode(header) },
+    ])
+    const read = await readEditedFile(new File([Uint8Array.from(zip)], 'with-header-invented.docx'))
+    expect(read).toEqual({ text: 'The body line stands here.' })
+    if (!('text' in read)) throw new Error('unexpected refusal')
+    expect(read.text).not.toContain('IN THE INVENTED HIGH COURT')
+  });
+  it('refuses a PDF file inside a .docx name instead of reading it', async () => {
+    const pdf = new TextEncoder().encode('%PDF-1.4 invented words');
+    expect(await readEditedFile(new File([pdf], 'invented-pdf.docx'))).toEqual({ refusal: 'not_read' });
+  });
   it('says a locked Word file is protected by a password, not to save it again', async () => {
     const ole = Uint8Array.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
     expect(await readEditedFile(new File([ole], 'locked-invented.docx'))).toEqual({ refusal: 'password' });

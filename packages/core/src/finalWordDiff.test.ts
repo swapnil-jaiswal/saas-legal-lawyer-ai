@@ -142,13 +142,13 @@ describe('compareFinalWord: short numeric lines are content, not page numbers', 
 
 
 describe('compareFinalWord: duplicated and new repeated paragraphs are listed', () => {
-  it('lists a new paragraph typed twice', () => {
+  it('lists a new paragraph typed twice in the other group when no case name matches', () => {
     const produced = '1. The order was passed.\n2. The fee was kept.'
     const word = `${produced}\nPrayer for costs.\nPrayer for costs.`
     const report = compareFinalWord(produced, word, { facts: [] })
     if ('noDraft' in report) throw new Error('unexpected noDraft')
     expect(report.differences.length).toBeGreaterThanOrEqual(1)
-    expect(report.differences[0]).toMatchObject({ change: 'added', group: 'check', reason: 'name' })
+    expect(report.differences[0]).toMatchObject({ change: 'added', group: 'other', reason: 'other' })
     expect(report.differences[0]!.added).toContain('Prayer for costs.')
   })
 
@@ -158,7 +158,7 @@ describe('compareFinalWord: duplicated and new repeated paragraphs are listed', 
     const report = compareFinalWord(produced, word, { facts: [] })
     if ('noDraft' in report) throw new Error('unexpected noDraft')
     expect(report.differences).toHaveLength(1)
-    expect(report.differences[0]).toMatchObject({ change: 'added', group: 'check' })
+    expect(report.differences[0]).toMatchObject({ change: 'added', group: 'other', reason: 'other' })
     expect(report.differences[0]!.added).toContain('fee was kept.')
   })
 
@@ -169,7 +169,7 @@ describe('compareFinalWord: duplicated and new repeated paragraphs are listed', 
     expect(report.differences[0]).toMatchObject({ change: 'added', added: 'Alpha' })
   })
 
-  it('still drops a running header repeated elsewhere in the Word file', () => {
+  it('lists a copied paragraph equal to another paragraph in the Word file', () => {
     const produced = 'IN THE HIGH COURT\n1. The order was passed.\n2. The fee was kept.\n3. Costs were awarded.\n4. The copy is filed.'
     const word = [
       'IN THE HIGH COURT',
@@ -182,7 +182,24 @@ describe('compareFinalWord: duplicated and new repeated paragraphs are listed', 
     ].join('\n')
     const report = compareFinalWord(produced, word, { facts: [] })
     if ('noDraft' in report) throw new Error('unexpected noDraft')
-    expect(report.differences).toEqual([])
+    expect(report.differences).toHaveLength(2)
+    for (const difference of report.differences) {
+      expect(difference).toMatchObject({ change: 'added' })
+      expect(difference.added).toContain('IN THE HIGH COURT')
+    }
+  })
+
+  it('lists a copied paragraph equal to a middle paragraph and a removed copy', () => {
+    const added = compareFinalWord('A line.\nB line.\nC line.', 'A line.\nB line.\nB line.\nC line.', { facts: [] })
+    if ('noDraft' in added) throw new Error('unexpected noDraft')
+    expect(added.differences).toHaveLength(1)
+    expect(added.differences[0]).toMatchObject({ change: 'added' })
+    expect(added.differences[0]!.added).toContain('B line.')
+    const removed = compareFinalWord('A line.\nB line.\nB line.\nC line.', 'A line.\nB line.\nC line.', { facts: [] })
+    if ('noDraft' in removed) throw new Error('unexpected noDraft')
+    expect(removed.differences).toHaveLength(1)
+    expect(removed.differences[0]).toMatchObject({ change: 'removed' })
+    expect(removed.differences[0]!.gone).toContain('B line.')
   })
 })
 
@@ -203,11 +220,11 @@ describe('compareFinalWord: large texts stay inside memory', () => {
 
 
 describe('compareFinalWord: Hindi name and ordinary word faults', () => {
-  it('puts a changed Hindi name in check as a name', () => {
+  it('puts a changed Hindi name in check as a name when it is in the case list', () => {
     const report = compareFinalWord(
       '1. याचिकाकर्ता मीरा कुलकर्णी की दुकान बाज़ार में है।',
       '1. याचिकाकर्ता राधिका मेनन की दुकान बाज़ार में है।',
-      { facts: [] },
+      { facts: [], names: ['मीरा कुलकर्णी'] },
     )
     if ('noDraft' in report) throw new Error('unexpected noDraft')
     expect(report.differences).toHaveLength(1)
@@ -310,8 +327,8 @@ describe('compareFinalWord: ordinary Hindi word changes outside the closed list 
   })
 })
 
-describe('compareFinalWord: a running header that differs from the first line', () => {
-  it('drops a court header repeated at page starts in English and Hindi', () => {
+describe('compareFinalWord: a court heading repeated at page starts is listed', () => {
+  it('lists a court heading repeated at page starts in English and Hindi', () => {
     const producedEn = [
       '1. The order was passed.',
       '2. The fee was kept.',
@@ -329,7 +346,11 @@ describe('compareFinalWord: a running header that differs from the first line', 
     ].join('\n')
     const reportEn = compareFinalWord(producedEn, wordEn, { facts: [] })
     if ('noDraft' in reportEn) throw new Error('unexpected noDraft')
-    expect(reportEn).toEqual({ differences: [], check: 0, other: 0 })
+    expect(reportEn.differences).toHaveLength(3)
+    for (const difference of reportEn.differences) {
+      expect(difference).toMatchObject({ change: 'added' })
+      expect(difference.added).toContain('IN THE HIGH COURT')
+    }
 
     const producedHi = [
       '1. आदेश पारित हुआ।',
@@ -348,7 +369,94 @@ describe('compareFinalWord: a running header that differs from the first line', 
     ].join('\n')
     const reportHi = compareFinalWord(producedHi, wordHi, { facts: [] })
     if ('noDraft' in reportHi) throw new Error('unexpected noDraft')
-    expect(reportHi).toEqual({ differences: [], check: 0, other: 0 })
+    expect(reportHi.differences).toHaveLength(3)
+    for (const difference of reportHi.differences) {
+      expect(difference).toMatchObject({ change: 'added' })
+      expect(difference.added).toContain('माननीय उच्च न्यायालय')
+    }
+  })
+})
+
+describe('compareFinalWord: name only from the case list, no word list or capital rule', () => {
+  it('puts a changed capitalised word in the other group when it is not a case name', () => {
+    const report = compareFinalWord('1. Ravi Kumar signed.', '1. Rohan Mehta signed.', { facts: [] })
+    if ('noDraft' in report) throw new Error('unexpected noDraft')
+    expect(report.differences).toHaveLength(1)
+    expect(report.differences[0]).toMatchObject({ change: 'changed', group: 'other', reason: 'other' })
+    expect(report.check).toBe(0)
+    expect(report.other).toBe(1)
+  })
+
+  it('puts a changed word in check as a name when it is in the case list', () => {
+    const report = compareFinalWord('1. Ravi Kumar signed.', '1. Rohan Mehta signed.', { facts: [], names: ['Ravi Kumar', 'R. Kumar'] })
+    if ('noDraft' in report) throw new Error('unexpected noDraft')
+    expect(report.differences).toHaveLength(1)
+    expect(report.differences[0]).toMatchObject({ change: 'changed', group: 'check', reason: 'name' })
+  })
+
+  it('puts a changed single Hindi word in check as a name only when the case list holds it', () => {
+    const listed = compareFinalWord('1. राम ने कहा।', '1. श्याम ने कहा।', { facts: [], names: ['राम'] })
+    if ('noDraft' in listed) throw new Error('unexpected noDraft')
+    expect(listed.differences).toHaveLength(1)
+    expect(listed.differences[0]).toMatchObject({ change: 'changed', group: 'check', reason: 'name' })
+    const unlisted = compareFinalWord('1. राम ने कहा।', '1. श्याम ने कहा।', { facts: [] })
+    if ('noDraft' in unlisted) throw new Error('unexpected noDraft')
+    expect(unlisted.differences).toHaveLength(1)
+    expect(unlisted.differences[0]).toMatchObject({ change: 'changed', group: 'other', reason: 'other' })
+  })
+
+  it('puts every word not a case name in the other group', () => {
+    for (const [produced, word] of [
+      ['1. आज बैठक हुई।', '1. आज सभा हुई।'],
+      ['1. The order was passed.', '1. The order was carried.'],
+      ['1. The High Court recorded it.', '1. The district forum recorded it.'],
+    ] as const) {
+      const report = compareFinalWord(produced, word, { facts: [] })
+      if ('noDraft' in report) throw new Error('unexpected noDraft')
+      expect(report.differences[0], produced).toMatchObject({ group: 'other', reason: 'other' })
+    }
+  })
+})
+
+describe('compareFinalWord: quotes and dashes are equal only inside the comparison', () => {
+  it('shows the smart quotes of the Word line as the file has them', () => {
+    const report = compareFinalWord(
+      'The clerk wrote "sealed" on it.',
+      'The clerk wrote \u201Csealed\u201D on the copy.',
+      { facts: [] },
+    )
+    if ('noDraft' in report) throw new Error('unexpected noDraft')
+    expect(report.differences).toHaveLength(1)
+    expect(report.differences[0]).toMatchObject({
+      change: 'changed', gone: 'it.', added: 'the copy.',
+      line: 'The clerk wrote \u201Csealed\u201D on the copy.',
+    })
+  })
+
+  it('shows the smart quotes of an added line as the file has them', () => {
+    const report = compareFinalWord(
+      'The order was passed.',
+      'The order was passed.\nThe clerk wrote \u201Csealed\u201D on it.',
+      { facts: [] },
+    )
+    if ('noDraft' in report) throw new Error('unexpected noDraft')
+    expect(report.differences).toHaveLength(1)
+    expect(report.differences[0]).toMatchObject({
+      change: 'added', added: 'The clerk wrote \u201Csealed\u201D on it.',
+    })
+  })
+
+  it('shows a smart-quoted removed word as the draft has it', () => {
+    const report = compareFinalWord(
+      'The clerk wrote \u201Csealed\u201D on it.',
+      'The clerk wrote on it.',
+      { facts: [] },
+    )
+    if ('noDraft' in report) throw new Error('unexpected noDraft')
+    expect(report.differences).toHaveLength(1)
+    expect(report.differences[0]).toMatchObject({
+      change: 'removed', gone: '\u201Csealed\u201D',
+    })
   })
 })
 
@@ -439,9 +547,8 @@ describe('compareFinalWord: an added hunk spanning two lines reports both new li
     const word = 'The fee was kept.\nThe fee was kept.\nMore words here.\nThe order was passed.'
     const report = compareFinalWord(produced, word, { facts: [] })
     if ('noDraft' in report) throw new Error('unexpected noDraft')
-    const added = report.differences.map((one) => one.added).join(' ')
-    expect(added).toContain('More words here.')
-    expect(added).toContain('The fee was kept.')
+    expect(report.differences).toHaveLength(1)
+    expect(report.differences[0]!.added).toBe('The fee was kept. More words here.')
   })
 
   it('reports a new line after a repeated first line at the end', () => {
@@ -449,7 +556,7 @@ describe('compareFinalWord: an added hunk spanning two lines reports both new li
     const word = 'The fee was kept.\nThe order was passed.\nThe fee was kept.\nMore words here.'
     const report = compareFinalWord(produced, word, { facts: [] })
     if ('noDraft' in report) throw new Error('unexpected noDraft')
-    const added = report.differences.map((one) => one.added).join(' ')
-    expect(added).toContain('More words here.')
+    expect(report.differences).toHaveLength(1)
+    expect(report.differences[0]!.added).toBe('The fee was kept. More words here.')
   })
 })

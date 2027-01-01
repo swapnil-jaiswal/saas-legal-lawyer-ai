@@ -178,6 +178,7 @@ const makePaper = (index: number, type: PaperType, lang: PaperLang, wordAmount: 
     '9. The application stands dismissed as withdrawn.',
   ]
   const facts: ConfirmedFacts = {
+    names: [nameA, nameB],
     facts: [
       nameA, nameB, date1, date2, date3, amountOriginal,
       lang === 'hi' ? `धारा ${sec1}` : `Section ${sec1}`,
@@ -316,15 +317,7 @@ const pageNumbers = (lines: readonly string[], lang: PaperLang): string[] => {
   return out
 }
 
-const runningHeaders = (lines: readonly string[]): string[] => {
-  const header = lines[0]!
-  const out: string[] = []
-  lines.forEach((line, index) => {
-    if (index === 5 || index === 9) out.push(header)
-    out.push(line)
-  })
-  return out
-}
+const trailingSpaces = (lines: readonly string[]): string[] => lines.map((line) => ` ${line} `)
 
 const dashKinds = (lines: readonly string[]): string[] => lines.map((line, index) =>
   line.replace(/(?<=\p{L})-(?=\p{L})/gu, index % 2 === 0 ? '\u2013' : '\u2014'))
@@ -336,10 +329,10 @@ const EDITS: readonly { name: string; apply: (lines: readonly string[], lang: Pa
   { name: 'paragraph_split', apply: (lines) => paragraphSplit(lines) },
   { name: 'line_breaks', apply: (lines) => lineBreaks(lines) },
   { name: 'page_numbers', apply: (lines, lang) => pageNumbers(lines, lang) },
-  { name: 'running_headers', apply: (lines) => runningHeaders(lines) },
+  { name: 'trailing_spaces', apply: (lines) => trailingSpaces(lines) },
   { name: 'dash_kinds', apply: (lines) => dashKinds(lines) },
   { name: 'combined_one', apply: (lines, lang) => pageNumbers(paragraphSplit(smartQuotes(renumber(lines, lang))), lang) },
-  { name: 'combined_two', apply: (lines, lang) => renumber(dashKinds(runningHeaders(lineBreaks(lines))), lang) },
+  { name: 'combined_two', apply: (lines, lang) => renumber(dashKinds(lineBreaks(lines)), lang) },
 ]
 
 export const CLEAN_CASES: readonly CleanCase[] = (() => {

@@ -74,7 +74,7 @@ describe('the final Word check in the tools panel', () => {
     const file = await editedFile();
     const first = panel(matter('Rs. 5,000/-'));
     const { rerender } = render(first);
-    fireEvent.change(screen.getByLabelText('Word file (.docx)'), { target: { files: [file] } });
+    fireEvent.change(screen.getByLabelText('Choose the Word file'), { target: { files: [file] } });
     const host = screen.getByTestId('draft-tool');
     await waitFor(() => expect(host).toHaveTextContent('7,000/-'), { timeout: 10_000 });
 
@@ -104,7 +104,7 @@ describe('the final Word check in the tools panel', () => {
     );
     const unchanged = matter('Rs. 5,000/-');
     const { rerender } = render(view(unchanged));
-    fireEvent.change(screen.getByLabelText('Word file (.docx)'), { target: { files: [file] } });
+    fireEvent.change(screen.getByLabelText('Choose the Word file'), { target: { files: [file] } });
     const host = screen.getByTestId('draft-tool');
     await waitFor(() => expect(host).toHaveTextContent('7,000/-'), { timeout: 10_000 });
 
@@ -140,7 +140,7 @@ describe('the final Word check in the tools panel', () => {
       </UiLangProvider>
     );
     const { rerender } = render(view(matter('Rs. 5,000/-')));
-    fireEvent.change(screen.getByLabelText('Word file (.docx)'), { target: { files: [file] } });
+    fireEvent.change(screen.getByLabelText('Choose the Word file'), { target: { files: [file] } });
     rerender(view(matter('Rs. 7,000/-')));
     release();
     await waitFor(() => expect(screen.getByTestId('draft-tool')).toHaveTextContent(/No difference between the draft/), { timeout: 10_000 });

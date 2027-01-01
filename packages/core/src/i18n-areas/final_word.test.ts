@@ -10,6 +10,11 @@ describe('final_word Hindi wording', () => {
     expect(hi).toMatch(/[\u0900-\u097F]/)
   })
 
+  it('names the file choice Choose the Word file in English and Hindi', () => {
+    expect(translate('en', 'final_word.file')).toBe('Choose the Word file')
+    expect(translate('hi', 'final_word.file')).toBe('Word फ़ाइल चुनें')
+  })
+
   it('says sums written in words are compared, in Hindi and in English', () => {
     for (const lang of ['hi', 'en'] as const) {
       const text = translate(lang, 'final_word.limits')
