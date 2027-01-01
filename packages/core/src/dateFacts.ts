@@ -119,6 +119,15 @@ export const dateOffersFromFacts = (matter: MatterBodyV1, definition: DocTypeDef
   return out
 }
 
+// The label an answer fact opens with when its question has no answers-table row: a short statement, never the
+// question itself, and in Hindi never the English in brackets that the screen shows beside a Hindi question.
+// translator: check
+const ANSWER_FACT_LABELS: Readonly<Record<string, { en: string; hi: string }>> = {
+  filed_under: { en: 'Filed under', hi: 'किस धारा, आदेश या नियम और अधिनियम के अंतर्गत दायर' },
+  before_arrest: { en: 'Application for bail before arrest', hi: 'गिरफ़्तारी से पहले ज़मानत का आवेदन' },
+  grounds_for_bail: { en: 'Grounds for bail', hi: 'ज़मानत के आधार' },
+}
+
 /**
  * The matter with one more confirmed fact for each date the advocate entered, at the end of `facts` and in the order
  * the definition lists its date fields. A field left blank, or holding anything that is not a real calendar date, adds
@@ -238,9 +247,11 @@ export const withDateFacts = (matter: MatterBodyV1, definition: DocTypeDefinitio
         continue
       }
       const row = definition.answersTable?.rows.find((one) => one.kind === 'answer' && one.question === question.key)
+      const short = ANSWER_FACT_LABELS[question.key]
       const label = row !== undefined
         ? (hindi ? row.labelHi : row.label)
-        : (hindi ? docQuestionScreenLabel(definition, question, 'hi') : question.label)
+        : short !== undefined ? (hindi ? short.hi : short.en)
+          : (hindi ? docQuestionScreenLabel(definition, question, 'hi') : question.label)
       // translator: check
       const text = hindi
         ? `${label}, अधिवक्ता के अनुसार: ${answer}${/[.?!।]$/.test(answer) ? '' : '।'}`

@@ -30,11 +30,11 @@ const fact = (id: string, text: string): Fact =>
 
 const NAME_CASES = [
   { docTypeId: 'criminal_application', key: 'grounds_for_bail', draftLanguage: 'en',
-    label: 'Why should bail be granted?', phrase: ', as the advocate states: ', end: '.' },
+    label: 'Grounds for bail', phrase: ', as the advocate states: ', end: '.' },
   { docTypeId: 'substitution_application', key: 'legal_representatives', draftLanguage: 'en',
     label: 'Legal representatives', phrase: ', as the advocate states: ', end: '.' },
   { docTypeId: 'criminal_application', key: 'grounds_for_bail', draftLanguage: 'hi',
-    label: 'ज़मानत क्यों दी जानी चाहिए? (Why should bail be granted?)', phrase: ', अधिवक्ता के अनुसार: ', end: '।' },
+    label: 'ज़मानत के आधार', phrase: ', अधिवक्ता के अनुसार: ', end: '।' },
   { docTypeId: 'substitution_application', key: 'legal_representatives', draftLanguage: 'hi',
     label: 'विधिक प्रतिनिधि', phrase: ', अधिवक्ता के अनुसार: ', end: '।' },
 ] as const
@@ -62,16 +62,16 @@ const TYPES = [
   {
     id: 'criminal_application', textKey: 'custody_period',
     label: 'Total period of custody undergone', labelHi: 'हिरासत में बिताई गई कुल अवधि',
-    noRowKey: 'filed_under', noRowLabel: 'Filed under (section, order or rule, and the Act)',
+    noRowKey: 'filed_under', noRowLabel: 'Filed under',
     noRowLabelHi: 'किस धारा, आदेश या नियम और अधिनियम के अंतर्गत दायर',
     yesNoKey: 'before_arrest',
-    yesNoLabel: 'Is this an application for bail before arrest (anticipatory bail)?',
-    yesNoLabelHi: 'क्या यह गिरफ़्तारी से पहले ज़मानत (अग्रिम ज़मानत) का आवेदन है? (Is this an application for bail before arrest (anticipatory bail)?)',
+    yesNoLabel: 'Application for bail before arrest',
+    yesNoLabelHi: 'गिरफ़्तारी से पहले ज़मानत का आवेदन',
   },
   {
     id: 'substitution_application', textKey: 'legal_representatives',
     label: 'Legal representatives', labelHi: 'विधिक प्रतिनिधि',
-    noRowKey: 'filed_under', noRowLabel: 'Filed under (section, order or rule, and the Act)',
+    noRowKey: 'filed_under', noRowLabel: 'Filed under',
     noRowLabelHi: 'किस धारा, आदेश या नियम और अधिनियम के अंतर्गत दायर',
     yesNoKey: 'setting_aside_abatement', yesNoLabel: 'Setting aside abatement', yesNoLabelHi: 'अभिहिति अपास्त करना',
   },
@@ -133,14 +133,14 @@ describe.each(TYPES)('answer facts for $id', (type) => {
       .toEqual([fact(`answer:${type.textKey}`, `${type.label}, as the advocate states: New words.`)])
   })
 
-  it('English: a key with no answers-table row uses the question own label', () => {
+  it('English: a key with no answers-table row uses its short label', () => {
     const def = defOf(type.id)
     const m = base({ docTypeId: type.id, docAnswers: { [type.noRowKey]: 'Section 7 of an invented Act' } })
     expect(withDateFacts(m, def).facts).toEqual([fact(`answer:${type.noRowKey}`,
       `${type.noRowLabel}, as the advocate states: Section 7 of an invented Act.`)])
   })
 
-  it('Hindi: a key with no answers-table row uses the question Hindi catalogue word', () => {
+  it('Hindi: a key with no answers-table row uses its short Hindi label', () => {
     const def = defOf(type.id)
     const m = base({ docTypeId: type.id, draftLanguage: 'hi', docAnswers: { [type.noRowKey]: 'धारा 7' } })
     expect(withDateFacts(m, def).facts).toEqual([fact(`answer:${type.noRowKey}`,
