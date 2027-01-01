@@ -3,9 +3,11 @@
 // difference. Rules only sort a difference into 'check' or 'other'; they never hide one. Pure code: no model call.
 import { PAGE_MARK_CLOSE, PAGE_MARK_OPEN } from './pageFieldText'
 
-/** The confirmed facts of the matter, each as the advocate confirmed it. */
+/** The confirmed facts of the matter, each as the advocate confirmed it, and the case's own list of names. */
 export interface ConfirmedFacts {
   readonly facts: readonly string[]
+  /** Party names and aliases and persons of the case register, in any language. */
+  readonly names?: readonly string[]
 }
 
 export type FinalWordDiffChange = 'removed' | 'added' | 'changed'
@@ -62,12 +64,31 @@ const stripParagraphNumber = (line: string): string => {
   return line.replace(PARA_PREFIX, '')
 }
 
-// A running page header is a court or bench heading: no typed paragraph number and no sentence end.
-const RUNNING_HEADER = /\b(?:high\s+court|court\s+of|hon'?ble|honourable)\b|उच्च\s+न्यायालय/iu
-const isCourtHeaderLine = (line: string): boolean => {
-  const plain = line.trim()
-  if (plain === '' || PARA_PREFIX.test(plain) || /[.।?]$/.test(plain)) return false
-  return RUNNING_HEADER.test(plain)
+// The app prints its own paragraph label beside a line that already carries a typed number ("4 1. ...").
+// The line shown is the typed paragraph, without that extra label.
+const DOUBLE_PREFIX = /^\s*(?:[0-9]{1,4}|[\u0966-\u096F]{1,4})\s+(?=\(?(?:[0-9]{1,4}|[\u0966-\u096F]{1,4})[.)]\s)/
+const withoutExtraLabel = (line: string): string => {
+  const match = DOUBLE_PREFIX.exec(line)
+  return match === null ? line : line.slice(match[0].length)
+}
+
+// One printed line may hold several numbered paragraphs run together. The line a change is shown on is the
+// numbered paragraph that holds the changed words.
+const NUMBERED_START = /(?:^|\s)(?=(?:[0-9]{1,4}|[\u0966-\u096F]{1,4})[.)]\s)/gu
+const paragraphOf = (line: string, words: readonly string[]): string => {
+  const starts: number[] = []
+  for (const match of line.matchAll(NUMBERED_START)) {
+    const at = match.index + (match[0].length - (match[0].trim().length === 0 ? 1 : 0))
+    starts.push(at)
+  }
+  if (starts.length < 2 || words.length === 0) return line
+  for (let i = 0; i < starts.length; i += 1) {
+    const from = starts[i]!
+    const to = i + 1 < starts.length ? starts[i + 1]! : line.length
+    const part = line.slice(from, to).trim()
+    if (words.every((word) => part.includes(word))) return part
+  }
+  return line
 }
 
 const lineKey = (line: string): string => foldMarks(line).replace(/\s+/g, ' ').trim()
@@ -98,7 +119,10 @@ const splitClean = (text: string): string[] => {
 }
 
 interface Token {
+  /** The word as the text has it, for showing to the advocate. */
   text: string
+  /** The word with quotes and dashes made equal, for comparing only. */
+  key: string
   line: string
 }
 
@@ -108,7 +132,7 @@ const toTokens = (lines: readonly string[]): Token[] => {
     const body = stripParagraphNumber(line)
     for (const raw of body.split(/\s+/)) {
       if (raw === '') continue
-      tokens.push({ text: foldMarks(raw), line })
+      tokens.push({ text: raw, key: foldMarks(raw), line })
     }
   }
   return tokens
@@ -127,10 +151,10 @@ const diffMiddle = (a: readonly Token[], b: readonly Token[]): WordToken[] => {
   if (m === 0) return a.map((token) => ({ type: 'delete', token }))
   const small = n <= m ? a : b
   const large = n <= m ? b : a
-  const smallTexts = new Set(small.map((token) => token.text))
+  const smallTexts = new Set(small.map((token) => token.key))
   let shares = false
   for (const token of large) {
-    if (smallTexts.has(token.text)) { shares = true; break }
+    if (smallTexts.has(token.key)) { shares = true; break }
   }
   if (!shares) {
     const out: WordToken[] = []
@@ -147,9 +171,9 @@ const diffMiddle = (a: readonly Token[], b: readonly Token[]): WordToken[] => {
     return next
   }
   const aIds = new Int32Array(n)
-  for (let i = 0; i < n; i += 1) aIds[i] = idOf(a[i]!.text)
+  for (let i = 0; i < n; i += 1) aIds[i] = idOf(a[i]!.key)
   const bIds = new Int32Array(m)
-  for (let j = 0; j < m; j += 1) bIds[j] = idOf(b[j]!.text)
+  for (let j = 0; j < m; j += 1) bIds[j] = idOf(b[j]!.key)
   const out: WordToken[] = []
   const rowForward = (a0: number, a1: number, b0: number, b1: number): Int32Array => {
     const width = b1 - b0
@@ -230,14 +254,14 @@ const diffMiddle = (a: readonly Token[], b: readonly Token[]): WordToken[] => {
 
 
 const diffTokens = (a: readonly Token[], b: readonly Token[]): WordToken[] => {
-  let start = 0
-  while (start < a.length && start < b.length && a[start]!.text === b[start]!.text) start += 1
   let endA = a.length
   let endB = b.length
-  while (endA > start && endB > start && a[endA - 1]!.text === b[endB - 1]!.text) {
+  while (endA > 0 && endB > 0 && a[endA - 1]!.key === b[endB - 1]!.key) {
     endA -= 1
     endB -= 1
   }
+  let start = 0
+  while (start < endA && start < endB && a[start]!.key === b[start]!.key) start += 1
   const out: WordToken[] = []
   for (let i = 0; i < start; i += 1) out.push({ type: 'equal', token: a[i]! })
   out.push(...diffMiddle(a.slice(start, endA), b.slice(start, endB)))
@@ -266,36 +290,20 @@ const RELIEF_WORDS = new Set([
 
 const NOT_WORDS = new Set(['not', 'नहीं', 'नही'])
 
-const COMMON_HI_WORDS = new Set([
-  'याचिकाकर्ता', 'प्रार्थी', 'प्रतिवादी', 'प्रत्यर्थी', 'आवेदक', 'वादी', 'परिवादी', 'अभियुक्त',
-  'की', 'का', 'के', 'को', 'में', 'पर', 'से', 'ने', 'और', 'यह', 'वह', 'एक', 'दो', 'तीन', 'चार', 'पांच',
-  'है', 'हैं', 'था', 'थी', 'थे', 'हो', 'हुआ', 'हुई', 'गया', 'गई', 'जाता', 'जाती', 'किया', 'दिया',
-  'दुकान', 'बाज़ार', 'आदेश', 'दिनांक', 'धारा', 'अधीन', 'पारित', 'माँग', 'नोटिस', 'जारी', 'भेजी',
-  'अर्ध-न्यायिक', 'हवाला', 'याचिका', 'स्वीकार', 'रद्द', 'क्लर्क', 'सील', 'प्रति', 'प्राप्त', 'लिखा',
-  'शुल्क', 'खजाने', 'रखा', 'धरा', 'आवेदन', 'खारिज', 'बनाम', 'रिट', 'संख्या', 'वर्ष', 'उच्च',
-  'न्यायालय', 'इंदौर', 'खंड', 'माननीय', 'रुपये', 'रुपए', 'लाख', 'करोड़', 'करोड', 'हजार', 'हज़ार',
-  'मत', 'विचार', 'सौ', 'पाँच', 'छह', 'सात', 'आठ', 'नौ', 'दस', 'बीस', 'तीस', 'चालीस', 'पचास',
-  'साठ', 'सत्तर', 'अस्सी', 'नब्बे', 'अस्वीकृत', 'स्वीकार', 'मंजूर', 'मंज़ूर', 'अनुमत', 'अनुमोदित',
-  'निरस्त', 'प्रत्याख्यात', 'निदेश', 'निर्देशित', 'घोषित', 'उद्घोषित', 'निषिद्ध',
-])
+const nameWord = (text: string): string => cleanToken(foldMarks(text)).toLowerCase()
 
-const isLatinName = (token: string): boolean => /^\p{Lu}/u.test(token)
-
-// A Hindi name is a run of at least two Devanagari words that are not ordinary vocabulary.
-// A single changed Devanagari word is an ordinary word change and stays folded as other.
-const hasHindiNameRun = (tokens: readonly Token[]): boolean => {
-  let run = 0
-  for (const token of tokens) {
-    const clean = cleanToken(token.text)
-    const isWord = /[\u0900-\u097F]/u.test(clean) && !COMMON_HI_WORDS.has(clean.toLowerCase())
-    if (isWord) {
-      run += 1
-      if (run >= 2) return true
-    } else {
-      run = 0
+/** Every word of the case's own names: party names, aliases and persons of the register. */
+const nameWordsOf = (facts: ConfirmedFacts): Set<string> => {
+  const set = new Set<string>()
+  const list = Array.isArray(facts?.names) ? facts.names : []
+  for (const name of list) {
+    if (typeof name !== 'string') continue
+    for (const token of name.split(/\s+/)) {
+      const clean = nameWord(token)
+      if (clean !== '') set.add(clean)
     }
   }
-  return false
+  return set
 }
 
 const NUMBER_WORDS = new Set([
@@ -327,6 +335,7 @@ const classify = (
   added: readonly Token[],
   line: string,
   nearby: string,
+  nameWords: ReadonlySet<string>,
 ): { reason: FinalWordDiffReason; group: FinalWordDiffGroup } => {
   const goneText = gone.map((token) => token.text).join(' ')
   const addedText = added.map((token) => token.text).join(' ')
@@ -344,7 +353,7 @@ const classify = (
   if (lowTokens.some((token) => NOT_WORDS.has(token))) return { reason: 'not', group: 'check' }
   if (lowTokens.some((token) => SIDE_WORDS.has(token))) return { reason: 'side', group: 'check' }
   if (lowTokens.some((token) => RELIEF_WORDS.has(token))) return { reason: 'relief', group: 'check' }
-  if (rawTokens.some(isLatinName) || hasHindiNameRun(gone) || hasHindiNameRun(added)) {
+  if (lowTokens.some((token) => nameWords.has(token))) {
     return { reason: 'name', group: 'check' }
   }
   if (numberToken) return { reason: 'number', group: 'check' }
@@ -406,6 +415,7 @@ const toDifferences = (
   nearby: ReadonlyMap<string, string>,
 ): FinalWordDifference[] => {
   const factTokens = factTokensOf(facts)
+  const nameWords = nameWordsOf(facts)
   const differences: FinalWordDifference[] = []
   let index = 0
   while (index < ops.length) {
@@ -425,20 +435,25 @@ const toDifferences = (
     const change: FinalWordDiffChange = gone.length > 0 && added.length > 0 ? 'changed'
       : gone.length > 0 ? 'removed' : 'added'
     let addedText = added.map((token) => token.text).join(' ')
-    let line = (change === 'removed' ? gone[0]! : (added[0] ?? gone[0]!)).line
+    const rawLine = withoutExtraLabel((change === 'removed' ? gone[0]! : (added[0] ?? gone[0]!)).line)
+    const shownTokens = change === 'removed' ? gone : added
+    let line = paragraphOf(rawLine, shownTokens.map((token) => token.text))
     // An added hunk spanning more than one line quotes each whole added line, so no new line is lost.
     if (added.length > 0 && gone.length === 0) {
       const touched: string[] = []
-      for (const token of added) if (!touched.includes(token.line)) touched.push(token.line)
+      for (const token of added) {
+        const raw = withoutExtraLabel(token.line)
+        if (!touched.includes(raw)) touched.push(raw)
+      }
       if (touched.length > 1) {
         addedText = touched
-          .map((one) => foldMarks(stripParagraphNumber(one)).trim())
+          .map((one) => stripParagraphNumber(one).trim())
           .filter((one) => one !== '')
           .join(' ')
         line = touched[0]!
       }
     }
-    const { reason, group } = classify(gone, added, line, nearby.get(lineKey(line)) ?? line)
+    const { reason, group } = classify(gone, added, line, nearby.get(lineKey(line)) ?? line, nameWords)
     const notInFacts = change === 'removed'
       ? !factsHave(factTokens, goneText)
       : !factsHave(factTokens, addedText)
@@ -450,32 +465,7 @@ const toDifferences = (
 export const compareFinalWord = (produced: string, word: string, facts: ConfirmedFacts): FinalWordDiffResult => {
   if (typeof produced !== 'string' || produced.trim() === '') return { noDraft: true }
   const producedLines = splitClean(produced)
-  const producedCounts = new Map<string, number>()
-  for (const line of producedLines) {
-    const key = lineKey(line)
-    producedCounts.set(key, (producedCounts.get(key) ?? 0) + 1)
-  }
-  const wordRaw = splitClean(typeof word === 'string' ? word : '')
-  const wordCounts = new Map<string, number>()
-  for (const line of wordRaw) {
-    const key = lineKey(line)
-    wordCounts.set(key, (wordCounts.get(key) ?? 0) + 1)
-  }
-  const seen = new Map<string, number>()
-  const wordLines: string[] = []
-  let lastKeptKey = ''
-  for (const line of wordRaw) {
-    const key = lineKey(line)
-    const total = wordCounts.get(key) ?? 0
-    const allowed = producedCounts.get(key) ?? 0
-    const already = seen.get(key) ?? 0
-    seen.set(key, already + 1)
-    // A repeated court header is dropped; a repeated paragraph (numbered or not) is new words.
-    const headerRepeat = key !== '' && lastKeptKey !== key && isCourtHeaderLine(line)
-    if (headerRepeat && total >= 2 && total > allowed && already >= allowed) continue
-    wordLines.push(line)
-    lastKeptKey = key
-  }
+  const wordLines = splitClean(typeof word === 'string' ? word : '')
   const ops = diffTokens(toTokens(producedLines), toTokens(wordLines))
   const differences = toDifferences(ops, facts, nearbyByLine(producedLines, wordLines))
   const check = differences.filter((one) => one.group === 'check').length

@@ -157,8 +157,9 @@ describe('the small tools of an open draft', () => {
       await mount(ALL);
       const panel = await openTool('Check my final Word file');
       fireEvent.change(within(panel).getByLabelText('Choose the Word file'), { target: { files: [file] } });
-      await waitFor(() => expect(panel).toHaveTextContent('Amount not in the draft: Rs. 7,000'), { timeout: 10_000 });
-      expect(panel).toHaveTextContent('Amount no longer in the file: Rs. 5,000');
+      await waitFor(() => expect(panel).toHaveTextContent('Look at these places (1)'), { timeout: 10_000 });
+      expect(panel).toHaveTextContent('5,000/-.');
+      expect(panel).toHaveTextContent('7,000/-.');
       expect(panel).not.toHaveTextContent('does not look like this draft');
       expect(createUrl).not.toHaveBeenCalled();
     } finally {

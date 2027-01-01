@@ -199,7 +199,7 @@ describe('compareFinalWord: duplicated and new repeated paragraphs are listed', 
     if ('noDraft' in removed) throw new Error('unexpected noDraft')
     expect(removed.differences).toHaveLength(1)
     expect(removed.differences[0]).toMatchObject({ change: 'removed' })
-    expect(removed.differences[0]!.gone).toContain('B line.')
+    expect(removed.differences[0]!.gone.split(' ').sort()).toEqual(['B', 'line.'])
   })
 })
 

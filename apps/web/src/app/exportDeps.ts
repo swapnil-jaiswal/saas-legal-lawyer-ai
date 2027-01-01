@@ -79,11 +79,9 @@ export const readImportText = async (input: E.ImportInput, deps?: PdfDeps): Prom
   return extractImportText(input, { unzip: unzipEntry });
 };
 
-/** The same reader for the final Word check, keeping its marks around the text of page fields. Local only. */
-export const readFinalWordText = async (input: E.ImportInput): Promise<E.ImportResult> => {
-  if (classifyImport(input) === 'pdf') return readImportPdf(input);
-  return extractFinalWordText(input, { unzip: unzipEntry });
-};
+/** The reader for the final Word check: only the body of a Word file, keeping its page-field marks. Local only. */
+export const readFinalWordText = async (input: E.ImportInput): Promise<E.ImportResult> =>
+  extractFinalWordText(input, { unzip: unzipEntry });
 
 /** The most pages the import box reads from a PDF: the reading stream's own limit, so both boxes agree. */
 export const IMPORT_PDF_PAGES = DEFAULT_PAGES_PER_DOCUMENT;

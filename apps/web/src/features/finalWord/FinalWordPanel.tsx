@@ -12,7 +12,7 @@ import './finalWord.css';
 
 /** What the draft side answered: its words, or why they could not be had. */
 export type DraftRead =
-  | { text: string; facts?: readonly string[] }
+  | { text: string; facts?: readonly string[]; names?: readonly string[] }
   | { refusal: 'no_template' | 'not_read' }
   | null;
 
@@ -130,10 +130,11 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
     if ('refusal' in draft) return fail(draft.refusal === 'no_template' ? 'final_word.no_template' : 'final_word.no_draft');
     const { text } = draft;
     const facts = draft.facts ?? [];
+    const names = draft.names;
     checkedDraft.current = text;
     let next: FinalWordDiffResult;
     try {
-      next = compareFinalWord(text, edited.text, { facts });
+      next = compareFinalWord(text, edited.text, { facts, ...(names === undefined ? {} : { names }) });
     } catch {
       return fail('final_word.not_read');
     }

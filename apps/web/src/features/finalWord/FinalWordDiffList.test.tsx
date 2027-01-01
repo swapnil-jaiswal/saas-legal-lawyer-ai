@@ -31,7 +31,7 @@ describe('FinalWordDiffList', () => {
   });
 
   it('lists a check change with its line, and folds other changes', () => {
-    const report = compareFinalWord(PRODUCED, WORD, { facts: [] });
+    const report = compareFinalWord(PRODUCED, WORD, { facts: [], names: ['Meera Kulkarni'] });
     const { container } = render(<FinalWordDiffList report={report} />);
     const items = screen.getAllByRole('listitem');
     expect(items.length).toBeGreaterThanOrEqual(1);

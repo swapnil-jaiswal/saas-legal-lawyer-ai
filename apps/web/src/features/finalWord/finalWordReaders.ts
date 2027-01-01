@@ -178,12 +178,18 @@ const holdsHiddenForm = (value: unknown): boolean => {
   return false;
 };
 
-/** The confirmed facts of the matter, each as the advocate confirmed it, for the final Word diff. */
-export const confirmedFactsOf = (input: ExportInput): ConfirmedFacts => ({
-  facts: input.build.matter.facts
-    .map((fact) => fact.text)
-    .filter((text) => typeof text === 'string' && text.trim() !== ''),
-});
+/** The confirmed facts of the matter and its own list of parties and persons, for the final Word diff. */
+export const confirmedFactsOf = (input: ExportInput): ConfirmedFacts => {
+  const parties = Array.isArray(input.build.matter.parties) ? input.build.matter.parties : [];
+  const names = parties.flatMap((party) => [party.name, ...(Array.isArray(party.aliases) ? party.aliases : [])])
+    .filter((name): name is string => typeof name === 'string' && name.trim() !== '');
+  return {
+    facts: input.build.matter.facts
+      .map((fact) => fact.text)
+      .filter((text) => typeof text === 'string' && text.trim() !== ''),
+    names,
+  };
+};
 
 /**
  * The words the draft's own Word file would hold now. The file is written in memory only: the download checks do not
