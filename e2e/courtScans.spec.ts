@@ -300,7 +300,7 @@ test.describe('prepare scans for filing', () => {
     expect(held.length).toBeLessThanOrEqual(1_000_000);
   });
 
-  test('works on a phone and in Hindi', async ({ page }) => {
+  test('works on a phone in English', async ({ page }) => {
     await setUp(page, 390, 844);
     await openTool(page);
     await addFiles(page);
@@ -313,6 +313,10 @@ test.describe('prepare scans for filing', () => {
     await page.getByRole('button', { name: en('scans.close'), exact: true }).click();
     await page.getByRole('button', { name: en('scans.close_yes') }).click();
     await expect(panelOf(page)).toHaveCount(0);
+  });
+
+  test('works on a phone in Hindi', async ({ page }) => {
+    await setUp(page, 390, 844);
     await openSettings(page);
     await page.getByRole('radiogroup').first().getByRole('radio', { name: hi('settings.lang.hi') }).check();
     await expect(page.locator('html')).toHaveAttribute('lang', 'hi');
