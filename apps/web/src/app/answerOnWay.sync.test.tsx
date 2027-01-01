@@ -166,7 +166,7 @@ const setup = async (o: { aBody?: Record<string, unknown>; bBody?: Record<string
     const ahead = screen.queryByRole('button', { name: 'Go ahead' });
     if (ahead !== null) fireEvent.click(ahead);
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      fireEvent.click(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
       await new Promise((r) => setTimeout(r, 30));
     });
     const held = fetch.held.at(-1);

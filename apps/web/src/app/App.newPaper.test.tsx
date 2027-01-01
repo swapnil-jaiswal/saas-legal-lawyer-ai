@@ -401,7 +401,7 @@ describe('New paper from this case: wiring', () => {
     await settle(20);
     fireEvent.click(screen.getAllByRole('button', { name: /^Draft this section / })[0]!);
     await screen.findByRole('region', { name: 'What will be sent' });
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
     await vi.waitFor(() => expect(fetch.calls.filter((call) => call.url.endsWith('/v1/model'))).toHaveLength(1), { timeout: 5000 });
     await settle(40); // a second, late send must still be counted
     const sent = fetch.calls.filter((call) => call.url.endsWith('/v1/model'));
