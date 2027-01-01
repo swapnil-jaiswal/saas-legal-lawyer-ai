@@ -344,7 +344,7 @@ const draftSectionsHi = async (page: Page, world: World): Promise<void> => {
     await card.getByRole('button', { name: `${hi('stagesix_paper.draft_section')} ${title}`, exact: true }).click();
     const preview = page.getByRole('region', { name: hi('sections.preview.heading') });
     await expect(preview).toBeVisible();
-    await preview.getByRole('button', { name: hi('sections.preview.confirm') }).click();
+    await preview.getByRole('button', { name: hi('sections.preview.confirm') }).first().click();
     await expect.poll(() => modelCalls(world, 'draft_section')).toBe(before + 1);
     expect(world.sent.some((s) => s.body.includes(`"sectionId":"${section.key}"`))).toBe(true);
     if (section.basis) {
