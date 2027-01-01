@@ -45,7 +45,7 @@ export const scansWords: UiCatalogue = {
   // translator: check
   'scans.colour_compare': { en: 'Black and white can lose pencil, stamps and light ink. Compare before you choose.', hi: 'काले और सफ़ेद में पेंसिल, मुहर और हल्की स्याही छूट सकती है। चुनने से पहले दोनों की तुलना करें।' },
   // translator: check
-  'scans.kept_grey_warning': { en: 'Faint print or a stamp may be lost', hi: 'हल्की छपाई या मुहर मिट सकती है' },
+  'scans.kept_grey_warning': { en: 'Check faint print, stamps and signatures before you use black and white', hi: 'ब्लैक एंड व्हाइट चुनने से पहले हल्की छपाई, मुहर और हस्ताक्षर जाँच लें' },
   // translator: check
   'scans.all_bw': { en: 'All pages black and white', hi: 'सभी पृष्ठ काले और सफ़ेद करें' },
   // translator: check
@@ -61,7 +61,7 @@ export const scansWords: UiCatalogue = {
   // translator: check
   'scans.undo_done': { en: 'Undo done: the colours you chose before are back.', hi: 'वापस लिया गया: पहले चुने हुए रंग फिर से हैं।' },
   // translator: check
-  'scans.bw_warning': { en: 'Pale stamps and signatures can vanish in black and white. Look at each page.', hi: 'काले और सफ़ेद में हल्की मुहरें और हस्ताक्षर गायब हो सकते हैं। हर पृष्ठ देख लें।' },
+  'scans.bw_warning': { en: 'Check faint print, stamps and signatures before you use black and white', hi: 'ब्लैक एंड व्हाइट चुनने से पहले हल्की छपाई, मुहर और हस्ताक्षर जाँच लें' },
   // translator: check
   'scans.enlarge': { en: 'See page {n} larger ({colour})', hi: 'पृष्ठ {n} बड़ा देखें ({colour})' },
   // translator: check

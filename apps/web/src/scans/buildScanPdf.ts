@@ -49,17 +49,15 @@ const deflateOf = async (bytes: Uint8Array, deps?: BuildScanDeps): Promise<Uint8
 const pressPage = (
   page: ScanPage, edits: PageEdits, options: ScanOptions, colour: ScanColour, quality: number, deps?: BuildScanDeps,
 ): Promise<Pressed> => oneAtATime(async () => {
-  const kept = { grey: false };
-  const plane = await makeFullPage(page, edits, options.paper, colour, kept);
+  const plane = await makeFullPage(page, edits, options.paper, colour);
   const width = plane.width
   const height = plane.height
   const place = placePicture(width / height, options.paper)
-  const shown: ScanColour = kept.grey ? 'grey' : colour
+  const shown: ScanColour = colour
   const facts: PageFacts = {
     dpi: page.nativeLongSide === null ? null : dpiOf(width, place.width),
     hadText: page.hasText,
     colour: shown,
-    ...(kept.grey ? { keptGrey: true } : {}),
     ...(page.undrawnNote === true ? { undrawnNote: true } : {}),
     ...(page.undrawnField === true ? { undrawnField: true } : {}),
   }

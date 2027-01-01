@@ -12,15 +12,15 @@ export const releasePlane = (plane: GreyPlane): void => {
 
 /** The full-size page, drawn once (one page at a time), edited, and in black and white when chosen. */
 export const fullPagePlane = (
-  page: ScanPage, edits: PageEdits, paper: ScanPaper, colour: ScanColour, kept?: { grey: boolean },
-): Promise<GreyPlane> => oneAtATime(() => makeFullPage(page, edits, paper, colour, kept))
+  page: ScanPage, edits: PageEdits, paper: ScanPaper, colour: ScanColour,
+): Promise<GreyPlane> => oneAtATime(() => makeFullPage(page, edits, paper, colour))
 
 /**
  * The same page, made without asking for the one-at-a-time queue. Only work already inside that queue uses this:
  * the making of a PDF holds the queue from the draw to the saved JPEG or bits, so no preview draws meanwhile.
  */
 export const makeFullPage = async (
-  page: ScanPage, edits: PageEdits, paper: ScanPaper, colour: ScanColour, kept?: { grey: boolean },
+  page: ScanPage, edits: PageEdits, paper: ScanPaper, colour: ScanColour,
 ): Promise<GreyPlane> => {
   const source = await page.render(drawLongSide(page.aspect, edits, paper))
   let out = source
@@ -41,13 +41,8 @@ export const makeFullPage = async (
     out = next
   }
   if (colour === 'black_white') {
-    // Only a page that is clearly plain text is turned black and white; any doubt keeps its grey picture and the caller says so.
-    const doubt = { unsure: false };
-    const binary = toBlackWhite(out, doubt);
-    if (doubt.unsure) {
-      if (kept !== undefined) kept.grey = true;
-      return out;
-    }
+    // Turned black and white only because the advocate chose it for this page; nothing else keeps a page grey.
+    const binary = toBlackWhite(out);
     releasePlane(out);
     return binary;
   }

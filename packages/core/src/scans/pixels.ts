@@ -101,11 +101,11 @@ export const applyEdits = (plane: GreyPlane, edits: PageEdits): GreyPlane => {
   return out
 }
 
-// Black and white. One safe rule decides whether a page may be turned black and white on its own: it must be clearly
-// plain text, almost every pixel near-white or near-black and hardly anything in between (see isPlainText below).
-// Every doubt stays grey. The picture itself is made by asking two questions of each pixel, and either yes makes it
-// black: is it writing (clearly darker than what lies around and under it), or is it the inside of a solid mark
-// (much darker than the paper of its part of the page)? Nothing is ever removed or changed on a grey page.
+// Black and white, only when the advocate chooses it for a page. Nothing detects the kind of page and nothing keeps a
+// page grey on its own: every page stays grey until black and white is chosen. The picture itself is made by asking
+// two questions of each pixel, and either yes makes it black: is it writing (clearly darker than what lies around and
+// under it), or is it the inside of a solid mark (much darker than the paper of its part of the page)? Nothing is
+// ever removed or changed on a grey page.
 
 /** The thickest stroke of writing, as a part of the longer side: about 2.2 mm on a legal page. */
 const STROKE_DIVISOR = 160
@@ -119,14 +119,6 @@ const WRITING_LEVELS = 6
 export const SOLID_SHARE = 0.62
 const BLOCK_DIVISOR = 200
 const BLOCK_MIN = 4
-/** One safe rule for plain text: a pixel at or below NEAR_BLACK is ink, at or above NEAR_WHITE is paper, and a pixel
- * in between may be faint print, a stamp, shading or a shadow. A page is turned black and white on its own only when
- * at most PLAIN_TEXT_SHARE of its pixels lie in between. Every doubt stays grey. The share is zero: even a small
- * pale stamp or a thin hollow stamp outline is made of in-between pixels, so any allowed share could erase a mark
- * from the PDF without the kept-grey warning. A page that stays grey without need is not a fault. */
-export const NEAR_BLACK = 70
-export const NEAR_WHITE = 236
-export const PLAIN_TEXT_SHARE = 0
 /** No paper anywhere on the page: an all-dark page stays dark. */
 export const PAPERLESS_BELOW = 100
 
@@ -234,24 +226,12 @@ export const readGround = (plane: GreyPlane): Ground => {
   return { scale, width, height, small, under, stroke, block, cols, rows, means, paper, brightest: paper.reduce((most, v) => Math.max(most, v), 0) }
 }
 
-/** True only when the page is clearly plain text: almost every pixel near-white or near-black, hardly anything in between. */
-export const isPlainText = (plane: GreyPlane): boolean => {
-  let between = 0
-  for (let i = 0; i < plane.data.length; i += 1) {
-    const v = plane.data[i]!
-    if (v > NEAR_BLACK && v < NEAR_WHITE) between += 1
-  }
-  return between <= plane.data.length * PLAIN_TEXT_SHARE
-}
-
-/** Only 0 and 255: writing on whatever it stands on. When `doubt` is given and the page holds a connected dark or
- * mid-tone area larger than a stroke that is not a scanner's border, its `unsure` is set: the page then stays grey. */
-export const toBlackWhite = (plane: GreyPlane, doubt?: { unsure: boolean }): GreyPlane => {
+/** Only 0 and 255: writing on whatever it stands on. Made only when the advocate chooses black and white. */
+export const toBlackWhite = (plane: GreyPlane): GreyPlane => {
   const { width, height, data } = plane
   const out = new Uint8Array(width * height)
   const ground = readGround(plane)
   if (ground.brightest < PAPERLESS_BELOW) return { width, height, data: out }
-  if (doubt !== undefined && !isPlainText(plane)) doubt.unsure = true
   const { scale, block, cols, rows, paper, under } = ground
   const size = block * scale
   // The paper is smoothed between the middles of the blocks.

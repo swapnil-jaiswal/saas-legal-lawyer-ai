@@ -322,7 +322,7 @@ describe('making waits for the pictures', () => {
   });
   it('shows the loss warning beside All pages black and white', async () => {
     await withPages();
-    expect(screen.getByText('Pale stamps and signatures can vanish in black and white. Look at each page.')).toBeInTheDocument();
+    expect(screen.getByText('Check faint print, stamps and signatures before you use black and white')).toBeInTheDocument();
   });
 });
 describe('making', () => {

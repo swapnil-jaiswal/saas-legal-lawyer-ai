@@ -80,11 +80,11 @@ export const ScansPanel: FC<ScansPanelProps & ScansPanelExtras> = ({ t, title, s
   // The colours each page had before "All pages black and white" was pressed, the pages the advocate touched since,
   // so that Undo changes only the pages whose colour All changed and nobody chose again.
   const [colourUndo, setColourUndo] = useState<{ before: Record<string, ScanColour>; touched: Record<string, true> } | null>(null);
-  // The picture is made with the paper the PDF will use; a test's stand-in takes the same four, and may take the kept flag.
-  const drawPicture = useCallback<PaperPicture>((page, edits, colour, chosen, kept) => (
+  // The picture is made with the paper the PDF will use; a test's stand-in takes the same four.
+  const drawPicture = useCallback<PaperPicture>((page, edits, colour, chosen) => (
     picture === undefined
-      ? pagePicture(page, edits, colour, chosen, kept)
-      : (picture as PaperPicture)(page, edits, colour, chosen, kept)
+      ? pagePicture(page, edits, colour, chosen)
+      : (picture as PaperPicture)(page, edits, colour, chosen)
   ), [picture]);
   const { views, retry } = usePagePictures(store.entries, BOTH, drawPicture, paper);
 

@@ -150,11 +150,9 @@ export const ScanPageCard: FC<ScanPageCardProps> = (props) => {
       <figcaption className="scans__compare-label">{t(one === 'grey' ? 'scans.colour_grey' : 'scans.colour_bw')}</figcaption>
     </figure>
   ));
-  // The safe rule kept this page grey though black and white was chosen by hand: the grey picture is the one shown.
-  // The rule's own fact says so, not a coincidence of two equal previews (a blank white page's two previews match).
+  // Whenever the advocate chooses black and white for this page, the one warning line stands beside the grey picture.
   const greyReady = pictures.grey.status === 'ready' ? pictures.grey.address : null;
-  const keptGrey = colour === 'black_white' && greyReady !== null
-    && pictures.black_white.status === 'ready' && pictures.black_white.keptGrey === true;
+  const chosenBw = colour === 'black_white' && greyReady !== null;
   const button = (action: 'turn_left' | 'turn_right' | 'earlier' | 'later' | 'remove', off: boolean, onClick: () => void) => (
     <button
       type="button"
@@ -187,7 +185,7 @@ export const ScanPageCard: FC<ScanPageCardProps> = (props) => {
         {t('scans.page_from', { name: page.fileName, n: page.pageNumber, total: page.pagesInFile })}
       </p>
       <div className="scans__compare">{compare}</div>
-      {keptGrey && (
+      {chosenBw && (
         <div className="scans__kept-grey" data-testid="scan-kept-grey">
           <span>{t('scans.kept_grey_warning')}</span>
           <img className="scans__img scans__kept-grey-pic" src={greyReady} alt={t('scans.picture_grey_alt', { n })} />

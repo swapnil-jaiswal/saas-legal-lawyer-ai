@@ -37,11 +37,9 @@ describe('a page chosen black and white by hand', () => {
     const { canvas, drawn } = standIn()
     const spy = vi.spyOn(document, 'createElement').mockReturnValue(canvas as unknown as HTMLCanvasElement)
     try {
-      const stamp = (x: number, y: number): boolean => x >= 200 && x < 240 && y >= 400 && y < 440
-      const plane = made(600, 900, (x, y) => (stamp(x, y) ? 232 : PAPER))
-      const kept = { grey: false }
-      await pagePicture(pageOf(plane), NO_EDITS, 'black_white', 'legal', kept)
-      expect(kept.grey).toBe(false)
+      const stamp = (x: number, y: number): boolean => x >= 70 && x < 90 && y >= 130 && y < 150
+      const plane = made(200, 300, (x, y) => (stamp(x, y) ? 232 : PAPER))
+      await pagePicture(pageOf(plane), NO_EDITS, 'black_white', 'legal')
       const red = (drawn[0] ?? []).filter((_, i) => i % 4 === 0)
       expect(red.every((v) => v === 0 || v === 255)).toBe(true)
     } finally {
@@ -53,11 +51,9 @@ describe('a page chosen black and white by hand', () => {
     const { canvas, drawn } = standIn()
     const spy = vi.spyOn(document, 'createElement').mockReturnValue(canvas as unknown as HTMLCanvasElement)
     try {
-      const isInk = (x: number, y: number): boolean => x >= 60 && x < 540 && y >= 90 && y < 810 && x % 18 < 3 && y % 54 < 14
-      const plane = made(600, 900, (x, y) => (isInk(x, y) ? INK : PAPER))
-      const kept = { grey: false }
-      await pagePicture(pageOf(plane), NO_EDITS, 'black_white', 'legal', kept)
-      expect(kept.grey).toBe(false)
+      const isInk = (x: number, y: number): boolean => x >= 20 && x < 180 && y >= 30 && y < 270 && x % 18 < 3 && y % 54 < 14
+      const plane = made(200, 300, (x, y) => (isInk(x, y) ? INK : PAPER))
+      await pagePicture(pageOf(plane), NO_EDITS, 'black_white', 'legal')
       const red = (drawn[0] ?? []).filter((_, i) => i % 4 === 0)
       expect(red.some((v) => v === 0)).toBe(true)
       expect(red.every((v) => v === 0 || v === 255)).toBe(true)

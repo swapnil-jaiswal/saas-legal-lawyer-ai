@@ -110,8 +110,8 @@ describe('the colour of the pages', () => {
     expect(keys([page(300, false, { colour: 'grey' }), page(300, false, { colour: 'grey' })])).toEqual(['scans.report.colour_grey'])
     expect(keys([page(300, false, { colour: 'black_white' }), page(300, false, { colour: 'black_white' })])).toEqual(['scans.report.colour_bw'])
   })
-  it('warns that pale stamps and signatures can vanish when any page is black and white', () => {
-    const warning = 'Pale stamps and signatures can vanish in black and white. Look at each page.'
+  it('warns to check faint print, stamps and signatures when any page is black and white', () => {
+    const warning = 'Check faint print, stamps and signatures before you use black and white'
     expect(said(facts([page(300, false, { colour: 'black_white' })]))).toContain(warning)
     expect(said(facts([page(300, false, { colour: 'grey' }), page(300, false, { colour: 'black_white' })]))).toContain(warning)
     expect(translate('hi', 'scans.bw_warning')).toMatch(/[\u0900-\u097F]/)
