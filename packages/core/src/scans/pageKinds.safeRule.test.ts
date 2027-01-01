@@ -97,6 +97,20 @@ describe('one safe rule for plain text', () => {
     }
   })
 
+  it('a small pale stamp inside the page -> grey at three sizes', () => {
+    for (const [W, H] of SIZES) {
+      const stamp = (x: number, y: number): boolean => x >= 200 && x < 240 && y >= 400 && y < 440
+      expect(staysGrey(made(W, H, (x, y) => (stamp(x, y) ? 232 : PAPER))), `${W}x${H}`).toBe(true)
+    }
+  })
+
+  it('a small pale stamp touching the page edge -> grey at three sizes', () => {
+    for (const [W, H] of SIZES) {
+      const stamp = (x: number, y: number): boolean => x >= 0 && x < 40 && y >= 400 && y < 440
+      expect(staysGrey(made(W, H, (x, y) => (stamp(x, y) ? 232 : PAPER))), `${W}x${H}`).toBe(true)
+    }
+  })
+
   it('a grey shaded fill -> grey at three sizes', () => {
     for (const [W, H] of SIZES) {
       const fill = (x: number, y: number): boolean => x >= W * 0.2 && x < W * 0.8 && y >= H * 0.3 && y < H * 0.6
