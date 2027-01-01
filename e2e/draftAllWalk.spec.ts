@@ -23,6 +23,7 @@ const KEYS: Record<string, string> = {
   'Steps of the brief': 'stagesix_brief.rail_label', 'Draft all': 'sections.draft_all.button',
   'Draft all sections': 'sections.draft_all.title', 'Confirm and send all': 'sections.draft_all.confirm',
   'Go on': 'sections.draft_all.go_on', 'Go on without': 'sections.draft_all.without_judgments',
+  'Run context note': 'sections.draft_all.context_new',
   'All the chosen sections are drafted.': 'sections.draft_all.done',
 };
 
@@ -66,7 +67,7 @@ const draftSections = async (page: Page, lang: 'en' | 'hi', title: string): Prom
   await page.getByLabel(L('Bare facts')).fill(FACT);
   await page.getByRole('button', { name: L('Check what will be sent') }).click();
   const sheet = page.getByRole('dialog');
-  await sheet.getByRole('button', { name: L('Confirm and send') }).click();
+  await sheet.getByRole('button', { name: L('Confirm and send') }).first().click();
   await expect(sheet).toBeHidden();
   await expect.poll(() => world.sent.filter((s) => s.body.includes('"task":"extract"')).length).toBe(1);
   await tab('Brief');
@@ -93,16 +94,18 @@ const draftSections = async (page: Page, lang: 'en' | 'hi', title: string): Prom
   // No judgment carries a marked passage, so the run asks once before Grounds; go on without them.
   await expect(panel.getByRole('button', { name: L('Go on without') })).toBeVisible({ timeout: 30_000 });
   await panel.getByRole('button', { name: L('Go on without') }).click();
+  // Facts is drafted first; Grounds carries that new text in its context and the run goes on without a pause.
   // The run stops at the sworn verification because the facts and the affidavit carry no basis yet. Finished
-  // sections are kept, and the panel offers the next section without sending it.
+  // sections are kept, and the panel offers Go on.
   await expect(panel.getByRole('button', { name: L('Go on') })).toBeVisible({ timeout: 30_000 });
-  const nextLabel = translate(lang, 'sections.draft_all.next_section', { section: '' }).replace(/\s*:\s*$/, '');
-  await expect(panel.getByRole('button', { name: new RegExp(`^\\s*${nextLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) })).toBeVisible();
+  // The preview stops at the sworn verification because the facts and the affidavit carry no basis yet. Choose it on
+  // both cards before the remaining sections are sent.
   const basis = L('Basis of verification');
   const knowledge = L('Personal knowledge');
   await page.getByRole('region', { name: L('Facts') }).getByRole('combobox', { name: basis }).selectOption({ label: knowledge });
   await page.getByRole('region', { name: L('Affidavit') }).getByRole('combobox', { name: basis }).selectOption({ label: knowledge });
   await panel.getByRole('button', { name: L('Go on') }).click();
+  await expect(panel.getByRole('button', { name: L('Confirm and send all') })).toBeVisible({ timeout: 30_000 });
   await panel.getByRole('button', { name: L('Confirm and send all') }).click();
   await expect(panel.getByText(L('All the chosen sections are drafted.'))).toBeVisible({ timeout: 30_000 });
   expect(world.sent.filter((s) => s.body.includes('"task":"draft_section"')).length).toBe(6);

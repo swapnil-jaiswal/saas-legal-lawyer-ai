@@ -30,6 +30,7 @@ import type { IsoDate, IsoDateTime } from '@arzi/core/types';
 import type { DocumentId, MatterBodyV1 } from '@arzi/core/matter';
 import { sectionsOf } from '@arzi/core/printedTexts';
 import { revisionInForce } from '@arzi/core/sections';
+import { sharedWordKeepsOwnMark } from '@arzi/core/paperLayout';
 import type {
   Authority,
   AuthorityEntry,
@@ -467,7 +468,8 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     listedIds.current = ids;
   }, [matter.authorities]);
 
-  const map = useMemo(() => core.buildMaskMapFromParties(matter.parties), [core, matter.parties]);
+  const map = useMemo(() => core.buildMaskMapFromParties(matter.parties,
+    { sharedWordOwnToken: sharedWordKeepsOwnMark({ paperLayout: matter.paperLayout }) }), [core, matter.parties, matter.paperLayout]);
   const holdOfText = useMemo(() => heldTextReader(map, matter.parties), [map, matter.parties]);
 
   const byId = useCallback((authorityId: string): AuthorityEntry | undefined =>
@@ -1275,7 +1277,8 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
         return { ok: false, status: 0, code: 'unmasked_name', message: asked ? '' : t('case_names.answer_first'), retryable: true };
       }
       searchMap = withLeaveSkip(guarded.added.length > 0
-        ? core.buildMaskMapFromParties(guarded.matter.parties) : map, guarded.leave);
+        ? core.buildMaskMapFromParties(guarded.matter.parties,
+          { sharedWordOwnToken: sharedWordKeepsOwnMark(guarded.matter) }) : map, guarded.leave);
     }
     const built = build('search', { query, page }, searchMap);
     if (!built.ok) {
@@ -1865,7 +1868,8 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       setChecksError(t('case_register.name_added', { names: guarded.added.join(', ') }));
     }
     // The same walk as the check itself, so the preview is the exact masked body that would go.
-    const guardedMap = withLeaveSkip(core.buildMaskMapFromParties(guarded.matter.parties), guarded.leave);
+    const guardedMap = withLeaveSkip(core.buildMaskMapFromParties(guarded.matter.parties,
+      { sharedWordOwnToken: sharedWordKeepsOwnMark(guarded.matter) }), guarded.leave);
     const requestMap = withLeaveSkip(withRequestHidden(guardedMap, null, guarded.matter, guarded.request), guarded.leave);
     const body = build('model', guarded.request, requestMap);
     return body.ok ? { ok: true, text: body.body.json } : { ok: false, message: body.message };

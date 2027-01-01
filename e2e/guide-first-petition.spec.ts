@@ -166,6 +166,8 @@ test('the guide from sign-in to the backup, step by step', async ({ page }) => {
   await page.getByLabel('Place', { exact: true }).fill('Invented Qorvath');
   await page.getByLabel('Date', { exact: true }).fill('10 February 2027');
   await page.getByLabel('Date', { exact: true }).blur();
+  // A new writ petition states whether an earlier petition was filed; the download stops while it states nothing.
+  await page.getByRole('radio', { name: 'No earlier petition was filed', exact: true }).check();
 
   // Minutes 8 to 10: read the masked text.
   await openStep(page, 'The order and the facts');
@@ -180,7 +182,7 @@ test('the guide from sign-in to the backup, step by step', async ({ page }) => {
     await expect(exactText).not.toContainText(part);
   }
   await expect(sheet.getByText('Names not masked', { exact: true })).toHaveCount(0);
-  await sheet.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Confirm and send', exact: true }).first().click();
   await expect(sheet).toBeHidden();
   await expect.poll(() => modelCalls(world, 'extract')).toBe(1);
 
@@ -246,6 +248,8 @@ test('the guide from sign-in to the backup, step by step', async ({ page }) => {
   await selectInJudgment(page, PASSAGE);
   await page.getByRole('button', { name: 'Mark passage', exact: true }).click();
   await expect(page.getByRole('list', { name: 'Marked passages' })).toContainText(PASSAGE);
+  await expect(page.getByText('Marked, but not yet in your petition.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Revise Grounds using this passage', exact: true })).toBeVisible();
 
   // Redraft Grounds now that a marked passage is on the list, so the paragraph carries a citation.
   await openTab(page, 'Draft');

@@ -99,7 +99,7 @@ const setUp = async (page: Page, width: number, height: number, questions: reado
   await page.getByRole('button', { name: 'Check what will be sent' }).click();
   const sheet = page.getByRole('dialog');
   await expect(sheet.getByRole('heading', { name: 'This is what will be sent' })).toBeVisible();
-  await sheet.getByRole('button', { name: 'Confirm and send' }).click();
+  await sheet.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect(sheet).toBeHidden();
   await openTab(page, 'Entry');
   await openStep(page, 'Check facts and dates');

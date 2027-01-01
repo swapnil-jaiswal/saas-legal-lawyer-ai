@@ -11,9 +11,9 @@ import { BLANK_DETAIL, partyLabel } from '../parts'
 import { hasDraftText } from '../visibleText'
 import { realParties } from '../hiddenWords'
 import { formatPaperDate, paperChoicesOf, paperTemplate } from '../paperChoices'
-import type { BuildVakalatnamaFn } from './contract'
+import type { BuildVakalatnamaFn, VakalatnamaClientKind } from './contract'
 import { causeTitleContextFor, type CauseTitleContext } from '../causeTitleContext'
-import { understoodAgeOf, vakalatnamaClients } from './fields'
+import { clientAgeConflict, clientKindOf, vakalatnamaClients } from './fields'
 import { VAKALATNAMA_WORDING } from './wording'
 
 const SIGN_LINE = '_'.repeat(20)
@@ -121,10 +121,17 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
   // A minor with nobody typed to sign is named through a blank, here and on the signing line.
   const signer = signatory === '' ? undefined : chosen.find((p) => p.id === fields.signatoryFor)
   const signedThrough = (text: string): string => fill(W.through, { who: text, signatory })
+  // A minor, and a client whose age is not answered, print through a blank guardian; never an unqualified signature.
+  // A stored adult choice that contradicts an understood age under 18 prints the blank too, until one of them moves.
+  const kindOf = (p: Party): VakalatnamaClientKind => clientKindOf(m, p, fields, build.now)
+  const needsThrough = (p: Party): boolean => {
+    const kind = kindOf(p)
+    return kind === 'minor' || kind === 'not_answered' || clientAgeConflict(m, p, fields, build.now)
+  }
   const listed = chosen.map((p, at) => {
     const text = chosen.length > 1 ? `(${numeral(at + 1)}) ${described(p)}` : described(p)
     if (p.id === signer?.id) return signedThrough(text)
-    return (understoodAgeOf(p, build.now) ?? 99) < 18 ? fill(W.through, { who: text, signatory: BLANK_DETAIL }) : text
+    return needsThrough(p) ? fill(W.through, { who: text, signatory: BLANK_DETAIL }) : text
   })
   const clientsText = chosen.length === 0 ? BLANK_DETAIL : joinList(listed, W.and)
 
@@ -189,7 +196,7 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
   // with no signatory prints "through" and a blank, never the minor alone.
   const signers = chosen.length === 0 ? [BLANK_DETAIL]
     : chosen.map((p) => (p.id === signer?.id ? signedThrough(p.name.trim())
-      : (understoodAgeOf(p, build.now) ?? 99) < 18 ? fill(W.through, { who: p.name.trim(), signatory: BLANK_DETAIL }) : p.name.trim()))
+      : needsThrough(p) ? fill(W.through, { who: p.name.trim(), signatory: BLANK_DETAIL }) : p.name.trim()))
   for (const name of signers) {
     blocks.push(paragraph(`${W.clientSigns}: ${SIGN_LINE}`, { keep: true }), paragraph(name))
   }

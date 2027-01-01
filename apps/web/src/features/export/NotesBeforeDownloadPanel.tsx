@@ -178,6 +178,7 @@ export const IMPUGNED_ORDER_BOX = 'impugned-order-text'
  * draws simply leaves the reader on the step or the tab that holds the place.
  */
 export const noteAnchor = (note: DownloadNote): string => {
+  if (note.kind === 'notice_opening_printed') return 'notice-opening-question'
   if (note.sectionId === 'party_register') return note.itemId === null ? 'party-register-add' : `party-edit-${note.itemId}`
   if (note.sectionId === 'impugned_order') return IMPUGNED_ORDER_BOX
   if (note.sectionId === 'list_of_dates') return note.itemId === null ? 'chronology-add' : `chronology-written-${note.itemId}`

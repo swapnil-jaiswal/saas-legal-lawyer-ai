@@ -68,7 +68,7 @@ test('a failed call counts no draft, and the meter is read again with no reload'
   // Stage 6 shows the confirmation as the "Check what will be sent" sheet, not a tab.
   const sheet = page.getByRole('dialog');
   await expect(sheet.getByRole('heading', { name: 'This is what will be sent' })).toBeVisible();
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).first().click();
 
   // The call was made and the relay was asked about the month again, without the page being loaded again.
   await expect.poll(() => modelCalls).toBe(1);

@@ -157,15 +157,15 @@ describe('gf244: amount checks in the demand', () => {
       } as MatterBodyV1['sections'],
     })
 
-  it('warns that the amounts differ on a minus before the mark', () => {
+  it('lets a minus before the mark wait for the advocate', () => {
     const m = demand('Please pay -₹50,000 within 15 days of the receipt of this notice.', '50,000')
-    expect(item(gateOf(m), 'cheque_demand_amount')).toEqual({ id: 'cheque_demand_amount', status: 'warn',
-      detail: ['50,000', '-50,000'] })
+    expect(item(gateOf(m), 'cheque_demand_amount')).toEqual({ id: 'cheque_demand_amount', status: 'block',
+      detail: ['cheque_compare', '50,000', '-50,000'] })
   })
 
-  it('warns on a sum in words in brackets beside the figure', () => {
+  it('lets a figure with another sum in words in brackets wait', () => {
     const m = demand('Please pay Rs. 50,000 (Rupees Sixty Thousand only) within 15 days of the receipt of this notice.', '50,000')
-    expect(item(gateOf(m), 'cheque_demand_amount')?.status).toBe('warn')
+    expect(item(gateOf(m), 'cheque_demand_amount')?.status).toBe('block')
   })
 
   it('does not read rs inside another word as a currency mark', () => {

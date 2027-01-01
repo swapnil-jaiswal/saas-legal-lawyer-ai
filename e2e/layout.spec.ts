@@ -10,7 +10,7 @@ import { inflateRawSync } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
 import { readZipEntry } from '../apps/web/src/export/zip';
 import {
-  addParty, BARE_FACTS, fakeWorld, NAME_A, NAME_B, openNewDraft, openStep, openTab, signIn,
+  addParty, BARE_FACTS, fakeWorld, fillRequiredSections, NAME_A, NAME_B, openNewDraft, openStep, openTab, signIn,
 } from './fixtures/flow';
 
 const inflate = async (b: Uint8Array): Promise<Uint8Array> => new Uint8Array(inflateRawSync(b));
@@ -29,7 +29,8 @@ const openPaperFold = async (page: Page): Promise<void> => {
 
 const downloadDocument = async (page: Page): Promise<string> => {
   await openTab(page, 'Check and download');
-  // Case details are left blank on these papers, so they still stand open: the deliberate "Download anyway" asks once.
+  // One filled section is left drafted and not approved, so the paper still stands open and the deliberate
+  // "Download anyway" asks once; blank case details do not keep a paper open.
   const button = page.getByRole('button', { name: 'Download anyway', exact: true });
   await expect(page.getByRole('button', { name: 'Download Word file', exact: true })).toHaveCount(0);
   await expect(button).toBeEnabled();
@@ -64,6 +65,9 @@ test('a new writ petition defaults to Legal paper and A4 can still be chosen', a
   await openStep(page, 'The order and the facts');
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
   await page.getByLabel('Bare facts').blur();
+  // A new draft stops while a required section is empty; give the required sections text, leaving one drafted and
+  // not approved so the paper still stands open (blank case details do not keep a paper open).
+  await fillRequiredSections(page, 'Invented legal default writ', { leaveOneUnapproved: true });
 
   // A new writ petition starts on Legal, the standard paper of a new document, on the screen and in the file.
   await openTab(page, 'Check and download');
@@ -91,6 +95,9 @@ test('changing margins and Reset to court default works, and the Word file carri
   await openStep(page, 'The order and the facts');
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
   await page.getByLabel('Bare facts').blur();
+  // A new draft stops while a required section is empty; give the required sections text, leaving one drafted and
+  // not approved so the paper still stands open (blank case details do not keep a paper open).
+  await fillRequiredSections(page, 'Invented margins writ', { leaveOneUnapproved: true });
 
   await openTab(page, 'Check and download');
   await openPaperFold(page);

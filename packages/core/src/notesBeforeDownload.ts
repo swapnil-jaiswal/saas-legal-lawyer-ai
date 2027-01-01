@@ -46,7 +46,7 @@ import type { DocQuestion } from './doctype'
 import { verificationRefIdsFor } from './buildDocument'
 import { paragraphLabels } from './paragraphLabels'
 import { isNewPaperLayout } from './paperLayout'
-import { noticeBodyTypedOpening } from './noticeParties'
+import { noticeBodyTypedOpening, noticeOpeningFound, noticeOpeningPrintsTo, noticeOpeningWanted } from './noticeParties'
 
 // ---- what a note is -----------------------------------------------------------------------------------------------
 
@@ -1029,12 +1029,23 @@ const noticeOpeningNotes = (m: MatterBodyV1, document: DocumentId): Draft[] => {
   const typed = noticeBodyTypedOpening(m)
   const paragraphs = revisionInForce(m.sections.notice_body)?.paragraphs ?? []
   const missedGreeting = hasMissedGreeting(paragraphs, typed)
-  if (!typed.openingLike && !missedGreeting) return []
-  const detail = typed.dateLine !== null && typed.salutationLine !== null
+  // A part the advocate asked to print Arzi's own line for is no longer left out, so the note does not speak of it.
+  const dateLeftOut = typed.dateLine !== null && !noticeOpeningWanted(m, 'date')
+  const salutationLeftOut = typed.salutationLine !== null && !noticeOpeningWanted(m, 'greeting')
+  // A 'To,' line or a serving sentence typed in the body is still named by the general note ('detail' empty).
+  // A "To," at the start of a later line inside a paragraph is paired with Arzi's own addressee block only while
+  // that block prints; choosing 'keep' leaves it out, so no note speaks of a printed block then.
+  const found = noticeOpeningFound(m)
+  const toAtParagraphStart = found.to && found.toAtParagraphStart
+  const toDuplicated = found.to && !found.toAtParagraphStart && noticeOpeningPrintsTo(m)
+  const otherLike = typed.openingLike && (toAtParagraphStart || found.opening || toDuplicated
+    || (typed.dateLine === null && typed.salutationLine === null && !found.to))
+  if (!dateLeftOut && !salutationLeftOut && !missedGreeting && !otherLike) return []
+  const detail = dateLeftOut && salutationLeftOut
     ? (missedGreeting ? 'date_salutation_greeting' : 'date_salutation')
-    : typed.dateLine !== null ? (missedGreeting ? 'date_greeting' : 'date')
-      : typed.salutationLine !== null ? (missedGreeting ? 'salutation_greeting' : 'salutation')
-        : missedGreeting ? 'greeting' : ''
+    : dateLeftOut ? (missedGreeting ? 'date_greeting' : 'date')
+      : salutationLeftOut ? (missedGreeting ? 'salutation_greeting' : 'salutation')
+        : missedGreeting ? 'greeting' : toDuplicated ? 'to' : ''
   return [noteOf(document, 'notice_opening_printed', 'Body of the notice', 'notice_body', null, detail,
     paragraphs.map((paragraph) => paragraph.text).join('\n'))]
 }

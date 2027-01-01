@@ -5,7 +5,7 @@
 // faked (fixtures/flow.ts).
 import { stat } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
-import { BARE_FACTS, fakeWorld, NAME_A, NAME_B, NAME_PARTS, signedInReady } from './fixtures/flow';
+import { BARE_FACTS, fakeWorld, fillRequiredSections, NAME_A, NAME_B, NAME_PARTS, signedInReady } from './fixtures/flow';
 
 const SIGN_IN_BUTTON = /Sign in with Google \(test\)/;
 const SAME_STOP_LIMIT = 8;
@@ -237,8 +237,11 @@ test('keyboard only: sign in, new draft, facts, questions, one section, approve,
   await expectFocusKept(page, 'the focus is not lost when the section is approved');
 
   // 10. Check and download, reached by arrow keys on the tab list; the Word file downloads with Enter. The paper
-  // still stands open (case details left blank), so the screen offers the deliberate "Download anyway", which asks
-  // once before it makes the file; a ready paper offers the plain "Download Word file" instead.
+  // still stands open (one filled section is left drafted and not approved), so the screen offers the deliberate
+  // "Download anyway", which asks once before it makes the file; a ready paper offers the plain "Download Word file"
+  // instead. A new draft stops while a required section is empty; give the required sections text, one unapproved.
+  // Blank case details do not keep a paper open.
+  await fillRequiredSections(page, title, { leaveOneUnapproved: true });
   await openTabByKeyboard(page, 'Check and download');
   await expect(page.getByRole('heading', { name: 'Export', exact: true })).toBeVisible();
   await walkTo(page, /^button "Download anyway"$/, { max: 80 });

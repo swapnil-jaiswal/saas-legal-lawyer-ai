@@ -220,6 +220,10 @@ export const notesBeforeDownloadWords: UiCatalogue = {
     en: "The body has its own date line and salutation, so the app uses them. The greeting you typed stays in the body after them, so two greetings print. Remove one of them.",
     hi: 'पाठ में ही अपनी दिनांक पंक्ति और संबोधन है, इसलिए ऐप उन्हीं को प्रयोग करता है। आपने जो संबोधन लिखा है वह उनके बाद पाठ में रहता है, इसलिए दो संबोधन छपते हैं। इनमें से एक हटा दें।', // translator: check
   },
+  'notes_before_download.kind.notice_opening_printed.to': {
+    en: 'The body has its own "To," line inside a paragraph, and the app prints its addressee block beside it, so the "To," line prints twice. Remove one of them.',
+    hi: 'पाठ के एक अनुच्छेद में ही "प्रति," पंक्ति है और ऐप उसके साथ अपना प्रति-खंड भी छापता है, इसलिए "प्रति," पंक्ति दो बार छपती है। इनमें से एक हटा दें।', // translator: check
+  },
   'notes_before_download.kind.notice_opening_printed.greeting': {
     en: 'The greeting you typed stays in the body after the printed salutation, so two greetings print. Remove one of them.',
     hi: 'आपने जो संबोधन लिखा है वह छपे हुए संबोधन के बाद पाठ में रहता है, इसलिए दो संबोधन छपते हैं। इनमें से एक हटा दें।',

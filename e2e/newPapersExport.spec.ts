@@ -40,6 +40,8 @@ const FILED_UNDER = 'Filed under (section, order or rule, and the Act)';
 const FILED_UNDER_ANSWER = 'Invented provision of the Invented Act';
 /** Typed without a name or a number, so the masking check has nothing to hold the send for. */
 const BAIL_FIR = 'the FIR given to the advocate, with its date';
+// The first party swears the affidavit: its opening line prints these from the party register.
+const DEPONENT_PARTICULARS = { age: 'Invented age 41', parentage: 'son of Invented Father', address: 'Invented Lane' };
 const APPLICATION_SECTIONS = [['Application', 'application'], ['Prayer', 'application_prayer'],
   ['Affidavit in support', 'application_affidavit']] as const;
 // The prayer is argument, not fact: its card asks for no basis of verification.
@@ -127,13 +129,23 @@ const open = async (page: Page, paper: Paper): Promise<World> => {
   return world;
 };
 
-const addSide = async (page: Page, name: string, role: string): Promise<void> => {
+const addSide = async (page: Page, name: string, role: string,
+  particulars?: { age: string; parentage: string; address: string }): Promise<void> => {
   await openStep(page, 'Parties');
   await page.getByRole('button', { name: 'Add party' }).click();
   const sheet = page.getByRole('dialog');
   await expect(sheet).toBeVisible();
   await page.getByLabel('Choose the role').last().selectOption({ label: role });
   await page.getByLabel('Name', { exact: true }).last().fill(name);
+  // Age, parentage and address live in the sheet's fold, which starts closed.
+  if (particulars !== undefined) {
+    const fold = sheet.getByRole('button', { name: 'Address and other details' });
+    if ((await fold.getAttribute('aria-expanded')) !== 'true') await fold.click();
+    await expect(fold).toHaveAttribute('aria-expanded', 'true');
+    await page.getByLabel('Age', { exact: true }).last().fill(particulars.age);
+    await page.getByLabel('Parentage (for example son of ...)', { exact: true }).last().fill(particulars.parentage);
+    await page.getByLabel('Address', { exact: true }).last().fill(particulars.address);
+  }
   await sheet.getByRole('button', { name: 'Close' }).click();
   await expect(sheet).toBeHidden();
 };
@@ -146,13 +158,16 @@ const runPaper = async (page: Page, paper: Paper): Promise<void> => {
   await page.setViewportSize({ width: 1280, height: 1800 });
   const world = await open(page, paper);
 
-  await addSide(page, NAME_A, paper.roles[0]);
+  await addSide(page, NAME_A, paper.roles[0], DEPONENT_PARTICULARS);
   await addSide(page, NAME_B, paper.roles[1]);
 
   if (paper.dates !== undefined) {
     await openStep(page, 'Court and counsel');
     for (const [label, value] of Object.entries(paper.dates)) await page.getByLabel(label, { exact: true }).fill(value);
   }
+  // The first party (the applicant, or the petitioner) swears the affidavit.
+  await openStep(page, 'Court and counsel');
+  await page.getByLabel('Deponent', { exact: true }).fill(NAME_A);
 
   await openStep(page, 'Questions about the case');
   for (const [label, value] of Object.entries(paper.answers)) {
@@ -168,7 +183,7 @@ const runPaper = async (page: Page, paper: Paper): Promise<void> => {
   await page.getByRole('button', { name: 'Check what will be sent' }).click();
   const sheet = page.getByRole('dialog');
   await expect(sheet.getByRole('heading', { name: 'This is what will be sent' })).toBeVisible();
-  await sheet.getByRole('button', { name: 'Confirm and send' }).click();
+  await sheet.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect(sheet).toBeHidden();
   await expect.poll(() => modelCalls(world, 'extract')).toBe(1);
 
@@ -188,7 +203,7 @@ const runPaper = async (page: Page, paper: Paper): Promise<void> => {
     const card = page.getByRole('region', { name: title, exact: true });
     await card.getByRole('button', { name: 'Draft this section' }).click();
     await expect(page.getByRole('region', { name: 'What will be sent' })).toBeVisible();
-    await page.getByRole('button', { name: 'Confirm and send' }).click();
+    await page.getByRole('button', { name: 'Confirm and send' }).first().click();
     await expect.poll(() => modelCalls(world, 'draft_section')).toBe(before + 1);
     expect(world.sent.some((s) => s.body.includes(`"sectionId":"${key}"`))).toBe(true);
     // A later sworn section is blocked until the paragraphs before it have a basis, so each one that asks gets its
@@ -200,6 +215,9 @@ const runPaper = async (page: Page, paper: Paper): Promise<void> => {
       await expect(bases.first()).toBeVisible();
       for (const select of await bases.all()) await select.selectOption({ label: en('sections.basis.records') });
     }
+    // An unapproved section leaves the verdict Not ready, so the walk approves each section it drafted.
+    await card.getByRole('button', { name: en('sections.approve'), exact: true }).click();
+    await expect(card.getByRole('button', { name: en('sections.approved'), exact: true })).toBeVisible({ timeout: 15_000 });
   }
 
   await openTab(page, 'Export');

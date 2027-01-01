@@ -13,8 +13,9 @@ import { hasVisibleText } from '../visibleText'
 import { readWrittenDate } from '../notesBeforeDownload'
 import { MONTH_NAMES, MONTH_NAMES_HI } from '../monthNames'
 import { hasDraftText } from '../visibleText'
-import { FIELD_PREFIX, type ReadVakalatnamaFieldsFn, type VakalatnamaFields, type VakalatnamaGap, type VakalatnamaGapsFn,
-  type WriteVakalatnamaFieldFn } from './contract'
+import { isNewPaperLayout } from '../paperLayout'
+import { FIELD_PREFIX, type ReadVakalatnamaFieldsFn, type VakalatnamaClientKind, type VakalatnamaFields, type VakalatnamaGap,
+  type VakalatnamaGapsFn, type WriteVakalatnamaFieldFn } from './contract'
 
 const ROLE_ORDER: readonly PartyRole[] = ['petitioner', 'respondent', 'proforma_respondent']
 const TICKS: ReadonlySet<string> = new Set(['settle', 'money', 'witness'])
@@ -204,10 +205,41 @@ export const vakalatnamaRoleNotChosen = (matter: MatterBodyV1): string | null =>
   return waiting[0]?.name.trim() ?? null
 }
 
+const isClientKind = (value: unknown): value is VakalatnamaClientKind =>
+  value === 'adult' || value === 'minor' || value === 'not_answered'
+
+/** The choice a client starts from when the advocate has not chosen one: an understood age sets it, an age that
+ * cannot be read asks (not answered), and an empty age box keeps the older reading and signs personally. */
+export const startingClientKind = (p: Party, today: Date | string = new Date().toISOString()): VakalatnamaClientKind => {
+  if ((p.age ?? '').trim() === '') return 'adult'
+  const age = understoodAgeOf(p, today)
+  if (age === null) return 'not_answered'
+  return age < 18 ? 'minor' : 'adult'
+}
+
+/** The choice that decides this client's line on the paper and its gaps. A new draft (paperLayout 2) reads the stored
+ * choice, else the age; an old draft keeps the age reading it was written with. */
+export const clientKindOf = (matter: MatterBodyV1, p: Party, fields: VakalatnamaFields,
+  today: Date | string = new Date().toISOString()): VakalatnamaClientKind => {
+  if (!isNewPaperLayout(matter)) return (understoodAgeOf(p, today) ?? 99) < 18 ? 'minor' : 'adult'
+  const stored = fields.clientKinds[p.id]
+  return isClientKind(stored) ? stored : startingClientKind(p, today)
+}
+
+/** A stored choice of adult while the age box reads as under 18. */
+export const clientAgeConflict = (matter: MatterBodyV1, p: Party, fields: VakalatnamaFields,
+  today: Date | string = new Date().toISOString()): boolean => {
+  if (!isNewPaperLayout(matter) || fields.clientKinds[p.id] !== 'adult') return false
+  const age = understoodAgeOf(p, today)
+  return age !== null && age < 18
+}
+
 // The minors who are ticked and have no signatory typed for them: each needs a guardian or next friend to sign.
 export const unguardedMinors = (matter: MatterBodyV1, fields: VakalatnamaFields,
   today: Date | string = new Date().toISOString()): Party[] =>
-  vakalatnamaClients(matter).filter((p) => fields.clients.includes(p.id) && (understoodAgeOf(p, today) ?? 99) < 18
+  vakalatnamaClients(matter).filter((p) => fields.clients.includes(p.id)
+    && (isNewPaperLayout(matter) ? clientKindOf(matter, p, fields, today) === 'minor'
+      : (understoodAgeOf(p, today) ?? 99) < 18)
     && !(fields.signatory.trim() !== '' && fields.signatoryFor === p.id))
 
 type StartingSide = 'petitioner' | 'respondent' | 'added' | 'none'
@@ -238,17 +270,24 @@ const SIDE_RE: Readonly<Record<CounselWord, RegExp>> = {
   non_applicant: /^(?:non[\s-]*applicants?|अनावेदक)(?![\p{L}\p{M}])/iu,
 }
 const NUM_WORD = /^(?:nos?|no|numbers?|नं|सं|संख्या)\.?/iu
+// A new draft reads the number word whole (संख्या before सं) and reads Devanagari digits as numbers.
+const NUM_WORD_STRICT = /^(?:numbers?|nos?|no|संख्या|सं|नं)(?![\p{L}\p{M}])\.?/iu
+const latinDigits = (text: string): string =>
+  text.replace(/[\u0966-\u096F]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
 const LIST_SEP = /^[\s,;&/]+/u
 const LIST_AND = /^(?:and|व|और)(?![\p{L}\p{M}])/iu
 const RANGE_JOIN = /^(?:to|से|-|–)\s*/iu
 
 // The numbers at the end of the phrase: empty list when nothing follows the side word, null when the tail is not
 // purely a plain list or range of numbers.
-const numberTail = (tail: string, word: CounselWord): readonly number[] | null => {
-  const text = tail.trim().replace(/\.$/, '').trim()
+const numberTail = (tail: string, word: CounselWord, strict = false): readonly number[] | null => {
+  const raw = tail.trim().replace(/\.$/, '').trim()
+  const text = strict ? latinDigits(raw) : raw
   if (text === '') return []
   const numbers: number[] = []
   const sideRe = SIDE_RE[word]
+  const numWord = strict ? NUM_WORD_STRICT : NUM_WORD
+  let pending = false
   let i = 0
   for (;;) {
     for (;;) {
@@ -256,16 +295,25 @@ const numberTail = (tail: string, word: CounselWord): readonly number[] | null =
       const sep = LIST_SEP.exec(text.slice(i))
       if (sep !== null) i += sep[0].length
       const and = LIST_AND.exec(text.slice(i))
-      if (and !== null) i += and[0].length
+      if (and !== null) {
+        i += and[0].length
+        if (strict) pending = true
+      }
       if (numbers.length > 0) {
         const again = sideRe.exec(text.slice(i))
-        if (again !== null) i += again[0].length
+        if (again !== null) {
+          i += again[0].length
+          if (strict) pending = true
+        }
       }
-      const prefix = NUM_WORD.exec(text.slice(i))
+      const prefix = numWord.exec(text.slice(i))
       if (prefix !== null) i += prefix[0].length
       if (i === before) break
     }
-    if (i >= text.length) break
+    if (i >= text.length) {
+      if (strict && pending) return null
+      break
+    }
     const one = /^(\d+)/u.exec(text.slice(i))
     if (one === null) return null
     i += one[0].length
@@ -282,22 +330,24 @@ const numberTail = (tail: string, word: CounselWord): readonly number[] | null =
       const to = Number(two[1])
       if (from < 1 || to < from || to - from > 999) return null
       for (let n = from; n <= to; n += 1) numbers.push(n)
+      pending = false
     } else {
       const value = Number(one[1])
       if (value < 1) return null
       numbers.push(value)
+      pending = false
     }
   }
   return numbers.length === 0 ? null : numbers
 }
 
-const parseCounselFor = (text: string): { word: CounselWord; numbers?: readonly number[] } | null => {
-  const start = text.trim()
+const parseCounselFor = (text: string, strict = false): { word: CounselWord; numbers?: readonly number[] } | null => {
+  const start = strict ? latinDigits(text.trim()) : text.trim()
   const pre = COUNSEL_PREFIX.exec(start)
   const atWord = start.slice(pre?.[0].length ?? 0)
   const found = counselWord(atWord)
   if (found === null) return null
-  const numbers = numberTail(found.rest, found.word)
+  const numbers = numberTail(found.rest, found.word, strict)
   if (numbers === null) return null
   return { word: found.word, ...(numbers.length === 0 ? {} : { numbers }) }
 }
@@ -320,7 +370,7 @@ const startingSide = (matter: MatterBodyV1): StartingChoice => {
   const docType = matter.docTypeId ?? ''
   const counselFor = (matter.caseDetails?.counselFor ?? '').trim()
   if (counselFor !== '') {
-    const parsed = parseCounselFor(counselFor)
+    const parsed = parseCounselFor(counselFor, isNewPaperLayout(matter))
     if (parsed === null) return { side: 'none' }
     const nums = parsed.numbers === undefined ? {} : { numbers: parsed.numbers }
     if (parsed.word === 'respondent') return { side: 'respondent', ...nums }
@@ -395,8 +445,17 @@ export const readVakalatnamaFields: ReadVakalatnamaFieldsFn = (matter) => {
   const signerHeld = (held('signatoryFor') ?? '').trim()
   const signatoryFor = signerHeld === '' ? (clients.length === 1 ? (clients[0] ?? '') : '')
     : clients.includes(signerHeld) ? signerHeld : ''
+  const clientKinds: Record<string, VakalatnamaClientKind> = {}
+  for (const line of (held('clientKinds') ?? '').split('\n')) {
+    const at = line.indexOf('=')
+    if (at <= 0) continue
+    const id = line.slice(0, at).trim()
+    const kind = line.slice(at + 1).trim()
+    if (id !== '' && isClientKind(kind)) clientKinds[id] = kind
+  }
   return {
     clients,
+    clientKinds,
     advocates: held('advocates') ?? [d.advocateName, d.advocateEnrolment].map(trimmedOr).filter((s) => s !== '').join(', '),
     address: held('address') ?? '',
     mobile: held('mobile') ?? '',
@@ -413,8 +472,11 @@ export const readVakalatnamaFields: ReadVakalatnamaFieldsFn = (matter) => {
 
 export const writeVakalatnamaField: WriteVakalatnamaFieldFn = (matter, key, value) => {
   const text = key === 'clients' ? (value as readonly string[]).join('\n')
-    : TICKS.has(key) ? (value === true ? 'yes' : 'no')
-      : String(value)
+    : key === 'clientKinds'
+      ? Object.entries(value as Readonly<Record<string, VakalatnamaClientKind>>)
+        .filter(([, kind]) => isClientKind(kind)).map(([id, kind]) => `${id}=${kind}`).join('\n')
+      : TICKS.has(key) ? (value === true ? 'yes' : 'no')
+        : String(value)
   const next = { ...(matter.fieldValues ?? {}), [`${FIELD_PREFIX}${key}`]: text }
   // The one ticked client a signatory stands for is kept before the ticks change, so a company's director never moves
   // to the client ticked next.
@@ -449,6 +511,10 @@ export const vakalatnamaGaps: VakalatnamaGapsFn = (matter, fields, context) => {
   if (fields.date === '') gaps.push('date')
   if (fields.signatory.trim() !== '' && fields.clients.length > 0 && fields.signatoryFor === '') gaps.push('signatory_for')
   if (unguardedMinors(matter, fields).length > 0) gaps.push('guardian')
-  if (vakalatnamaClients(matter).some((p) => fields.clients.includes(p.id) && isAgeUnknown(p))) gaps.push('age_unknown')
+  const ticked = vakalatnamaClients(matter).filter((p) => fields.clients.includes(p.id))
+  if (isNewPaperLayout(matter)) {
+    if (ticked.some((p) => clientKindOf(matter, p, fields) === 'not_answered')) gaps.push('client_unanswered')
+    if (ticked.some((p) => clientAgeConflict(matter, p, fields))) gaps.push('client_age_conflict')
+  } else if (ticked.some((p) => isAgeUnknown(p))) gaps.push('age_unknown')
   return gaps
 }

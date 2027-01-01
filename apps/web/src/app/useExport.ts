@@ -2,6 +2,7 @@
 // paragraph labels, the annexure report, the gate, the file name preview and the one call to runExport.
 // Every step of the export is the real function bound in exportDeps.ts. Nothing here calls the relay, and no court
 // value is written here: the paper list, the index note and the wording all come from the template data or messages.ts.
+import { CHEQUE_COMPARE, CHEQUE_COMPARED, chequeAmountShown, chequeDemandCheck } from '@arzi/core/chequeSum';
 import { isNewPaperLayout } from '@arzi/core/paperLayout';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ExportOutcome, ExportWarningLine, RunExport } from '../contract45';
@@ -32,7 +33,7 @@ import { deponentOnRegister, deponentOnRegisterFor } from '@arzi/core/filingChoi
 import { formatNumber } from '@arzi/core/numbering';
 import { messageFor } from '@arzi/core/messages';
 import { appealSuggestsDecree } from '@arzi/core/doctypes/appeals';
-import { useMessage, useT } from '../i18n/language';
+import { useMessage, useT, useUiLang } from '../i18n/language';
 import { DEFAULT_COURT_TEMPLATE_ID, COURT_TEMPLATE_DATA, DEFECT_CHECKLIST_DATA } from '@arzi/core/templateData';
 import { PAPER_OPTIONS } from '@arzi/core/template';
 import { exportFileName, sampleExportFileName } from '../export/download';
@@ -156,6 +157,7 @@ export const useExport = (o: ExportOptions): ExportState => {
   // Every line this hook keeps in words is read in the interface language: the checks, the index note and the warnings.
   const message = useMessage();
   const t = useT();
+  const uiLang = useUiLang();
   const buildFailed = t('workspace.export.build_failed');
   const steps = useMemo(() => injected ?? createExportDeps(browserDownload), [injected]);
 
@@ -309,6 +311,22 @@ export const useExport = (o: ExportOptions): ExportState => {
     if (item === undefined || item.status === 'pass' || item.status === 'empty' || item.status === 'not_checked') return '';
     // A waiting import is no longer being read: the next step is the Keep or Discard button beside the text.
     if (id === 'import_pending' && importWaiting) return t('export_panel.import_waiting');
+    // The affidavit opening blanks block this row in this hook while the core gate calls it an advisory: a blocked
+    // row says the download is held and where the deponent's particulars are typed, never that a line can be written.
+    // When the same row also names a Court and counsel field, the sentence names both steps; when only some of the
+    // three particulars are blank, it names the deponent's particulars and not all three.
+    if (id === 'details_missing' && item.status === 'block') {
+      const opening = item.detail.filter((line) => line.startsWith('Affidavit opening, '));
+      if (opening.length > 0) {
+        const others = item.detail.filter((line) => !line.startsWith('Affidavit opening, ')
+          && line !== 'deponent age' && line !== 'deponent parentage' && line !== 'deponent address');
+        if (others.length > 0) return t('export_panel.gate.details_missing_held_both');
+        const allThree = opening.length === 3 && ['deponent age', 'deponent parentage', 'deponent address']
+          .every((tail) => opening.some((line) => line.endsWith(tail)));
+        return t(allThree ? 'export_panel.gate.details_missing_held'
+          : 'export_panel.gate.details_missing_held_particulars');
+      }
+    }
     // The sentence names the annexure this paper suggests: its impugned decree for the two decree appeals, else the order.
     if (id === 'impugned_order_missing') {
       return message(appealSuggestsDecree(documentId) ? 'impugned_decree_missing' : 'impugned_order_suggested');
@@ -331,6 +349,13 @@ export const useExport = (o: ExportOptions): ExportState => {
     if (id === 'cheque_demand_amount' && item.status === 'block' && item.detail[0] === 'demand_amount_blank') {
       return t('export_panel.message.demand_amount_blank');
     }
+    if (id === 'cheque_demand_amount' && (item.detail[0] === CHEQUE_COMPARE || item.detail[0] === CHEQUE_COMPARED)) {
+      const check = chequeDemandCheck(matter);
+      const cheque = check === null ? String(item.detail[1] ?? '') : chequeAmountShown(check, uiLang);
+      const line = t(item.detail[0] === CHEQUE_COMPARE ? 'export_panel.message.cheque_demand_stop' : 'export_panel.message.cheque_demand_confirmed', { cheque });
+      return item.detail[2] === undefined ? line
+        : `${t('export_panel.message.cheque_demand_other', { cheque: String(item.detail[1]), other: item.detail[2] })} ${line}`;
+    }
     if (id === 'cheque_demand_amount' && item.status === 'warn' && item.detail.length === 2
       && !(item.detail[0] ?? '').startsWith('Cheque amount:')) {
       return t('export_panel.message.cheque_demand_other', { cheque: String(item.detail[0] ?? ''),
@@ -340,7 +365,7 @@ export const useExport = (o: ExportOptions): ExportState => {
       return t('export_panel.detail.amount_check_demand');
     }
     return message(id);
-  }, [gate, message, t, importWaiting, matter.questions, citationGate, documentId]);
+  }, [gate, message, t, uiLang, importWaiting, matter, citationGate, documentId]);
 
   // A page field is printed only where this file really carries an index with a page column, and only a field index
   // leaves that column for the advocate to fill in Word. Any other file prints no note at all: there is no column to

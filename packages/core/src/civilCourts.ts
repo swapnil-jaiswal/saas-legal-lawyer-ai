@@ -88,10 +88,10 @@ const legacyCourt = (text: string): { court: CivilCourt; rest: string; number: s
     for (const name of [court.en, court.hi]) {
       if (text !== name && !text.startsWith(`${name},`)) continue
       const rest = text.slice(name.length).replace(/^,\s*/, '').trim()
-      const numbered = /^(?:court\s+no\.?\s*|कोर्ट\s+नंबर\s*)(.+)$/iu.exec(rest)
+      const numbered = /^(?:(.*?),\s*)?(?:court\s+no\.?\s*|कोर्ट\s+नंबर\s*)(.+)$/iu.exec(rest)
       return numbered === null
         ? { court, rest, number: '' }
-        : { court, rest: '', number: (numbered[1] ?? '').trim() }
+        : { court, rest: (numbered[1] ?? '').trim(), number: (numbered[2] ?? '').trim() }
     }
   }
   return null

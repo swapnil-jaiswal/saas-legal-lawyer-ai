@@ -131,6 +131,37 @@ describe('runReleaseCheck', () => {
     expect(r.samples[0]?.missing).toBe(true)
   })
 
+  it('imports an unchanged build module once across two checks', async () => {
+    const log = join(dir, 'loads.log')
+    const build = join(dir, 'counted.mjs')
+    const counted = (extra = '') => `import { appendFileSync } from 'node:fs'\n`
+      + `appendFileSync(${JSON.stringify(log)}, 'loaded\\n')\n${FAKE_BUILD}\n${extra}`
+    write(build, counted())
+    const o = { ...opts, build }
+    expect((await runReleaseCheck({ ...o, update: true })).ok).toBe(true)
+    expect((await runReleaseCheck(o)).ok).toBe(true)
+    expect(readFileSync(log, 'utf8').trim().split('\n')).toHaveLength(1)
+    write(build, counted('export const revised = true\n'))
+    expect((await runReleaseCheck(o)).ok).toBe(true)
+    expect(readFileSync(log, 'utf8').trim().split('\n')).toHaveLength(2)
+  })
+
+  it('a change in a file the build module imports is seen by the next check', async () => {
+    const build = join(dir, 'b.mjs')
+    const helper = join(dir, 'helper.mjs')
+    write(helper, "export const H = 'ONE'\n")
+    write(build, "import { H } from './helper.mjs'\n"
+      + "export function buildParts() { return { 'word/document.xml': "
+      + "'<w:document><w:body><w:p><w:r><w:t>' + H + '</w:t></w:r></w:p></w:body></w:document>' } }\n")
+    const o = { ...opts, build }
+    expect((await runReleaseCheck({ ...o, update: true })).ok).toBe(true)
+    // The build module is unchanged; the file it imports is not.
+    write(helper, "export const H = 'TWO'\n")
+    const r = await runReleaseCheck(o)
+    expect(r.ok).toBe(false)
+    expect(r.samples[0]?.changes).toEqual([{ part: 'word/document.xml', element: 'w:t', attribute: null }])
+  })
+
   it('a build that differs between two runs fails as not deterministic', async () => {
     const o = { ...opts, build: join(dir, 'random.mjs') }
     await runReleaseCheck({ ...o, update: true })

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { CSSProperties, ChangeEvent } from 'react';
+import type { CSSProperties, ChangeEvent, ReactNode } from 'react';
 import type { InterviewAnswer, InterviewKey } from '@arzi/core/matter';
 import type { InterviewProps } from '../../contract';
 import type { DocTypeId } from '@arzi/core/doctype';
@@ -87,7 +87,11 @@ const wideControlStyle: CSSProperties = { ...controlStyle, marginBottom: 8 };
 
 const now = (): string => new Date().toISOString();
 
-const TopicField = ({ title, ask, headingId, boxId, checkId, boxKey, stored, onAnswer, onNotApplicable }: {
+// The earlier-petition print question, one line under the answer box: Yes first (primary look), then No.
+const printQuestionRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, margin: '8px 0 0', minWidth: 0 };
+const printQuestionLineStyle: CSSProperties = { margin: 0, fontSize: '0.9375rem', fontWeight: 600, overflowWrap: 'anywhere' };
+
+const TopicField = ({ title, ask, headingId, boxId, checkId, boxKey, stored, onAnswer, onNotApplicable, afterAnswer }: {
   title: string;
   /** What stands above the box: the paper's own question, else the topic again. */
   ask: string;
@@ -99,6 +103,8 @@ const TopicField = ({ title, ask, headingId, boxId, checkId, boxKey, stored, onA
   onAnswer(patch: Partial<Pick<InterviewAnswer, 'answer' | 'notApplicable'>>): void;
   /** When given, the checkbox is reported through it so a new mark can move on; the full form keeps its own. */
   onNotApplicable?(checked: boolean): void;
+  /** A line under the answer box, used for the earlier-petition print question on the Brief step. */
+  afterAnswer?: ReactNode;
 }) => {
   const t = useT();
   const boxRef = useRef<HTMLTextAreaElement | null>(null);
@@ -118,6 +124,7 @@ const TopicField = ({ title, ask, headingId, boxId, checkId, boxKey, stored, onA
       />
       <BoxDictation boxRef={boxRef} value={stored?.answer ?? ''} onChange={(next) => onAnswer({ answer: next })}
         boxKey={boxKey} label={title} tab="brief" />
+      {afterAnswer}
       <div style={checkRowStyle}>
         <input
           id={checkId}
@@ -137,7 +144,7 @@ const TopicField = ({ title, ask, headingId, boxId, checkId, boxKey, stored, onA
 };
 
 // Item 12: one topic on a wide screen, asked as a real question with its two ways out under the answer box.
-const WideTopicAsk = ({ title, question, headingId, boxId, boxKey, stored, last, onAnswer, onLater, onNotApplicable }: {
+const WideTopicAsk = ({ title, question, headingId, boxId, boxKey, stored, last, onAnswer, onLater, onNotApplicable, afterAnswer }: {
   title: string;
   question: string;
   headingId: string;
@@ -149,6 +156,8 @@ const WideTopicAsk = ({ title, question, headingId, boxId, boxKey, stored, last,
   last: boolean;
   onLater(): void;
   onNotApplicable(): void;
+  /** A line under the answer box, used for the earlier-petition print question on the Brief step. */
+  afterAnswer?: ReactNode;
 }) => {
   const t = useT();
   const boxRef = useRef<HTMLTextAreaElement | null>(null);
@@ -166,6 +175,7 @@ const WideTopicAsk = ({ title, question, headingId, boxId, boxKey, stored, last,
       />
       <BoxDictation boxRef={boxRef} value={stored?.answer ?? ''} onChange={(next) => onAnswer({ answer: next })}
         boxKey={boxKey} label={question} tab="brief" />
+      {afterAnswer}
       <div style={buttonRowStyle}>
         <button type="button" onClick={onLater} disabled={last}>
           {t('stagesix_questions.answer_later')}
@@ -180,10 +190,17 @@ const WideTopicAsk = ({ title, question, headingId, boxId, boxKey, stored, last,
 
 // The seven-topic interview with a full-form switch. Answers and stay choices are controlled by
 // the workspace: the component only reports what the advocate typed or ticked, with the topic key.
-export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayChange, asks, paper = 'petition' }:
+export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayChange, asks, paper = 'petition',
+  earlierQuestion = false, onEarlierPrint, onEarlierQuestionNo }:
 InterviewProps & {
   /** The kind of paper asked about: a topic that cannot apply to it is left out unless the draft already holds it. */
   paper?: DocTypeId;
+  /** A new draft with a plain no typed and no stored choice: offer to print the declaration under that answer. */
+  earlierQuestion?: boolean;
+  /** Yes, print it: stores caseDetails.earlierPetition = none_filed. */
+  onEarlierPrint?(): void;
+  /** No: stores that the question was answered No for this same typed answer, and does not ask again. */
+  onEarlierQuestionNo?(): void;
 }) => {
   const t = useT();
   const fieldId = useId();
@@ -300,6 +317,20 @@ InterviewProps & {
   };
   const questionFor = (topic: Topic): string => asks?.[topic.topic] ?? paperQuestion(topic) ?? t(topic.questionKey);
 
+  // The print question sits right under the earlier-proceedings answer only while the draft holds a plain no and no
+  // stored choice, and not after the advocate answered No for that same answer.
+  const earlierPrint = (topic: Topic): ReactNode => {
+    if (topic.topic !== 'earlier_proceedings' || !earlierQuestion
+      || onEarlierPrint === undefined || onEarlierQuestionNo === undefined) return undefined;
+    return (
+      <div style={printQuestionRowStyle} role="group" aria-label={t('parties.case.earlier_print_question')}>
+        <p style={printQuestionLineStyle}>{t('parties.case.earlier_print_question')}</p>
+        <button type="button" className="btn-primary" onClick={onEarlierPrint}>{t('parties.case.earlier_print_yes')}</button>
+        <button type="button" onClick={onEarlierQuestionNo}>{t('parties.case.earlier_print_no')}</button>
+      </div>
+    );
+  };
+
   // One topic at a time asks the same real question on the phone as on the wide screen; the full form keeps the
   // topic names it has always shown above each box.
   const renderTopic = (topic: Topic, askQuestion: boolean) => {
@@ -317,6 +348,7 @@ InterviewProps & {
         checkId={checkId}
         boxKey={`interview:${topic.topic}:answer`}
         stored={stored}
+        afterAnswer={earlierPrint(topic)}
         onAnswer={(patch) => reportAnswer(topic.topic, patch)}
         {...(askQuestion ? {
           onNotApplicable: (checked: boolean) => {
@@ -347,6 +379,7 @@ InterviewProps & {
         boxId={boxId}
         boxKey={`interview:${topic.topic}:answer`}
         stored={stored}
+        afterAnswer={earlierPrint(topic)}
         onAnswer={(patch) => reportAnswer(topic.topic, patch)}
         onLater={() => {
           const next = topics[index + 1];

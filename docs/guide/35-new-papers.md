@@ -14,13 +14,13 @@ The vakalatnama is ready. The office offers it to everybody by its own name in t
 
 **What it is for.** The vakalatnama is the paper by which the client appoints the advocate. Arzi fills it in from the open draft, with the cause title, the parties and your details.
 
-**What the app asks.** Open the vakalatnama from the tool buttons of an open draft. Choose a court template for the draft first. Choose who signs from the parties of the draft. A minor needs a guardian or next friend, typed in and chosen as the signer.
+**What the app asks.** Open the vakalatnama from the tool buttons of an open draft. Choose a court template for the draft first. Choose who signs from the parties of the draft. Beside each client who signs, say whether the client is an adult, or a minor or needs a guardian, or not answered. The age typed in the party register only sets the starting choice. A minor, or a client whose choice is not answered, prints the client's name with the blank "through __________" at the appointment and at the signature; a minor needs a guardian or next friend, typed in and chosen as the signer.
 
 Type the advocates, one on each line. Type your address for service and your mobile number. The e-mail address and the signatory for a company or an office are optional.
 
 Tick an extra power only if the client has given clear instructions. The two extra powers are to settle, compromise or withdraw the case, and to receive money for the client. You can also add a line for a witness.
 
-**What it prints.** The paper prints a fixed set of powers as numbered paragraphs, then any extra power you ticked. It prints a signature line for each advocate. If the client's name, the advocates, the address, the mobile number, the place or the date is blank, a blank line prints for you to fill in by hand. A blank e-mail address is left out. A company or office signatory is not printed until you choose whom that person signs for.
+**What it prints.** The paper prints a fixed set of powers as numbered paragraphs, then any extra power you ticked. It prints a signature line for each advocate. If the client's name, the advocates, the address, the mobile number, the place or the date is blank, a blank line prints for you to fill in by hand. A client whose choice is not answered is asked about in the panel, and the paper is still downloaded with the "through __________" blank. A blank e-mail address is left out. A company or office signatory is not printed until you choose whom that person signs for.
 
 **What you must check yourself.** The court fee, the advocates' welfare stamp and any roll number the court asks for. The app does not add them. Check the powers against the client's instructions, and check the advocates' names and address. If a masked name was never put back, the file is not made. Write the name out in that place first.
 

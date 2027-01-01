@@ -4,6 +4,7 @@ import { V1_DOC_TYPES } from '@arzi/core/apiNext';
 import { DOC_KEY_PATTERN } from '@arzi/core/doctype';
 import { findUnmasked, isAliasOnlyEntry, maskDeep } from '@arzi/core/masking';
 import type { MaskMap } from '@arzi/core/masking';
+import { PAPER_SIDE_WORDS_QUESTION } from '@arzi/core/paperSideWords';
 import type { BuildOutgoing, OutgoingBody } from '../contract';
 import { isAppWrittenRow } from './docAnswerNames';
 
@@ -229,24 +230,71 @@ const restoreAppRows = (root: Record<string, unknown>, rows: readonly AppRowRef[
 
 const QUERY_NAME_MESSAGE = 'The search text holds a party name, so nothing was sent';
 
-// matter.paperSides holds four plain side words. A party registered under the name of one of them lets masking change
-// a word (or leave a plural the guard reads as that name), and the relay refuses the whole draft over the shape.
+// matter.paperSides holds two plain side words. A party registered under the name of one of them lets masking
+// change a word, and the relay refuses the whole draft over the shape.
 const sameSideWords = (before: unknown, after: unknown): boolean => {
   if (!isRecord(before) || !isRecord(after)) return false;
   return (['petitioner', 'respondent'] as const).every((side) => {
     const was = before[side];
     const now = after[side];
-    return isRecord(was) && isRecord(now) && was.one === now.one && was.many === now.many;
+    return typeof was === 'string' && was === now;
   });
 };
 
-// When masking changed any of the four words, the whole paperSides field is left out of the masked body; the map and
-// every hiding rule stay as they are, so nothing else is hidden less than before.
-const dropChangedPaperSides = (request: Record<string, unknown>, masked: Record<string, unknown>): void => {
+// The singular of a printed side word: the title's plural is the label's stem plus 's', 'ies' or 'गण' (partyLabel).
+const singularOf = (word: string): string => {
+  if (word.endsWith('गण')) return word.slice(0, -'गण'.length);
+  if (/[^aeiou]ies$/iu.test(word)) return `${word.slice(0, -3)}y`;
+  if (/s$/iu.test(word) && !/ss$/iu.test(word)) return word.slice(0, -1);
+  return word;
+};
+
+// True when masking would change the word or the guard would read a registered name in it.
+const maskChangesOrRefuses = (word: string, map: MaskMap): boolean =>
+  (maskDeep(word, map) as unknown) !== word || findUnmasked(JSON.stringify(word), map).length > 0;
+
+type SideRisk = { field: boolean; plural: boolean };
+
+// A party registered under the singular of a printed plural (Applicant beside Applicants, प्रार्थी beside प्रार्थीगण)
+// leaves the plural unchanged by masking while the guard still reads the name in it, or the singular is what
+// masking would change. Either way the side words cannot travel as they stand.
+const sideWordsAtRisk = (sides: unknown, map: MaskMap): SideRisk => {
+  const risk: SideRisk = { field: false, plural: false };
+  if (!isRecord(sides)) return risk;
+  for (const side of ['petitioner', 'respondent'] as const) {
+    const word = sides[side];
+    if (typeof word !== 'string') continue;
+    const singular = singularOf(word);
+    const atRisk = maskChangesOrRefuses(word, map)
+      || (singular !== word && maskChangesOrRefuses(singular, map));
+    if (!atRisk) continue;
+    risk.field = true;
+    if (singular !== word) risk.plural = true;
+  }
+  return risk;
+};
+
+// The request without the side words at risk: the paperSides field and the app's own side-words row are both left
+// out, so neither the guard nor the relay sees a registered name in the plural word.
+const withoutSideWords = (request: Record<string, unknown>): Record<string, unknown> => {
+  if (!isRecord(request.matter)) return request;
+  const matter = { ...request.matter };
+  delete matter.paperSides;
+  if (Array.isArray(matter.answers)) {
+    matter.answers = matter.answers.filter((row) => !(isRecord(row) && row.question === PAPER_SIDE_WORDS_QUESTION));
+  }
+  return { ...request, matter };
+};
+
+// When masking changed either word, or the word or its singular would show a registered name, the whole
+// paperSides field is left out of the masked body; the map and every hiding rule stay as they are, so nothing else
+// is hidden less than before.
+const dropChangedPaperSides = (request: Record<string, unknown>, masked: Record<string, unknown>, map: MaskMap): void => {
   if (!isRecord(request.matter) || !isRecord(masked.matter)) return;
   const before: unknown = request.matter.paperSides;
   const after: unknown = masked.matter.paperSides;
-  if (before === undefined || after === undefined || sameSideWords(before, after)) return;
+  if (before === undefined || after === undefined
+    || (sameSideWords(before, after) && !sideWordsAtRisk(before, map).field)) return;
   const matter = { ...masked.matter };
   delete matter.paperSides;
   masked.matter = matter;
@@ -283,16 +331,21 @@ export const buildOutgoing: BuildOutgoing = <Op extends keyof OutgoingBodies>(
   // the app's own field, never the advocate's words: it is left out of masking
   // and written into the request after it, so no alias can be masked into it
   // and no alias can refuse the request through it.
-  const hasToday = Object.hasOwn(raw, 'today');
-  const withoutToday = Object.fromEntries(Object.entries(raw).filter(([key]) => key !== 'today'));
+  const sideWords = isRecord(raw.matter) ? raw.matter.paperSides : undefined;
+  const sidesAtRisk = isRecord(raw.matter) ? sideWordsAtRisk(sideWords, map) : { field: false, plural: false };
+  // A plural side word the guard reads as a registered name would refuse the whole request: the app's own
+  // side-words row that prints it is left out with the field before masking.
+  const safeRaw = sidesAtRisk.plural ? withoutSideWords(raw) : raw;
+  const hasToday = Object.hasOwn(safeRaw, 'today');
+  const withoutToday = Object.fromEntries(Object.entries(safeRaw).filter(([key]) => key !== 'today'));
   // An app-written row's fixed text follows the same rule: left out of masking and of the guard, then written back
   // just as it was built. A row whose words came from the advocate, or that meets a party's own
   // name or a hidden word, is left in.
   const appRows: AppRowRef[] = [];
   const stripped = stripAppRows(withoutToday, map, [], appRows) as Record<string, unknown>;
   const maskedRest = maskDeep(stripped, map) as Record<string, unknown>;
-  dropChangedPaperSides(raw, maskedRest);
-  const masked: Record<string, unknown> = hasToday ? { ...maskedRest, today: raw.today } : maskedRest;
+  dropChangedPaperSides(safeRaw, maskedRest, map);
+  const masked: Record<string, unknown> = hasToday ? { ...maskedRest, today: safeRaw.today } : maskedRest;
 
   // The last guard reads the bytes that would be sent with the app's own day
   // emptied and the app's own rows left empty: neither the guard nor masking

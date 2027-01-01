@@ -3,8 +3,9 @@
 // and the focus goes back to where it was before the sheet opened. Below 1024 px it is modal: aria-modal is true,
 // the page behind is inert, Tab stays inside, and a sheet whose opener becomes hidden closes.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useContext } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { SideSheet } from './SideSheet';
+import { SheetFootContext, SideSheet } from './SideSheet';
 
 const body = <p>Sheet body</p>;
 const renderSheet = (open: boolean, onClose = vi.fn()) => {
@@ -56,6 +57,22 @@ describe('SideSheet', () => {
     const { view } = renderSheet(false);
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(view.container).toBeEmptyDOMElement();
+  });
+
+  it('gives children the foot element on the very first render, so content stands there from the first frame', () => {
+    const seen: (HTMLElement | null)[] = [];
+    const Probe = () => {
+      const foot = useContext(SheetFootContext);
+      seen.push(foot);
+      return null;
+    };
+    render(
+      <SideSheet open title="Party" onClose={vi.fn()} closeLabel="Close"><Probe /></SideSheet>,
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Party' });
+    const foot = dialog.querySelector('.side-sheet__foot');
+    expect(foot).not.toBeNull();
+    expect(seen[0]).toBe(foot);
   });
 
   it('is a dialog named by its heading, which takes the focus; the Close button is at the top', () => {

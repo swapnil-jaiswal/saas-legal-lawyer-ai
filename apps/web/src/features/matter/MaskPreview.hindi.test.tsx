@@ -11,7 +11,7 @@ import type { MaskPreviewProps } from '../../contract';
 import { renderHindi, englishLeft } from '../../i18n/testing';
 import { UiLangProvider } from '../../i18n/language';
 import { MaskPreview } from './MaskPreview';
-import type { HideNamePartProps, NamedParty } from './MaskPreview';
+import type { HideNamePartProps, NamedParty, PossibleNamesProps } from './MaskPreview';
 
 const phone = ['98', '765', '43210'].join('');
 const head = 'Order against ';
@@ -37,7 +37,8 @@ const ZENT = 'Zentapur school';
 // What the test itself put on the screen: the draft text and the names. Everything else must be Hindi.
 const DATA = [head, tok1, mid, tok2, '; contact ', phone, 'Mirel Tandakar', 'Rovan Tandakar', 'Tandakar', QUIL, ZENT];
 
-function propsOf(over: Partial<MaskPreviewProps & HideNamePartProps> = {}): MaskPreviewProps & HideNamePartProps {
+function propsOf(over: Partial<MaskPreviewProps & HideNamePartProps & PossibleNamesProps> = {}):
+  MaskPreviewProps & HideNamePartProps & PossibleNamesProps {
   return {
     preview,
     suggestedNotInRegister: [],
@@ -260,6 +261,19 @@ describe('MaskPreview in Hindi', () => {
     );
     expect(screen.getByText(/The register changed after this preview was made/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Confirm and send' })).toBeDisabled();
+  });
+
+  it('says in Hindi that a name from the question is not hidden when it still stands in another word', async () => {
+    const props = propsOf({
+      preview: { ...preview, masked: 'Renu2 went home', spans: [] }, possibleNames: ['Renu'], possibleNamesWait: true,
+      onHideWord: vi.fn(() => null),
+    });
+    const view = renderHindi(<MaskPreview {...props} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Renu छिपाएँ' }));
+    const hideSection = screen.getByRole('heading', { name: 'एक और शब्द छिपाएँ' }).closest('section') as HTMLElement;
+    expect(within(hideSection).getByRole('status').textContent)
+      .toBe('"Renu" अब छिपा दिया गया है। यह इस पाठ में नहीं मिला, पर जहाँ भी आएगा वहाँ छिपा रहेगा।');
+    expect(englishLeft(view.container, ['Renu2 went home', 'Renu', ...DATA])).toEqual([]);
   });
 
   it('hides a word in Hindi: the box, a problem, and the word that is hidden now', async () => {

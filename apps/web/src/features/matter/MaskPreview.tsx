@@ -514,6 +514,11 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps & HeldWordProp
     onAddName(name);
   };
 
+  // Whether the text holds the word as a whole word, read the way the masker reads it: "Ram" is not found in "Program".
+  const wordHeld = (text: string): boolean => holdsWord?.(text) ??
+    new RegExp(`(?:^|[^\\p{L}\\p{N}])${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu')
+      .test(preview.masked);
+
   // Hiding a word of their own leaves through onHideWord, which answers null or the reason it cannot be hidden. A
   // reason is said in one sentence and the words stay in the box, so they can be put right; a word hidden is said in
   // words, the box is cleared and the focus stays in it.
@@ -522,7 +527,7 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps & HeldWordProp
     if (text === '') return null;
     // Read without regard to case, the text holds the word or it does not. The masked text alone cannot say it: a
     // word inside a party's name stands there as a token.
-    const found = holdsWord?.(text) ?? preview.masked.toLowerCase().includes(text.toLowerCase());
+    const found = wordHeld(text);
     const answer = onHideWord === undefined ? null : onHideWord(text);
     if (answer !== null) {
       setProblem(answer);
@@ -537,11 +542,12 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps & HeldWordProp
     return null;
   };
 
-  // A word of the question is hidden the same way, but a word still waiting in the box stays there.
+  // A word of the question is hidden the same way, but a word still waiting in the box stays there. The answer says
+  // it is hidden only when the text really held it; a word that still stands inside another word is said not found.
   const hidePossible = (asked: string): HideProblem | null => {
     const answer = onHideWord === undefined ? null : onHideWord(asked);
     if (answer === null) {
-      setHidden({ word: asked, found: true });
+      setHidden({ word: asked, found: wordHeld(asked) });
       setChangedOn(preview);
     }
     return answer;

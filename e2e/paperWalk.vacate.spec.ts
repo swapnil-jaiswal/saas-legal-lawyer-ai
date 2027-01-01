@@ -35,6 +35,8 @@ const ADVOCATE_HI = 'काल्पनिक मीरा';
 const ENROLMENT_HI = 'काल्पनिक नामांकन ४/२०२०';
 const COUNSEL_HI = 'काल्पनिक पक्ष';
 const PLACE_HI = 'काल्पनिक नगर';
+// The party who swears the affidavit in support: the opening line prints these from the party register.
+const DEPONENT_PARTICULARS = { age: 'Invented age 41', parentage: 'son of Invented Father', address: 'Invented Lane' };
 
 const en = (key: string, params?: Record<string, string | number>): string => translate('en', key, params);
 const hi = (key: string, params?: Readonly<Record<string, string | number>>): string =>
@@ -119,6 +121,8 @@ const fillEnglishDetails = async (page: Page): Promise<void> => {
   await page.getByLabel('Advocate name', { exact: true }).fill(ADVOCATE_EN);
   await page.getByLabel('Advocate enrolment', { exact: true }).fill(ENROLMENT_EN);
   await page.getByLabel('Counsel for', { exact: true }).fill(COUNSEL_EN);
+  // The petitioner swears the affidavit in support.
+  await page.getByLabel('Deponent', { exact: true }).fill(NAME_A);
   await page.getByLabel('Place', { exact: true }).fill(PLACE_EN);
   await page.getByLabel('Date', { exact: true }).fill(SIGN_DATE);
 };
@@ -130,7 +134,7 @@ const sendFacts = async (page: Page, world: World): Promise<void> => {
   await page.getByRole('button', { name: 'Check what will be sent' }).click();
   const sheet = page.getByRole('dialog');
   await expect(sheet.getByRole('heading', { name: 'This is what will be sent' })).toBeVisible();
-  await sheet.getByRole('button', { name: 'Confirm and send' }).click();
+  await sheet.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect(sheet).toBeHidden();
   await expect.poll(() => modelCalls(world, 'extract')).toBe(1);
 };
@@ -154,7 +158,7 @@ const draftEnglishSections = async (page: Page, world: World): Promise<void> => 
     const card = page.getByRole('region', { name: section.title, exact: true });
     await card.getByRole('button', { name: 'Draft this section' }).click();
     await expect(page.getByRole('region', { name: 'What will be sent' })).toBeVisible();
-    await page.getByRole('button', { name: 'Confirm and send' }).click();
+    await page.getByRole('button', { name: 'Confirm and send' }).first().click();
     await expect.poll(() => modelCalls(world, 'draft_section')).toBe(before + 1);
     expect(world.sent.some((s) => s.body.includes(`"sectionId":"${section.key}"`))).toBe(true);
     if (section.basis) {
@@ -162,6 +166,9 @@ const draftEnglishSections = async (page: Page, world: World): Promise<void> => 
       await expect(bases.first()).toBeVisible();
       for (const select of await bases.all()) await select.selectOption({ label: en('sections.basis.records') });
     }
+    // An unapproved section leaves the verdict Not ready, so the walk approves each section it drafted.
+    await card.getByRole('button', { name: en('sections.approve'), exact: true }).click();
+    await expect(card.getByRole('button', { name: en('sections.approved'), exact: true })).toBeVisible({ timeout: 15_000 });
   }
 };
 
@@ -277,7 +284,8 @@ const openTabHi = async (page: Page, which: 'entry' | 'sections' | 'export'): Pr
   await expect(page.getByRole('tab', { name, exact: true })).toHaveAttribute('aria-selected', 'true');
 };
 
-const addPartyHi = async (page: Page, name: string, role: 'petitioner' | 'respondent'): Promise<void> => {
+const addPartyHi = async (page: Page, name: string, role: 'petitioner' | 'respondent',
+  particulars?: { age: string; parentage: string; address: string }): Promise<void> => {
   await openStepHi(page, hi('stagesix_brief.step.parties'));
   await page.getByRole('button', { name: hi('parties.register.add') }).click();
   const dialog = page.getByRole('dialog');
@@ -285,6 +293,15 @@ const addPartyHi = async (page: Page, name: string, role: 'petitioner' | 'respon
   await page.getByLabel(hi('stagesix_parties.choose_role')).last()
     .selectOption({ label: hi(`parties.role.${role}`) });
   await page.getByLabel(hi('parties.register.name'), { exact: true }).last().fill(name);
+  // Age, parentage and address live in the sheet's fold, which starts closed.
+  if (particulars !== undefined) {
+    const fold = dialog.getByRole('button', { name: hi('stagesix_parties.address_details') });
+    if ((await fold.getAttribute('aria-expanded')) !== 'true') await fold.click();
+    await expect(fold).toHaveAttribute('aria-expanded', 'true');
+    await page.getByLabel(hi('parties.register.age'), { exact: true }).last().fill(particulars.age);
+    await page.getByLabel(hi('parties.register.parentage'), { exact: true }).last().fill(particulars.parentage);
+    await page.getByLabel(hi('parties.register.address'), { exact: true }).last().fill(particulars.address);
+  }
   await dialog.getByRole('button', { name: hi('stagesix_parties.close') }).click();
   await expect(dialog).toBeHidden();
 };
@@ -302,7 +319,7 @@ const startHindi = async (page: Page, title: string): Promise<World> => {
 };
 
 const enterPartiesAndDetailsHi = async (page: Page): Promise<void> => {
-  await addPartyHi(page, HI_A, 'petitioner');
+  await addPartyHi(page, HI_A, 'petitioner', DEPONENT_PARTICULARS);
   await addPartyHi(page, HI_B, 'respondent');
   await openStepHi(page, hi('stagesix_brief.step.court'));
   await page.getByLabel(hi('doctype.date.interim_order_date'), { exact: true }).fill(ORDER_DATE);
@@ -310,6 +327,8 @@ const enterPartiesAndDetailsHi = async (page: Page): Promise<void> => {
   await page.getByLabel(hi('parties.case.advocate_name'), { exact: true }).fill(ADVOCATE_HI);
   await page.getByLabel(hi('parties.case.advocate_enrolment'), { exact: true }).fill(ENROLMENT_HI);
   await page.getByLabel(hi('parties.case.counsel_for'), { exact: true }).fill(COUNSEL_HI);
+  // The petitioner swears the affidavit in support.
+  await page.getByLabel(hi('parties.case.deponent'), { exact: true }).fill(HI_A);
   await page.getByLabel(hi('parties.case.place'), { exact: true }).fill(PLACE_HI);
   await page.getByLabel(hi('parties.case.date'), { exact: true }).fill(SIGN_DATE);
 };
@@ -344,7 +363,7 @@ const draftSectionsHi = async (page: Page, world: World): Promise<void> => {
     await card.getByRole('button', { name: `${hi('stagesix_paper.draft_section')} ${title}`, exact: true }).click();
     const preview = page.getByRole('region', { name: hi('sections.preview.heading') });
     await expect(preview).toBeVisible();
-    await preview.getByRole('button', { name: hi('sections.preview.confirm') }).click();
+    await preview.getByRole('button', { name: hi('sections.preview.confirm') }).first().click();
     await expect.poll(() => modelCalls(world, 'draft_section')).toBe(before + 1);
     expect(world.sent.some((s) => s.body.includes(`"sectionId":"${section.key}"`))).toBe(true);
     if (section.basis) {
@@ -352,6 +371,9 @@ const draftSectionsHi = async (page: Page, world: World): Promise<void> => {
       await expect(select.first()).toBeVisible({ timeout: 10_000 });
       for (const one of await select.all()) await one.selectOption('records');
     }
+    // An unapproved section leaves the verdict Not ready, so the walk approves each section it drafted.
+    await card.getByRole('button', { name: hi('sections.approve'), exact: true }).click();
+    await expect(card.getByRole('button', { name: hi('sections.approved'), exact: true })).toBeVisible({ timeout: 15_000 });
   }
 };
 
@@ -362,7 +384,7 @@ test('the application to vacate the interim order walks from a new draft to its 
   await page.setViewportSize({ width: 1280, height: 1800 });
   const world = await open(page, TITLE_EN);
 
-  await addParty(page, NAME_A, 'Petitioner');
+  await addParty(page, NAME_A, 'Petitioner', DEPONENT_PARTICULARS);
   await addParty(page, NAME_B, 'Respondent');
   await fillEnglishDetails(page);
   await answerEnglishQuestions(page);
@@ -442,7 +464,8 @@ test('the application to vacate the interim order walks from a new draft to its 
   expect(block).toContain(ENROLMENT_EN);
   expect(block).toContain(COUNSEL_EN);
   expect(block).toContain(`Place: ${PLACE_EN}`);
-  expect(block).toContain(`Date: ${SIGN_DATE}`);
+  // A new draft (paperLayout 2) prints its own Date in words, not the ISO value the box holds.
+  expect(block).toContain('Date: 2 December 2026');
   expect(text).not.toContain('{{');
   expect(text).not.toContain('[[');
   expect(world.escaped, 'no real network').toEqual([]);
@@ -463,7 +486,7 @@ test('the same paper in Hindi prints the Hindi side words and headings and shows
   await page.getByRole('button', { name: hi('polish_entry.check_sent') }).click();
   const sheet = page.getByRole('dialog');
   await expect(sheet.getByRole('heading', { name: hi('polish_q5.sheet_title') })).toBeVisible();
-  await sheet.getByRole('button', { name: hi('masking.confirm') }).click();
+  await sheet.getByRole('button', { name: hi('masking.confirm') }).first().click();
   await expect(sheet).toBeHidden();
   await expect.poll(() => modelCalls(world, 'extract')).toBe(1);
   await openTabHi(page, 'entry');
@@ -525,7 +548,8 @@ test('the same paper in Hindi prints the Hindi side words and headings and shows
   expect(block).toContain(ENROLMENT_HI);
   expect(block).toContain(COUNSEL_HI);
   expect(block).toContain(`Place: ${PLACE_HI}`);
-  expect(block).toContain(`Date: ${SIGN_DATE}`);
+  // A new draft (paperLayout 2) prints its own Date in words, in Devanagari numerals for a Hindi draft.
+  expect(block).toContain(`Date: २ ${hi('facts.month.december')} २०२६`);
   expect(text).not.toContain('{{');
   expect(text).not.toContain('[[');
   expect(world.escaped, 'no real network').toEqual([]);
@@ -536,11 +560,13 @@ test('the paper walks at 390 px with no sideways scroll', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const world = await open(page, 'Invented phone vacate draft');
   await expectNoHorizontalScroll(page, 390, 'the new draft');
-  await addParty(page, NAME_A, 'Petitioner');
+  await addParty(page, NAME_A, 'Petitioner', DEPONENT_PARTICULARS);
   await addParty(page, NAME_B, 'Respondent');
   // The interim order's date is a required date of this paper: the download stays off until it is filled.
   await openStep(page, 'Court and counsel');
   await page.getByLabel('Date of the interim order', { exact: true }).fill(ORDER_DATE);
+  // The petitioner swears the affidavit in support.
+  await page.getByLabel('Deponent', { exact: true }).fill(NAME_A);
   await openStep(page, 'Questions about the case');
   await expectNoHorizontalScroll(page, 390, 'the questions step');
   await answerEnglishQuestions(page);

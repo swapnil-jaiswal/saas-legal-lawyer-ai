@@ -19,6 +19,8 @@ export const authoritiesWords: UiCatalogue = {
   'authorities.search.not_cached': { en: 'Results are not kept after this session', hi: 'इस सत्र के बाद परिणाम नहीं रखे जाते' },
   'authorities.search.remove_names': { en: 'Remove party names from the search', hi: 'खोज से पक्षकारों के नाम हटाएँ' },
   'authorities.search.failed': { en: 'The search could not run. Try again.', hi: 'खोज नहीं चल सकी। दोबारा कोशिश करें।' },
+  'authorities.search.empty_query': { en: 'Type words to search.', hi: 'खोजने के लिए शब्द लिखें।' },
+  'authorities.search.searching': { en: 'Searching…', hi: 'खोज हो रही है…' },
   'authorities.search.held_name_one': {
     en: "Part of a party's name is still visible in the search: {word}. Tick below to search with it as typed.",
     hi: 'खोज में किसी पक्ष के नाम का एक हिस्सा अभी दिख रहा है: {word}। उसे वैसे ही लेकर खोजने के लिए नीचे निशान लगाएँ।',
@@ -69,6 +71,39 @@ export const authoritiesWords: UiCatalogue = {
   },
   'authorities.viewer.marked': { en: 'Marked passages', hi: 'चिह्नित अंश' },
   'authorities.passage_marked': { en: 'Passage marked', hi: 'अंश चिह्नित है' }, // translator: check
+  'authorities.see_marked_passages': { en: 'See marked passages', hi: 'चिह्नित अंश देखें' }, // translator: check
+  // Judgments in the petition: only marked passages are used, and a passage marked after the Grounds is not in yet.
+  'authorities.passage_offer': {
+    en: 'Only passages you mark are used. Select the words, then press Mark passage.',
+    hi: 'केवल आपके चिह्नित अंश ही उपयोग होते हैं। शब्द चुनें, फिर "अंश चिह्नित करें" दबाएँ।',
+  },
+  'authorities.petition.marked_not_in_petition': {
+    en: 'Marked, but not yet in your petition.',
+    hi: 'चिह्नित है, पर अभी आपकी याचिका में नहीं।',
+  },
+  'authorities.petition.revise_grounds': {
+    en: 'Revise Grounds using this passage',
+    hi: 'इस अंश का उपयोग करके आधार फिर से तैयार करें',
+  },
+  'authorities.petition.revise_instruction_passage': {
+    en: 'Use the marked passage from {title}: “{passage}”',
+    hi: '{title} के चिह्नित अंश का उपयोग करें: “{passage}”',
+  },
+  'authorities.offer.heading': { en: 'Judgments before the Grounds', hi: 'आधार से पहले निर्णय' },
+  'authorities.offer.add': {
+    en: 'Next: add the judgments you rely on, then draft the Grounds.',
+    hi: 'आगे: जिन निर्णयों पर आप भरोसा करते हैं उन्हें जोड़ें, फिर आधार तैयार करें।',
+  },
+  'authorities.offer.mark_one': {
+    en: 'Next: mark the passage you rely on in 1 judgment, then draft the Grounds.',
+    hi: 'आगे: 1 निर्णय में जिस अंश पर आप भरोसा करते हैं उसे चिह्नित करें, फिर आधार तैयार करें।',
+  },
+  'authorities.offer.mark_many': {
+    en: 'Next: mark the passage you rely on in {n} judgments, then draft the Grounds.',
+    hi: 'आगे: {n} निर्णयों में जिस अंश पर आप भरोसा करते हैं उसे चिह्नित करें, फिर आधार तैयार करें।',
+  },
+  'authorities.offer.go': { en: 'Go to Authorities', hi: 'नज़ीरें पर जाएँ' },
+  'authorities.offer.without': { en: 'Draft without judgments', hi: 'निर्णयों के बिना तैयार करें' },
   'authorities.viewer.remove': { en: 'Remove passage', hi: 'अंश हटाएँ' },
   // The limit is a number, so one and many have their own sentence.
   'authorities.viewer.limit.one': {

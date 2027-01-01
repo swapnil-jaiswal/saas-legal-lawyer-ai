@@ -13,6 +13,11 @@ import { printedChronology } from './printedTexts'
 import { HINDI_ERA } from './hindiEra'
 import { MONTH_NAMES as MONTH_NAMES_LIST, MONTH_NAMES_HI } from './monthNames'
 import { shortYearOf } from './shortYear'
+import { definitionFor } from './buildDocument'
+import { isGeneralApplicationDocType } from './causeLabels'
+import { paperSidesFor } from './paperSideWords'
+import { printLanguageOf } from './hindiPrint'
+import { sentenceBoundaries } from './sentences'
 
 // Sections are read in the register order of matter.ts, so the same matter always yields the same list.
 export const SECTION_ORDER: readonly SectionId[] = [
@@ -358,23 +363,96 @@ const ROLE_WORD_OF: Readonly<Record<PartyRole, string>> = {
 // The edge of a role word. `\b` finds no edge beside a Devanagari letter, because that letter is not a word
 // character, so the edge is stated with the letter and number classes, with the underscore a word carries.
 const ROLE_EDGE = '[\\p{L}\\p{N}_]'
+// A new draft also counts a vowel sign as part of the word, so a word inside a longer Devanagari word is never read.
+const ROLE_EDGE_WITH_MARKS = '[\\p{L}\\p{M}\\p{N}_]'
 // "respondent no. 2", "respondent no-2", "विपक्षी संख्या 2", "याची नं0 1": the party is named by its number. A
 // bare number is not read: it may be something else ("the petitioner 3 times applied").
 const ROLE_NUMBER_LEAD = '\\s*(?:no\\.?|number|संख्या|क्रमांक|सं[.०0]|नंबर|नम्बर|नं[.०0]?)\\s*[-:]?\\s*'
 const NO_PARTY_NUMBER = '(?![0-9०-९]|[./-][0-9०-९])'
-const ROLE_SOURCE = `(?<!${ROLE_EDGE})(?:${ROLE_WORDS.map(([phrase]) => escapeRegex(phrase)).join('|')})`
-  + `(?!${ROLE_EDGE})(?:${ROLE_NUMBER_LEAD}([0-9०-९]{1,3})${NO_PARTY_NUMBER})?`
+// A word the check reads: the register role words above, and the paper's own side words (true) for a new draft.
+type RoleWord = readonly [string, PartyRole, boolean]
 
-interface RoleMention { role: PartyRole; number: number | null; start: number; end: number }
+const roleSource = (words: readonly RoleWord[], edge: string = ROLE_EDGE): string =>
+  `(?<!${edge})(?:${words.map(([phrase]) => escapeRegex(phrase)).join('|')})`
+  + `(?!${edge})(?:${ROLE_NUMBER_LEAD}([0-9०-९]{1,3})${NO_PARTY_NUMBER})?`
 
-const ROLE_MATCHER = new RegExp(ROLE_SOURCE, 'giu')
+const ROLE_MATCHER = new RegExp(roleSource(ROLE_WORDS.map(([phrase, role]): RoleWord => [phrase, role, false])), 'giu')
 
-const roleMentionsIn = (text: string): RoleMention[] => {
+// A side word with its singular, plural and oblique forms, built from the word's own ending: a word in ी takes ियों
+// and ियो (प्रत्यर्थी -> प्रत्यर्थियों), one in ा takes ओं (याचिकाकर्ता -> याचिकाकर्ताओं), any other takes ों
+// (आवेदक -> आवेदकों); the plural adds गण (प्रत्यर्थीगण). No list of other words.
+const sideWordForms = (word: string): string[] => {
+  const base = word.trim()
+  if (base === '') return []
+  const forms = new Set<string>([base])
+  if (/[\u0900-\u097F]/u.test(base)) {
+    const stem = base.endsWith('गण') && base.length > 3 ? base.slice(0, -2) : base
+    if (stem !== base) {
+      forms.add(stem)
+    } else {
+      forms.add(`${base}गण`)
+    }
+    if (stem.endsWith('ी')) {
+      const drop = stem.slice(0, -1)
+      forms.add(`${drop}ियों`)
+      forms.add(`${drop}ियो`)
+    } else if (stem.endsWith('ा')) {
+      forms.add(`${stem}ओं`)
+    } else {
+      forms.add(`${stem}ों`)
+    }
+  } else if (/ies$/i.test(base)) {
+    forms.add(`${base.slice(0, -3)}y`)
+  } else if (/y$/i.test(base)) {
+    forms.add(`${base.slice(0, -1)}ies`)
+  } else if (/s$/i.test(base) && !/ss$/i.test(base)) {
+    forms.add(base.slice(0, -1))
+  } else {
+    forms.add(`${base}s`)
+  }
+  return [...forms]
+}
+
+// The paper's own two side words for a new non-notice draft, beside the register words. An appeal never adds
+// plaintiff or defendant: those are the court below's names. A Hindi draft reads every Hindi word the title can
+// print for a side, whatever the Hindi lines switch says, and the paper's own title decides which side its word
+// means (shadowing a register word of the same shape, so the paper's own quotation and court-below rules apply).
+const ownRoleWordsFor = (m: MatterBodyV1): RoleWord[] => {
+  if (m.docTypeId === undefined) return []
+  const definition = definitionFor(m.docTypeId)
+  if (definition === null || definition.family === 'notice') return []
+  const sides = paperSidesFor(definition, m)
+  if (sides === null) return []
+  const hindi = printLanguageOf(m) === 'hi'
+  const pairs: [string, PartyRole][] = [[sides.petitioner, 'petitioner'], [sides.respondent, 'respondent']]
+  if (hindi) {
+    const switched = paperSidesFor(definition, m, { hindiLines: true })
+    if (switched !== null) pairs.push([switched.petitioner, 'petitioner'], [switched.respondent, 'respondent'])
+  }
+  const words: RoleWord[] = []
+  const given = new Set(ROLE_WORDS.map(([phrase]) => phrase))
+  const seen = new Set<string>()
+  for (const [word, role] of pairs) {
+    for (const form of sideWordForms(word)) {
+      const phrase = form.toLowerCase()
+      if (phrase.length < 3 || seen.has(phrase)) continue
+      if (!hindi && given.has(phrase)) continue
+      if (definition.family === 'appeal' && /^plaintiffs?$|^defendants?$/i.test(form)) continue
+      seen.add(phrase)
+      words.push([phrase, role, true])
+    }
+  }
+  return words
+}
+
+interface RoleMention { role: PartyRole; number: number | null; start: number; end: number; own: boolean }
+
+const roleMentionsIn = (text: string, words: readonly RoleWord[], matcher: RegExp): RoleMention[] => {
   const mentions: RoleMention[] = []
-  ROLE_MATCHER.lastIndex = 0
-  for (let match = ROLE_MATCHER.exec(text); match !== null; match = ROLE_MATCHER.exec(text)) {
+  matcher.lastIndex = 0
+  for (let match = matcher.exec(text); match !== null; match = matcher.exec(text)) {
     const written = collapse(match[0]).toLowerCase()
-    const found = ROLE_WORDS.find(([phrase]) => written.startsWith(phrase))
+    const found = words.find(([phrase]) => written.startsWith(phrase))
     if (!found) continue
     const claimed = match[1]
     mentions.push({
@@ -382,10 +460,38 @@ const roleMentionsIn = (text: string): RoleMention[] => {
       number: claimed === undefined ? null : Number(plain(claimed)),
       start: match.index,
       end: match.index + match[0].length,
+      own: found[2],
     })
   }
   return mentions
 }
+
+interface Span { start: number; end: number }
+
+const QUOTED_ROLE = /"[^"]*"|“[^”]*”|‘[^’]*’|(?<![\p{L}\p{M}])'[^']*'(?![\p{L}\p{M}])/gu
+
+const quotationSpansOf = (text: string): Span[] => {
+  const spans: Span[] = []
+  QUOTED_ROLE.lastIndex = 0
+  for (;;) {
+    const match = QUOTED_ROLE.exec(text)
+    if (match === null) return spans
+    if (match[0].length === 0) { QUOTED_ROLE.lastIndex += 1; continue }
+    spans.push({ start: match.index, end: match.index + match[0].length })
+  }
+}
+
+// A sentence that speaks of another case or of the court below is not about this paper's own sides.
+const THIRD_PARTY_CUE = new RegExp([
+  '\\b(?:in|of|from|by)\\s+(?:that|another|the said|the other|a different|an earlier|the earlier)\\s+'
+  + '(?:case|suit|matter|proceeding|proceedings|petition|appeal|complaint)\\b',
+  '\\b(?:another|a different|the other)\\s+(?:case|suit|matter)\\b',
+  '\\b(?:the\\s+)?(?:court below|lower court|trial court|subordinate court)\\b',
+  '\\bthe court(?: also)?\\s+(?:held|observed|found|noted|ruled|recorded)\\b',
+  '(?:उस|किसी अन्य)\\s+(?:मामले|वाद|केस|याचिका|अपील)\\s+(?:में|की|का)',
+  '(?:निचली अदालत|निचले न्यायालय|अधीनस्थ न्यायालय)',
+  '(?:न्यायालय|अदालत)\\s+ने\\s+(?:कहा|पाया|अभिलिखित|अवलोकित)',
+].join('|'), 'iu')
 
 interface Occluder { start: number; end: number }
 
@@ -506,9 +612,32 @@ type RoleClaim = { claimed: PartyRole; registered: PartyRole } | null
 interface ActiveParty { party: Party; matchers: readonly RegExp[]; tokenPlace: number }
 
 const roleConflict = (text: string, active: readonly ActiveParty[],
-  placesOfRole: ReadonlyMap<string, number>): RoleClaim => {
-  const mentions = roleMentionsIn(text)
+  placesOfRole: ReadonlyMap<string, number>, words: readonly RoleWord[], matcher: RegExp,
+  generalApp: boolean): RoleClaim => {
+  let mentions = roleMentionsIn(text, words, matcher)
+  if (mentions.some((one) => one.own)) {
+    const quotes = quotationSpansOf(text)
+    const { starts } = sentenceBoundaries(text)
+    const sentenceAt = (at: number): string | null => {
+      const index = starts.findIndex((start, i) => at >= start && (i + 1 === starts.length || at < (starts[i + 1] ?? text.length)))
+      if (index === -1) return null
+      return text.slice(starts[index] ?? 0, starts[index + 1] ?? text.length)
+    }
+    mentions = mentions.filter((one) => {
+      if (!one.own) return true
+      if (quotes.some((range) => one.start < range.end && range.start < one.end)) return false
+      const sentence = sentenceAt(one.start)
+      return sentence === null || !THIRD_PARTY_CUE.test(sentence)
+    })
+  }
   if (mentions.length === 0) return null
+  // A general application moved by the respondent: the mover called applicant is no mismatch.
+  const petitionerOrders = active.filter((entry) => entry.party.role === 'petitioner').map((entry) => entry.party.order)
+  const leastPetitionerOrder = petitionerOrders.length === 0 ? null : Math.min(...petitionerOrders)
+  const moverRespondent = (one: Party): boolean => generalApp && one.role === 'respondent'
+    && (leastPetitionerOrder === null || one.order <= leastPetitionerOrder)
+  const exemptMover = (mention: RoleMention, list: readonly Party[]): boolean =>
+    mention.own && generalApp && mention.role === 'petitioner' && list.length > 0 && list.every(moverRespondent)
   // The matcher of each party is made once for the whole check; only this paragraph's own hits are read here.
   const hitsOfParty = (entry: ActiveParty): Occluder[] => [
     ...entry.matchers.flatMap((matcher) => occurrencesWith(text, matcher)),
@@ -553,10 +682,10 @@ const roleConflict = (text: string, active: readonly ActiveParty[],
         const named = active.find((other) => other.party.role === mention.role
           && placesOfRole.get(other.party.id) === mention.number)?.party
         // A numbered mention that no party holds says nothing about this party.
-        if (named !== undefined && !owners.some((one) => one.id === named.id)) {
+        if (named !== undefined && !owners.some((one) => one.id === named.id) && !exemptMover(mention, owners)) {
           return { claimed: mention.role, registered: party.role }
         }
-      } else if (!owners.some((one) => one.role === mention.role)) {
+      } else if (!owners.some((one) => one.role === mention.role) && !exemptMover(mention, owners)) {
         return { claimed: mention.role, registered: party.role }
       }
     }
@@ -610,6 +739,15 @@ export const findContradictions: FindContradictionsFn = (m, template, newId) => 
   }))
   const placesOfRole = new Map<string, number>()
   for (const party of activeParties) placesOfRole.set(party.id, placeWithinRole(activeParties, party))
+  const ownWords = ownRoleWordsFor(m)
+  // The paper's own words come first: an own word that has the shape of a register word is read as this paper's
+  // title uses it.
+  const ownPhrases = new Set(ownWords.map(([phrase]) => phrase))
+  const roleWords: RoleWord[] = [...ownWords, ...ROLE_WORDS
+    .filter(([phrase]) => !ownPhrases.has(phrase.toLowerCase()))
+    .map(([phrase, role]): RoleWord => [phrase, role, false])]
+  const roleMatcher = ownWords.length === 0 ? ROLE_MATCHER : new RegExp(roleSource(roleWords, ROLE_EDGE_WITH_MARKS), 'giu')
+  const generalApp = isGeneralApplicationDocType(m.docTypeId)
 
   const contradictions: Contradiction[] = []
   for (const { sectionId, paragraphs } of drafted) {
@@ -626,7 +764,7 @@ export const findContradictions: FindContradictionsFn = (m, template, newId) => 
         add('date_not_in_chronology', `This paragraph uses the date ${unsupported.text}, which the chronology does not list.`)
       }
 
-      const claim = roleConflict(paragraph.text, active, placesOfRole)
+      const claim = roleConflict(paragraph.text, active, placesOfRole, roleWords, roleMatcher, generalApp)
       if (claim !== null) {
         add('party_role_mismatch',
           `This paragraph describes a party as the ${ROLE_WORD_OF[claim.claimed]} but the register lists that party as the ${ROLE_WORD_OF[claim.registered]}.`)

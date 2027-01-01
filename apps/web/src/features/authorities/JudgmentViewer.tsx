@@ -8,11 +8,12 @@ import { screenDateBy } from '@arzi/core/screenDate';
 import type { CSSProperties, FC, ReactNode } from 'react';
 import type { JudgmentViewerProps } from '../../contract';
 import { useT } from '../../i18n/language';
-import { IkCreditMark } from './IkNotice';
+import { IkCreditMark, safeHref } from './IkNotice';
 import { Icon } from '../../ui/Icon';
 import { announce } from '../../ui/announce';
 import { orderCitationText } from '@arzi/core/reportOrder';
 import { useReportOrder } from '../settings/reportOrderStore';
+import { goToDraftTab, requestCardsView, requestReviseGrounds, usePetitionJudgments } from './petitionJudgmentsStore';
 
 type Passages = JudgmentViewerProps['passages'];
 type ViewerStatus = JudgmentViewerProps['status'];
@@ -199,6 +200,8 @@ export const JudgmentViewer: FC<JudgmentViewerProps & { backTo?: JudgmentBack }>
 }: JudgmentViewerProps & { backTo?: JudgmentBack }) => {
   const t = useT();
   const [reportOrder] = useReportOrder();
+  const petition = usePetitionJudgments();
+  const outsidePetition = petition.outside.filter((one) => one.authorityId === authority.id);
   const headingId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const textRef = useRef<HTMLDivElement | null>(null);
@@ -228,6 +231,7 @@ export const JudgmentViewer: FC<JudgmentViewerProps & { backTo?: JudgmentBack }>
   }, [authority.id, passages.length, t]);
   const spans = showsText ? markedSpans(text.length, passages) : [];
   const notice = statusKey(status);
+  const attributionHref = attribution === null ? null : safeHref(attribution.url);
 
   const handleMark = (): void => {
     // The limit holds whichever way a passage is marked: the button is disabled and the keyboard path must stop too.
@@ -298,6 +302,16 @@ export const JudgmentViewer: FC<JudgmentViewerProps & { backTo?: JudgmentBack }>
                 <button type="button" onClick={() => { textRef.current?.focus({ preventScroll: true }); onRemovePassage(passage.id); }}>
                   {t('authorities.viewer.remove')}
                 </button>
+                {outsidePetition.some((one) => one.passageId === passage.id) ? (
+                  <div style={{ marginTop: 8 }}>
+                    <p role="status" style={noticeStyle}>{t('authorities.petition.marked_not_in_petition')}</p>
+                    <button type="button" className="btn-primary"
+                      onClick={() => { requestReviseGrounds(authority.title,
+                        { id: passage.id, excerpt: excerptOf(text, passage.start, passage.end) }); requestCardsView(); goToDraftTab(); }}>
+                      {t('authorities.petition.revise_grounds')}
+                    </button>
+                  </div>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -306,10 +320,12 @@ export const JudgmentViewer: FC<JudgmentViewerProps & { backTo?: JudgmentBack }>
           ) : null}
           {attribution ? (
             <p className="muted" style={hintStyle}>
-              <a
-                  style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }} href={attribution.url} target="_blank" rel="noreferrer noopener">
-                {attribution.text}
-              </a>
+              {attributionHref === null ? <span>{attribution.text}</span> : (
+                <a
+                    style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }} href={attributionHref} target="_blank" rel="noreferrer noopener">
+                  {attribution.text}
+                </a>
+              )}
             </p>
           ) : null}
         </>

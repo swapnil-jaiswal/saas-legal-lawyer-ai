@@ -185,7 +185,7 @@ const confirmExtract = async (page: Page): Promise<void> => {
   await expect(sheet.getByRole('heading', { name: 'This is what will be sent', exact: true })).toBeVisible();
   const tick = sheet.getByRole('checkbox', { name: 'I have checked this' });
   if (await tick.isVisible().catch(() => false)) await tick.check();
-  await sheet.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Confirm and send', exact: true }).first().click();
 };
 
 /** Once the last word is answered the preview comes back by itself, and the text goes out on the advocate's own press. */
@@ -194,7 +194,7 @@ const sendFromPreview = async (page: Page): Promise<void> => {
   await expect(sheet).toBeVisible({ timeout: 10_000 });
   const tick = sheet.getByRole('checkbox', { name: 'I have checked this' });
   if (await tick.isVisible().catch(() => false)) await tick.check();
-  await sheet.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Confirm and send', exact: true }).first().click();
 };
 
 /** The question card on screen. */

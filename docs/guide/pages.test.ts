@@ -407,7 +407,7 @@ export const PAGES: readonly PageSpec[] = [
       'Every output is a first draft. Read it through and check it before you rely on it.',
       'Not checked by the app',
       'Text may not be sent to the model',
-      "Some details are empty. Fill them in under Brief: court details in Case details, the deponent's age, parentage and address in Parties, or a blank line prints.",
+      "Some details are missing. Fill them under Brief: court and counsel in Case details; age, parentage and address in Parties.",
     ],
   },
   {

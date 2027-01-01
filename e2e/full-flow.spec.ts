@@ -10,8 +10,8 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { messageFor } from '../packages/core/src/messages';
 import {
   BARE_FACTS, NAME_A, NAME_B, NAME_PARTS, PASSAGE, docMeta, expectNoHorizontalScroll, expectNoNameSent,
-  fakeWorld, openNewDraft, openStep, openTab, readDocxPart, reopenDraft, selectInJudgment, setCaseDetail,
-  setStoredTemplateId, signIn, wordText, type World,
+  fakeWorld, fillRequiredSections, openNewDraft, openStep, openTab, readDocxPart, reopenDraft, selectInJudgment,
+  setCaseDetail, setStoredTemplateId, signIn, wordText, type World,
 } from './fixtures/flow';
 
 const modelCalls = (world: World, task: string): number =>
@@ -76,7 +76,7 @@ const enterMatter = async (page: Page, world: World, width: number): Promise<voi
   await expect(sheet.getByRole('heading', { name: 'This is what will be sent' })).toBeVisible();
   expect(modelCalls(world, 'extract')).toBe(0);
   await expectNoHorizontalScroll(page, width, 'Preview');
-  await sheet.getByRole('button', { name: 'Confirm and send' }).click();
+  await sheet.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect(sheet).toBeHidden();
   await expect.poll(() => modelCalls(world, 'extract')).toBe(1);
 
@@ -118,7 +118,7 @@ const draftFacts = async (page: Page, world: World): Promise<void> => {
   // Generate makes the preview first: the exact masked body, byte for byte, and nothing is sent until the
   // advocate presses Confirm and send on it.
   expect(modelCalls(world, 'draft_section')).toBe(0);
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect.poll(() => modelCalls(world, 'draft_section')).toBe(1);
   // The answer came back masked; the card shows the real names again, in the browser only.
   await expect(card).toContainText(NAME_A);
@@ -177,6 +177,9 @@ for (const width of [375, 1280]) {
     await addAuthority(page, width);
     await draftFacts(page, world);
     await checkCitations(page);
+    // A new draft stops while a required section is empty; give the empty required sections text, then reopen it.
+    // The drafted Facts section already holds text, so it keeps its unapproved state.
+    await fillRequiredSections(page, title);
 
     // A blocked citation gate: the export screen says so in words, Download is disabled and nothing is saved.
     let screen = await exportScreen(page);
@@ -247,6 +250,9 @@ test('a draft whose templateId is unknown exports with the fallback warning', as
   // Only the advocate has confirmed it, so the panel says so and never says that the checks passed.
   await expect(page.getByRole('region', { name: 'Citation checks' })).toContainText('1 citation confirmed by you');
   await expect(page.getByRole('region', { name: 'Citation checks' })).not.toContainText('Citation checks passed');
+  // A new draft stops while a required section is empty; give the empty required sections text, then reopen it.
+  // The drafted Facts section already holds text, so it keeps its unapproved state.
+  await fillRequiredSections(page, title);
   await page.getByRole('button', { name: 'Back to drafts' }).click();
 
   // The stored draft now names a template this build does not have, as a copy from elsewhere would.

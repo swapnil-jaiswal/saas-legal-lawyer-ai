@@ -53,10 +53,10 @@ const SECOND = { id: 'p2', role: 'petitioner' as const, order: 2, name: 'Kavren 
 const RESPONDENT = { id: 'r1', role: 'respondent' as const, order: 1, name: 'Mirel Tandakar', aliases: [], description: '' }
 
 describe('the deponent of a condonation application taken from the party register', () => {
-  it('names the only applicant in the affidavit opening and does not report the deponent detail empty', () => {
+  it('names the only applicant in the affidavit opening and reports the emptied deponent detail', () => {
     const m = matter([APPLICANT, RESPONDENT])
     expect(lines(m).some((line) => line.startsWith('I, Zorvan Quillfeather, aged about '))).toBe(true)
-    expect(item(gateOf(m), 'details_missing')?.detail).not.toContain('deponent')
+    expect(item(gateOf(m), 'details_missing')?.detail).toContain('deponent')
   })
 
   // An old draft (no paperLayout mark) keeps the live rule: a blank deponent, and the detail says it is missing.

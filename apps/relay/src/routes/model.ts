@@ -25,7 +25,7 @@ import type { DocTypeId, SectionKey } from '@arzi/core/doctype'
 // spends a draft. Nothing here is browser code: every file under doctypes/ imports only types.
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index'
 import { buildRegistry } from '@arzi/core/doctypeRegistry'
-import type { ModelSectionId, PaperSides, PromptMatter, PromptSection } from '@arzi/core/matter'
+import type { ModelSectionId, PromptMatter, PromptSection } from '@arzi/core/matter'
 import { paperKeyOf } from '@arzi/core/period'
 import { usageSnapshot } from '@arzi/core/quota'
 import { reserveInputTokens, utf8Bytes } from '@arzi/core/reserve'
@@ -100,16 +100,25 @@ const MAX_SIDE_WORD_CHARS = 64
 const isPlainSideWord = (value: unknown): value is string =>
   typeof value === 'string' && value.length <= MAX_SIDE_WORD_CHARS && PLAIN_SIDE_WORD.test(value) && value === value.trim()
 
-/** A side's word for one person and for several: exactly the two keys one and many, each a plain side word. */
-const isPaperSideWords = (value: unknown): boolean =>
+/** The old shape: a side's word for one person and for several, still accepted from an app version live now. */
+const isOldPaperSideWords = (value: unknown): boolean =>
   isObject(value) && Object.keys(value).length === 2 && Object.keys(value).every((key) => key === 'one' || key === 'many')
   && isPlainSideWord(value.one) && isPlainSideWord(value.many)
 
-/** The paper's two sides: exactly petitioner and respondent, each with its own plain words for one and for several. */
-const isPaperSides = (value: unknown): value is PaperSides =>
+/** The new shape: the paper's two sides, each one plain side word. */
+const isPlainPaperSides = (value: unknown): boolean =>
   isObject(value) && Object.keys(value).length === 2
   && Object.keys(value).every((key) => key === 'petitioner' || key === 'respondent')
-  && isPaperSideWords(value.petitioner) && isPaperSideWords(value.respondent)
+  && isPlainSideWord(value.petitioner) && isPlainSideWord(value.respondent)
+
+/** The old shape of both sides, accepted from a request sent by the app version that is live now. */
+const isOldPaperSides = (value: unknown): boolean =>
+  isObject(value) && Object.keys(value).length === 2
+  && Object.keys(value).every((key) => key === 'petitioner' || key === 'respondent')
+  && isOldPaperSideWords(value.petitioner) && isOldPaperSideWords(value.respondent)
+
+/** The paper's two sides: the plain new shape, or the old { one, many } shape from the live app version. */
+const isPaperSides = (value: unknown): boolean => isPlainPaperSides(value) || isOldPaperSides(value)
 
 const isPromptSection = (value: unknown): value is PromptSection =>
   isObject(value) && isSectionId(value.sectionId) && Array.isArray(value.paragraphs)

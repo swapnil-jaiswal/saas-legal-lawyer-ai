@@ -22,7 +22,7 @@ describe('draftAllStore', () => {
   it('sends the panel presses to the registered hook and forgets them when it is gone', () => {
     resetDraftAllStore();
     const control = { start: vi.fn(), stop: vi.fn(), goOn: vi.fn(), cancel: vi.fn(), confirm: vi.fn(),
-      addJudgments: vi.fn(), withoutJudgments: vi.fn(), previewSection: vi.fn(() => true) };
+      addJudgments: vi.fn(), withoutJudgments: vi.fn(), previewSection: vi.fn(() => true), setTicked: vi.fn() };
     const off = registerDraftAll(control);
     expect(isDraftAllRegistered()).toBe(true);
     draftAllActions.start();

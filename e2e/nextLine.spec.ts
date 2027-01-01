@@ -86,7 +86,7 @@ for (const width of [390, 1280] as const) {
       await page.locator('.next-line__go').click();
       const sheet = page.getByRole('dialog');
       await expect(sheet.getByRole('heading', { name: 'This is what will be sent' })).toBeVisible();
-      await sheet.getByRole('button', { name: 'Confirm and send' }).click();
+      await sheet.getByRole('button', { name: 'Confirm and send' }).first().click();
       await expect(sheet).toBeHidden();
       await confirmFacts(page, world);
 

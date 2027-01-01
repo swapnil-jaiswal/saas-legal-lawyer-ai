@@ -19,14 +19,20 @@ const pageRuns = (pages: number[]): string => {
   return parts.join(', ')
 }
 
-const sizeLine = ({ bytes, options }: ScanPdfFacts): ReportLine => {
+const sizeLine = ({ bytes, pages, options }: ScanPdfFacts): ReportLine => {
   // Decimal MB, rounded up to a tenth and never below 0.1, so a file over the limit never shows the limit's own number.
   const tenths = Math.max(1, Math.ceil(bytes / 100_000))
   const size = tenths / 10
   const limit = options.sizeLimitMb
   if (limit === null) return { key: 'scans.report.size_no_limit', params: { size: String(size) }, met: null }
   // Met is judged on the bytes, before any rounding.
-  if (bytes > limit * MB) return { key: options.colour === 'grey' ? 'scans.report.size_over' : 'scans.report.size_over_bw', params: { size: String(size), limit: String(limit) }, met: false }
+  if (bytes > limit * MB) {
+    const anyGrey = pages.some((page) => (page.colour ?? options.colour) === 'grey')
+    const lowered = pages.some((page) => page.loweredQuality === true)
+    // When quality was already lowered to try to fit, the advice for black and white carries the warning that it can lose ink.
+    const key = anyGrey ? (lowered ? 'scans.report.size_over_lowered' : 'scans.report.size_over') : 'scans.report.size_over_bw'
+    return { key, params: { size: String(size), limit: String(limit) }, met: false }
+  }
   // Rounding up must not show a number above the limit, so a file just under 18.05 MB shows 18.05.
   return { key: 'scans.report.size_under', params: { size: String(Math.min(size, limit)), limit: String(limit) }, met: true }
 }
@@ -39,6 +45,11 @@ export const scanReport = (facts: ScanPdfFacts): ReportLine[] => {
   const low = judged.filter((one) => one.page.dpi !== null && one.page.dpi < LOW_DPI).map((one) => one.number)
   const unknown = judged.filter((one) => one.page.dpi === null).map((one) => one.number)
   const lines: ReportLine[] = [sizeLine(facts)]
+  // Pages whose grey picture was saved at a lower quality to fit the limit are named, so the advocate can look at them.
+  const lowered = numbered.filter((one) => one.page.loweredQuality === true).map((one) => one.number)
+  if (lowered.length > 0) {
+    lines.push({ key: lowered.length === 1 ? 'scans.report.quality_page' : 'scans.report.quality_pages', params: { pages: pageRuns(lowered) }, met: false })
+  }
 
   if (low.length > 0) lines.push({ key: low.length === 1 ? 'scans.report.low_page' : 'scans.report.low_pages', params: { pages: pageRuns(low) }, met: false })
   else if (judged.length > 0 && unknown.length === 0) lines.push({ key: 'scans.report.dpi_ok', params: {}, met: true })
@@ -48,14 +59,12 @@ export const scanReport = (facts: ScanPdfFacts): ReportLine[] => {
   const fields = numbered.filter((one) => one.page.undrawnField === true).map((one) => one.number)
   if (notes.length > 0) lines.push({ key: notes.length === 1 ? 'scans.report.note_page' : 'scans.report.note_pages', params: { pages: pageRuns(notes) }, met: false })
   if (fields.length > 0) lines.push({ key: fields.length === 1 ? 'scans.report.field_page' : 'scans.report.field_pages', params: { pages: pageRuns(fields) }, met: false })
-  const lost = numbered.filter((one) => one.page.lostInk === true).map((one) => one.number)
-  if (lost.length > 0) lines.push({ key: lost.length === 1 ? 'scans.report.lost_page' : 'scans.report.lost_pages', params: { pages: pageRuns(lost) }, met: false })
-
-  const grey = numbered.filter((one) => one.page.keptGrey === true).map((one) => one.number)
-  if (grey.length > 0) lines.push({ key: grey.length === 1 ? 'scans.report.photo_page' : 'scans.report.photo_pages', params: { pages: pageRuns(grey) }, met: false })
-
-  const colour = facts.options.colour === 'grey' || (grey.length > 0 && grey.length === facts.pages.length) ? 'colour_grey' : grey.length > 0 ? 'colour_mixed' : 'colour_bw'
+  const colours = numbered.map((one) => one.page.colour ?? facts.options.colour)
+  const anyGrey = colours.some((colour) => colour === 'grey')
+  const anyBw = colours.some((colour) => colour === 'black_white')
+  const colour = anyGrey && anyBw ? 'colour_mixed' : anyGrey ? 'colour_grey' : 'colour_bw'
   lines.push({ key: `scans.report.${colour}`, params: {}, met: null })
+  if (anyBw) lines.push({ key: 'scans.bw_warning', params: {}, met: null })
   lines.push({ key: facts.options.paper === 'a4' ? 'scans.report.paper_a4' : 'scans.report.paper_legal', params: {}, met: null })
   lines.push({ key: 'scans.report.not_searchable', params: {}, met: null })
   lines.push({ key: 'scans.report.bookmarks', params: {}, met: null })

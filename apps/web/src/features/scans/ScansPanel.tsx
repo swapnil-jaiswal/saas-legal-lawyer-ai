@@ -1,6 +1,6 @@
 // The panel of "Prepare scans for filing". Photos and PDFs are read here, in this browser, one file after another. Nothing
 // is sent, stored or logged, and the chosen files are never changed. The pages are lost when the panel goes away.
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { FC } from 'react';
 import { SAFE_TOTAL_MB_LAPTOP, SAFE_TOTAL_MB_PHONE } from '@arzi/core/pdfJoinFormat';
 import { DEFAULT_OPTIONS, MAX_SCAN_PAGES, NO_EDITS } from '@arzi/core/scans/contract';
@@ -14,16 +14,17 @@ import { pagePicture } from '../../scans/pagePicture';
 import { ScanPageCard } from './ScanPageCard';
 import { ScanSettings, readLimit } from './ScanSettings';
 import { usePagePictures } from './usePagePictures';
-import type { PictureView } from './usePagePictures';
+import type { ColourPictures, PaperPicture } from './usePagePictures';
 import { FileButton } from '../../ui/FileButton';
 import './scans.css';
 
 const ACCEPT = '.jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf';
-const WAITING: PictureView = { status: 'wait' };
+const WAITING: ColourPictures = { grey: { status: 'wait' }, black_white: { status: 'wait' } };
+const BOTH: readonly ScanColour[] = ['grey', 'black_white'];
 
 /** A file that still counts: it has pages on the list, or its last removed page can still be put back. */
 interface Held { id: number; name: string; bytes: number; close(): void }
-interface Entry { page: ScanPage; edits: PageEdits; fileId: number }
+interface Entry { page: ScanPage; edits: PageEdits; colour: ScanColour; fileId: number }
 /** The one page that was removed last, and the place it had, so that it can be put back. */
 interface Removed { entry: Entry; index: number }
 interface Store { files: Held[]; entries: Entry[]; removed: Removed | null }
@@ -38,13 +39,17 @@ export interface ScansPanelExtras {
   focusAsked?: number;
   /** The answer "Stay here" to that ask: no other tool is opened and this one stays. */
   onStay?: () => void;
+  /** Says whether prepared pages are held, so the workspace can ask before the draft is left. */
+  onHeld?: (held: boolean) => void;
 }
 
-export const ScansPanel: FC<ScansPanelProps & ScansPanelExtras> = ({ t, title, save, onClose, open = openScanFile, build = buildScanPdf, picture = pagePicture, safeTotalMb,
-  focusAsked, leaveAsked, onStay }) => {
+export const ScansPanel: FC<ScansPanelProps & ScansPanelExtras> = ({ t, title, save, onClose, open = openScanFile, build = buildScanPdf, picture, safeTotalMb,
+  focusAsked, leaveAsked, onStay, onHeld }) => {
   const headingId = useId();
   const inputId = useId();
   const askId = useId();
+  const allWaitId = useId();
+  const makeWaitId = useId();
   const rootRef = useRef<HTMLElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -69,11 +74,19 @@ export const ScansPanel: FC<ScansPanelProps & ScansPanelExtras> = ({ t, title, s
   const [notice, setNotice] = useState({ text: '', quiet: false });
   const [trimOpen, setTrimOpen] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
-  const [colour, setColour] = useState<ScanColour>(DEFAULT_OPTIONS.colour);
   const [paper, setPaper] = useState<ScanPaper>(DEFAULT_OPTIONS.paper);
   const [limit, setLimit] = useState('');
   const [limitBad, setLimitBad] = useState(false);
-  const views = usePagePictures(store.entries, colour, picture);
+  // The colours each page had before "All pages black and white" was pressed, the pages the advocate touched since,
+  // so that Undo changes only the pages whose colour All changed and nobody chose again.
+  const [colourUndo, setColourUndo] = useState<{ before: Record<string, ScanColour>; touched: Record<string, true> } | null>(null);
+  // The picture is made with the paper the PDF will use; a test's stand-in takes the same four.
+  const drawPicture = useCallback<PaperPicture>((page, edits, colour, chosen) => (
+    picture === undefined
+      ? pagePicture(page, edits, colour, chosen)
+      : (picture as PaperPicture)(page, edits, colour, chosen)
+  ), [picture]);
+  const { views, retry } = usePagePictures(store.entries, BOTH, drawPicture, paper);
 
   useEffect(() => {
     alive.current = true;
@@ -197,7 +210,7 @@ export const ScansPanel: FC<ScansPanelProps & ScansPanelExtras> = ({ t, title, s
       apply((s) => ({
         ...s,
         files: [...s.files, { id, name: file.name, bytes: file.size, close }],
-        entries: [...s.entries, ...opened.pages.map((page) => ({ page, edits: NO_EDITS, fileId: id }))],
+        entries: [...s.entries, ...opened.pages.map((page) => ({ page, edits: NO_EDITS, colour: DEFAULT_OPTIONS.colour, fileId: id }))],
       }));
     } finally {
       // Whether the file was added or refused, the screen no longer says that it is being read.
@@ -282,9 +295,43 @@ export const ScansPanel: FC<ScansPanelProps & ScansPanelExtras> = ({ t, title, s
     focusNext.current = [`${removed.entry.page.id}:remove`];
   };
 
-  const changeColour = (next: ScanColour) => {
-    setColour(next);
-    touch();
+  const changeColour = (id: string, next: ScanColour) => {
+    const n = storeRef.current.entries.findIndex((e) => e.page.id === id) + 1;
+    const taken = outcomeRef.current?.kind === 'ready';
+    apply((s) => ({ ...s, entries: s.entries.map((e) => (e.page.id === id ? { ...e, colour: next } : e)) }));
+    setColourUndo((undo) => (undo === null || undo.touched[id] ? undo : { ...undo, touched: { ...undo.touched, [id]: true } }));
+    const said = t('scans.colour_changed', { n, colour: t(next === 'grey' ? 'scans.colour_grey' : 'scans.colour_bw') });
+    if (taken) say(`${said} ${t('scans.changed')}`);
+    else say(said);
+  };
+  const allBlackWhite = () => {
+    // A second All that changes no page keeps the Undo of the first; only a press that changes a page records a new one.
+    if (storeRef.current.entries.some((e) => e.colour !== 'black_white')) {
+      const before: Record<string, ScanColour> = {};
+      for (const e of storeRef.current.entries) before[e.page.id] = e.colour;
+      setColourUndo({ before, touched: {} });
+    }
+    const taken = outcomeRef.current?.kind === 'ready';
+    apply((s) => ({ ...s, entries: s.entries.map((e) => ({ ...e, colour: 'black_white' as const })) }));
+    say(taken ? `${t('scans.all_bw_done')} ${t('scans.changed')}` : t('scans.all_bw_done'));
+  };
+  const undoColours = () => {
+    const undo = colourUndo;
+    if (undo === null) return;
+    setColourUndo(null);
+    // Only pages whose choice All made and nobody touched since; a page taken out meanwhile is restored too.
+    const restore = (e: Entry): Entry => {
+      const was = undo.before[e.page.id];
+      if (was === undefined || undo.touched[e.page.id] || e.colour !== 'black_white') return e;
+      return { ...e, colour: was };
+    };
+    const taken = outcomeRef.current?.kind === 'ready';
+    apply((s) => ({
+      ...s,
+      entries: s.entries.map(restore),
+      removed: s.removed === null ? null : { ...s.removed, entry: restore(s.removed.entry) },
+    }));
+    say(taken ? `${t('scans.undo_done')} ${t('scans.changed')}` : t('scans.undo_done'));
   };
   const changePaper = (next: ScanPaper) => {
     setPaper(next);
@@ -297,7 +344,7 @@ export const ScansPanel: FC<ScansPanelProps & ScansPanelExtras> = ({ t, title, s
   };
 
   const make = async () => {
-    if (working.current || reads.current > 0) return;
+    if (working.current || reads.current > 0 || !allPictured) return;
     const parsed = readLimit(limit);
     if (parsed === undefined) {
       setLimitBad(true);
@@ -306,8 +353,8 @@ export const ScansPanel: FC<ScansPanelProps & ScansPanelExtras> = ({ t, title, s
     }
     working.current = true;
     setLimitBad(false);
-    const options: ScanOptions = { colour, paper, sizeLimitMb: parsed };
-    const chosen: ChosenPage[] = storeRef.current.entries.map((e) => ({ page: e.page, edits: e.edits }));
+    const options: ScanOptions = { colour: DEFAULT_OPTIONS.colour, paper, sizeLimitMb: parsed };
+    const chosen: ChosenPage[] = storeRef.current.entries.map((e) => ({ page: e.page, edits: e.edits, colour: e.colour }));
     stop.current = false;
     say('');
     setOutcome(null);
@@ -395,6 +442,34 @@ export const ScansPanel: FC<ScansPanelProps & ScansPanelExtras> = ({ t, title, s
   const { entries } = store;
   const hasPages = entries.length > 0;
   const ready = outcome?.kind === 'ready' ? outcome : null;
+  // Pages are prepared, and a made PDF has not been downloaded: leaving now loses them, as Close asks.
+  const prepared = (hasPages || store.removed !== null) && !(ready !== null && ready.downloaded);
+  // The host asks before it leaves the draft, and the browser asks before the tab is closed.
+  useEffect(() => {
+    if (onHeld === undefined) return undefined;
+    onHeld(prepared);
+    return () => { onHeld(false); };
+  }, [onHeld, prepared]);
+  useEffect(() => {
+    if (!prepared) return undefined;
+    const onBeforeUnload = (event: BeforeUnloadEvent): void => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [prepared]);
+  // A page's colour may be chosen only once both its pictures are drawn; All waits for every page.
+  const drawn = (id: string): boolean => views[id]?.grey.status === 'ready' && views[id]?.black_white.status === 'ready';
+  const allDrawn = hasPages && entries.every((e) => drawn(e.page.id));
+  // Make waits until every page's chosen picture, in its present turn, cut and colour, has been drawn, whether or not
+  // one was drawn before. The line beside Make counts the pages whose picture is still being prepared.
+  const pictureStatus = (entry: Entry): 'wait' | 'ready' | 'failed' => views[entry.page.id]?.[entry.colour]?.status ?? 'wait';
+  const allPictured = hasPages && entries.every((e) => pictureStatus(e) === 'ready');
+  const pendingPictures = entries.filter((e) => pictureStatus(e) !== 'ready').length;
+  const failedPictures = entries
+    .map((e, i) => ({ n: i + 1, id: e.page.id, colour: e.colour, status: pictureStatus(e) }))
+    .filter((one) => one.status === 'failed');
 
   return (
     <section className="scans" ref={rootRef} aria-labelledby={headingId}>
@@ -438,9 +513,13 @@ export const ScansPanel: FC<ScansPanelProps & ScansPanelExtras> = ({ t, title, s
                   n={i + 1}
                   first={i === 0}
                   last={i === entries.length - 1}
-                  view={views[id] ?? WAITING}
+                  pictures={views[id] ?? WAITING}
+                  colour={entry.colour}
+                  colourReady={drawn(id)}
+                  paper={paper}
                   trimOpen={trimOpen === id}
                   disabled={busy}
+                  onColour={(next) => { changeColour(id, next); }}
                   onTurn={(by) => { turnPage(id, by); }}
                   onMove={(step) => { movePage(id, step); }}
                   onRemove={() => { removePage(id); }}
@@ -451,6 +530,14 @@ export const ScansPanel: FC<ScansPanelProps & ScansPanelExtras> = ({ t, title, s
               );
             })}
           </ol>
+          <div className="scans__all-colour">
+            <button type="button" className="scans__btn" disabled={busy || !allDrawn} aria-describedby={!allDrawn ? allWaitId : undefined} onClick={allBlackWhite}>{t('scans.all_bw')}</button>
+            {colourUndo !== null && (
+              <button type="button" className="scans__btn" disabled={busy} onClick={undoColours}>{t('scans.undo')}</button>
+            )}
+            {!allDrawn && <p id={allWaitId} className="scans__help">{t('scans.all_colour_wait')}</p>}
+            <p className="scans__help">{t('scans.bw_warning')}</p>
+          </div>
         </>
       )}
 
@@ -458,13 +545,11 @@ export const ScansPanel: FC<ScansPanelProps & ScansPanelExtras> = ({ t, title, s
         <>
           <ScanSettings
             t={t}
-            colour={colour}
             paper={paper}
             limit={limit}
             limitBad={limitBad}
             disabled={busy}
             limitRef={limitInput}
-            onColour={changeColour}
             onPaper={changePaper}
             onLimit={changeLimit}
           />
@@ -473,9 +558,30 @@ export const ScansPanel: FC<ScansPanelProps & ScansPanelExtras> = ({ t, title, s
               <button type="button" className="scans__btn" data-focus="stop" onClick={() => { stop.current = true; }}>{t('scans.cancel')}</button>
             </div>
           ) : (
-            <button type="button" className={ready ? 'scans__btn' : 'btn-primary'} data-focus="make" disabled={reading !== null} onClick={() => { void make(); }}>
-              {t('scans.make')}
-            </button>
+            <>
+              {!allPictured && (
+                <div id={makeWaitId} className="scans__help">
+                  {failedPictures.length > 0
+                    ? failedPictures.map((one) => (
+                      <p key={one.n} className="scans__help">
+                        <span>{t(one.colour === 'grey' ? 'scans.make_picture_failed_grey' : 'scans.make_picture_failed', { n: one.n })}</span>{' '}
+                        <button
+                          type="button"
+                          className="scans__btn"
+                          aria-label={t('scans.on_page', { action: t('scans.retry_picture'), n: one.n })}
+                          onClick={() => { retry(one.id, one.colour); }}
+                        >
+                          {t('scans.retry_picture')}
+                        </button>
+                      </p>
+                    ))
+                    : <p className="scans__help">{t('scans.make_picture_wait', { n: pendingPictures, total: entries.length })}</p>}
+                </div>
+              )}
+              <button type="button" className={ready ? 'scans__btn' : 'btn-primary'} data-focus="make" disabled={reading !== null || !allPictured} aria-describedby={!allPictured ? makeWaitId : undefined} onClick={() => { void make(); }}>
+                {t('scans.make')}
+              </button>
+            </>
           )}
         </>
       )}

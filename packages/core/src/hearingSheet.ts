@@ -9,6 +9,7 @@ import { acceptedManualConfirmation } from './exportGate'
 import { scrubExportText } from './exportRefs'
 import { realParties } from './hiddenWords'
 import { buildMaskMapFromParties, findPrintedTokens, findUnknownTokens, unmask } from './masking'
+import { isNewPaperLayout } from './paperLayout'
 import { readWrittenDate } from './notesBeforeDownload'
 import { HINDI_ERA } from './hindiEra'
 import { shortYearOf } from './shortYear'
@@ -85,9 +86,9 @@ export const shownDate = (date: IsoDate | null): string => (date === null ? '' :
 const partiesOf = (value: unknown): Party[] => listOf<Party>(value).filter(isRecord)
 
 // The register of names a stand-in stands for, built so a damaged list of parties reads as an empty register.
-const registerFor = (value: unknown): ReturnType<typeof buildMaskMapFromParties> => {
+const registerFor = (value: unknown, sharedWordOwnToken = false): ReturnType<typeof buildMaskMapFromParties> => {
   try {
-    return buildMaskMapFromParties(partiesOf(value))
+    return buildMaskMapFromParties(partiesOf(value), { sharedWordOwnToken })
   } catch {
     return { entries: [] }
   }
@@ -215,7 +216,8 @@ export function hearingSheet(input: HearingSheetInput): HearingSheetWithNotes {
 
   // A name still standing as a stand-in is put back from the register, as the paper does. When it cannot be, the field
   // says so plainly and never prints the stand-in.
-  const register = registerFor(parties)
+  // A stand-in left in an old draft was saved with the earlier numbers, so an old draft is read with them.
+  const register = registerFor(parties, isNewPaperLayout(matter))
   const restoreNames = (text: string): string => putBack(text, register)
 
   // The paragraphs of a section's revision in force, joined as the paper prints them: each paragraph on its own line,

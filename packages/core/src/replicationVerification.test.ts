@@ -96,12 +96,12 @@ describe('a replication whose plaintiff is printed above DEPONENT', () => {
     annexures: { items: [], complete: true }, importPending: false, defects: [], documentId: 'replication',
   } as ExportGateInput)
 
-  it('does not name the deponent detail blank when the file prints the named plaintiff there', () => {
+  it('reports the deponent detail blank when the file prints the named plaintiff there', () => {
     const m = matter()
     m.caseDetails = { ...m.caseDetails, court: 'Invented Court', bench: 'Invented Bench',
       caseNumber: 'Invented 1 of 2026' }
     const details = gate(m).items.find((item) => item.id === 'details_missing')?.detail ?? []
-    expect(details).not.toContain('deponent')
+    expect(details).toContain('deponent')
   })
 
 

@@ -88,6 +88,10 @@ const WORD_LIST: ReadonlySet<string> = new Set(`
  reported recorded arrested detained released sitting standing lying running driving riding hitting striking
  causing suffering injuring treating reporting recording all some any no not without within upon against under
  over between among across along beside behind beside during before after since until while because although
+ meanwhile moreover furthermore nevertheless nonetheless consequently accordingly subsequently thereafter
+ thereupon thereby eventually finally lastly firstly secondly thirdly additionally
+ similarly likewise initially recently previously presently notwithstanding despite admittedly
+ apparently allegedly undisputedly regardless
  though however therefore hence otherwise instead besides also too very quite rather almost nearly just only even
  still already yet never always often sometimes usually soon later now today tomorrow yesterday there here where
  when why how who whom whose which what whatever whoever whichever whenever wherever however

@@ -1,7 +1,7 @@
-// The drafting request's matter carries an optional paperSides object with the plain words for both sides, one person
-// and several, in the paper's language, from the same source as the cause title. It is present only for a NEW draft of
-// a paper whose title prints its own pair, never for a notice, never for an old draft, and never filled from an
-// advocate's answer. Invented names and words only.
+// The drafting request's matter carries an optional paperSides object with the plain word each side prints for the
+// parties named now, in the paper's language, from the same source as the cause title. It is present for every NEW
+// draft that is not a notice, never for a notice, never for an old draft, and never filled from an advocate's answer.
+// Invented names and words only.
 import { describe, expect, it } from 'vitest';
 import type { MatterBodyV1, Question, SectionDraft } from '@arzi/core/matter';
 import type { ModelRequest } from '@arzi/core/api';
@@ -59,14 +59,16 @@ const forged = (): Question[] => [{ id: 'q1', origin: 'model', sectionId: null, 
   createdAt: AT, answeredAt: AT }];
 
 describe('buildDocRequest: paperSides for a new draft of a paper with its own side pair', () => {
-  const EN = { petitioner: { one: 'Appellant', many: 'Appellants' }, respondent: { one: 'Respondent', many: 'Respondents' } };
-  const HI = { petitioner: { one: 'अपीलार्थी', many: 'अपीलार्थीगण' }, respondent: { one: 'प्रतिवादी', many: 'प्रतिवादीगण' } };
+  const EN = { petitioner: 'Appellant', respondent: 'Respondent' };
+  const EN_MANY = { petitioner: 'Appellants', respondent: 'Respondents' };
+  const HI = { petitioner: 'अपीलार्थी', respondent: 'प्रतिवादी' };
+  const HI_MANY = { petitioner: 'अपीलार्थीगण', respondent: 'प्रतिवादीगण' };
 
   it('an appeal carries the plain English words for one and several persons', () => {
     for (const parties of [undefined, MANY]) {
       const m = matter({ docTypeId: 'first_appeal', draftLanguage: 'en', ...(parties === undefined ? {} : { parties }) });
       const request = build(m, 'first_appeal', sectionOf('first_appeal'));
-      expect(sidesOf(request)).toEqual(EN);
+      expect(sidesOf(request)).toEqual(parties === undefined ? EN : EN_MANY);
     }
   });
 
@@ -74,23 +76,17 @@ describe('buildDocRequest: paperSides for a new draft of a paper with its own si
     for (const parties of [undefined, MANY]) {
       const m = matter({ docTypeId: 'first_appeal', draftLanguage: 'hi', ...(parties === undefined ? {} : { parties }) });
       const request = build(m, 'first_appeal', sectionOf('first_appeal'));
-      expect(sidesOf(request)).toEqual(HI);
+      expect(sidesOf(request)).toEqual(parties === undefined ? HI : HI_MANY);
     }
   });
 
   it('a general application carries its own pair with the plural of each side, in both languages', () => {
     const en = build(matter({ docTypeId: 'misc_application', draftLanguage: 'en', applicationSides: 'applicant' }),
       'misc_application', sectionOf('misc_application'));
-    expect(sidesOf(en)).toEqual({
-      petitioner: { one: 'Applicant', many: 'Applicants' },
-      respondent: { one: 'Opposite party', many: 'Opposite parties' },
-    });
+    expect(sidesOf(en)).toEqual({ petitioner: 'Applicant', respondent: 'Opposite party' });
     const hi = build(matter({ docTypeId: 'misc_application', draftLanguage: 'hi', applicationSides: 'applicant' }),
       'misc_application', sectionOf('misc_application'));
-    expect(sidesOf(hi)).toEqual({
-      petitioner: { one: 'आवेदक', many: 'आवेदकगण' },
-      respondent: { one: 'प्रत्यर्थी', many: 'प्रत्यर्थीगण' },
-    });
+    expect(sidesOf(hi)).toEqual({ petitioner: 'आवेदक', respondent: 'प्रत्यर्थी' });
   });
 
   it('is on a first draft, a whole-section revision and a changes-only revision', () => {
@@ -134,7 +130,7 @@ describe('buildDocRequest: paperSides for a new draft of a paper with its own si
     }
   });
 
-  it('is never on a paper whose title prints Petitioner and Respondent or on an impleadment application', () => {
+  it('is not sent, in either language, where the title prints Petitioner and Respondent, nor on an impleadment application', () => {
     for (const [id, over] of [
       ['interim_relief_application', { applicationSides: 'applicant' }],
       ['interim_order_application', { applicationSides: 'applicant' }],
@@ -147,8 +143,10 @@ describe('buildDocRequest: paperSides for a new draft of a paper with its own si
     ] as const) {
       const definition = ALL_DEFINITIONS.find((entry) => entry.id === id)!;
       const sectionId = definition.sections.find((section) => section.source === 'model')!.key;
-      const request = build(matter({ docTypeId: id, draftLanguage: 'en', ...over } as Partial<MatterBodyV1>), id, sectionId);
-      expect(sidesOf(request), id).toBeUndefined();
+      for (const draftLanguage of ['en', 'hi'] as const) {
+        const request = build(matter({ docTypeId: id, draftLanguage, ...over } as Partial<MatterBodyV1>), id, sectionId);
+        expect('paperSides' in request.matter, `${id} ${draftLanguage}`).toBe(false);
+      }
     }
   });
 
@@ -162,10 +160,7 @@ describe('buildDocRequest: paperSides for a new draft of a paper with its own si
       const marked = matter({ docTypeId: id, draftLanguage: 'en', ...over, questions });
       const request = build(marked, id, sectionId);
       if (id === 'misc_application') {
-        expect(sidesOf(request)).toEqual({
-          petitioner: { one: 'Applicant', many: 'Applicants' },
-          respondent: { one: 'Opposite party', many: 'Opposite parties' },
-        });
+        expect(sidesOf(request)).toEqual({ petitioner: 'Applicant', respondent: 'Opposite party' });
       } else {
         expect(sidesOf(request)).toBeUndefined();
       }
@@ -185,16 +180,13 @@ describe('buildDocRequest: paperSides for a new draft of a paper with its own si
     const m = matter({ docTypeId: 'misc_application', draftLanguage: 'hi', applicationSides: 'applicant' });
     const definition = ALL_DEFINITIONS.find((entry) => entry.id === 'misc_application')!;
     const request = build(m, 'misc_application', definition.sections.find((s) => s.source === 'model')!.key);
-    expect(sidesOf(request)).toEqual({
-      petitioner: { one: 'आवेदक', many: 'आवेदकगण' },
-      respondent: { one: 'प्रत्यर्थी', many: 'प्रत्यर्थीगण' },
-    });
+    expect(sidesOf(request)).toEqual({ petitioner: 'आवेदक', respondent: 'प्रत्यर्थी' });
     const map = withRequestHidden(buildMaskMapFromParties(m.parties), definition, m, request);
     const built = buildOutgoing('model', request as unknown as ModelRequest, map);
     if (!built.ok) throw new Error(`refused: ${built.code}`);
     const sent = JSON.parse(built.body.json) as { matter: { paperSides?: unknown } };
     expect(sent.matter.paperSides).toEqual(sidesOf(request));
-    expect(built.body.json).toContain('आवेदकगण');
+    expect(built.body.json).toContain('आवेदक');
     expect(built.body.json).not.toContain('Zorvan Quillfeather');
     expect(built.body.json).not.toContain('Mirel Tandakar');
   });

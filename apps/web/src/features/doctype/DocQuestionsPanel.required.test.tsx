@@ -23,4 +23,14 @@ describe('a required question of the document type', () => {
     expect(screen.getByText(translate('hi', 'doctype.question.required'))).toBeTruthy();
     expect(translate('hi', 'doctype.question.required')).toMatch(/[\u0900-\u097F]/);
   });
+
+  it('marks the section 138 cheque amount required in a new notice only', () => {
+    const notice = definitionFor('notice_ni_138')!;
+    const { unmount } = render(<DocQuestionsPanel definition={notice} answers={{}} onChange={vi.fn()} newDraft />);
+    expect(screen.getByLabelText('The amount of the cheque')).toBeRequired();
+    expect(screen.getAllByText('Required').length).toBeGreaterThan(0);
+    unmount();
+    render(<DocQuestionsPanel definition={notice} answers={{}} onChange={vi.fn()} newDraft={false} />);
+    expect(screen.getByLabelText('The amount of the cheque')).not.toBeRequired();
+  });
 });

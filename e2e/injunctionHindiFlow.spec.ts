@@ -198,7 +198,7 @@ const enterPartiesAndFactsHi = async (page: Page, world: World): Promise<void> =
   await page.getByRole('button', { name: hi('polish_entry.check_sent') }).click();
   const sheet = page.getByRole('dialog');
   await expect(sheet.getByRole('heading', { name: hi('polish_q5.sheet_title') })).toBeVisible();
-  await sheet.getByRole('button', { name: hi('masking.confirm') }).click();
+  await sheet.getByRole('button', { name: hi('masking.confirm') }).first().click();
   await expect(sheet).toBeHidden();
   await expect.poll(() => modelCalls(world, 'extract')).toBe(1);
   await openTabHi(page, 'entry');
@@ -228,7 +228,7 @@ const draftSectionHi = async (page: Page, section: { title: string; basis: boole
   await card.getByRole('button', { name: `${hi('stagesix_paper.draft_section')} ${title}`, exact: true }).click();
   const preview = page.getByRole('region', { name: hi('sections.preview.heading') });
   await expect(preview).toBeVisible();
-  await preview.getByRole('button', { name: hi('sections.preview.confirm') }).click();
+  await preview.getByRole('button', { name: hi('sections.preview.confirm') }).first().click();
   await expect(card.getByRole('button', { name: hi('sections.approve'), exact: true }))
     .toBeVisible({ timeout: 10_000 });
   if (section.basis) {
@@ -515,7 +515,7 @@ test('the Hindi send preview shows the question box labels while the request kee
   const maskCodes = (text: string): string => text.replace(readableMaskPattern, '[[PARTY_$1]]');
   const tick = preview.getByRole('checkbox');
   if (await tick.count() > 0) await tick.first().check();
-  await preview.getByRole('button', { name: hi('sections.preview.confirm') }).click();
+  await preview.getByRole('button', { name: hi('sections.preview.confirm') }).first().click();
   await expect.poll(() => world.sent.filter((sent) => sent.path === '/v1/model'
     && sent.body.includes('"task":"draft_section"')).length).toBe(1);
   const sent = world.sent.filter((entry) => entry.path === '/v1/model'

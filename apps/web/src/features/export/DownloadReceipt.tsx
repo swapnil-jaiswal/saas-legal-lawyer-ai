@@ -25,6 +25,7 @@ export const DownloadReceipt: FC<DownloadReceiptProps> = ({ fileName, at, after 
       <p style={lineStyle}>{t('stagesix_check.receipt.started')}</p>
       <p style={lineStyle}>{t('stagesix_check.receipt.f9')}</p>
       {after === undefined ? null : <div className="export-after-links" style={lineStyle}>{after}</div>}
+      <p style={lineStyle}>{t('stagesix_check.receipt.word_steps')}</p>
       <p style={{ ...lineStyle, margin: 0 }}>{t('stagesix_check.receipt.not_filed')}</p>
     </div>
   );

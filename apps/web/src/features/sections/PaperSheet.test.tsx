@@ -7,7 +7,7 @@
 // in a sheet with "View citations" in it and the note on the layout at its foot; final design check, item 4). The view
 // switch keeps aria-pressed, shows the short words and keeps its full name for a screen reader.
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { SectionDraft, SectionSpec } from '@arzi/core/matter';
 import { PaperSheet, DraftViewSwitch } from './PaperSheet';
@@ -298,10 +298,11 @@ describe('PaperSheet', () => {
     for (const row of rows) expect(row).toHaveStyle({ minHeight: '48px' });
     expect(dialog.getByText('Reading view, not the final Word layout').closest('.side-sheet__foot')).not.toBeNull();
     expect(dialog.getByRole('button', { name: 'View citations' })).toBeInTheDocument();
-    // A row closes the sheet and lands on its section, whose heading takes the focus.
+    // A row closes the sheet and, once the closed sheet's step back over its entry has landed, lands on its
+    // section, whose heading takes the focus.
     await userEvent.click(within(outline).getByRole('button', { name: /^Grounds/ }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Grounds' })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Grounds' })).toHaveFocus());
     // Opened again, "View citations" is the way to the cited authorities.
     await userEvent.click(screen.getByRole('button', { name: 'Outline' }));
     await userEvent.click(within(screen.getByRole('dialog', { name: 'Outline' })).getByRole('button', { name: 'View citations' }));

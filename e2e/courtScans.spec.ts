@@ -171,6 +171,13 @@ const auditScript = `(() => {
 
 
 const panelOf = (page: Page) => page.getByTestId('draft-tool');
+const cardAt = (page: Page, n: number) => panelOf(page).getByTestId('scan-page').nth(n - 1);
+const colourRadio = (page: Page, n: number, say: typeof en, colour: 'grey' | 'bw') => cardAt(page, n)
+  .getByRole('group', { name: say('scans.colour_page', { n }) })
+  .getByRole('radio', { name: say(colour === 'grey' ? 'scans.colour_grey' : 'scans.colour_bw'), exact: true });
+const greyPictures = (page: Page, say: typeof en = en) => panelOf(page)
+  .getByRole('figure', { name: say('scans.colour_grey'), exact: true })
+  .getByRole('img');
 const check = async (page: Page, width: number, view: string, shot: string): Promise<void> => {
   // The window is made as tall as the page for the picture, so the fixed header and footer don't lie over the panel.
   const window = page.viewportSize()!;
@@ -202,7 +209,7 @@ const addFiles = async (page: Page, say = en, waitForPictures = true): Promise<v
     { name: 'scanned-bundle.pdf', mimeType: 'application/pdf', buffer: await bundle() },
   ]);
   await expect(page.getByTestId('scan-page')).toHaveCount(5);
-  if (waitForPictures) await expect(panelOf(page).getByRole('img')).toHaveCount(5);
+  if (waitForPictures) await expect(greyPictures(page, say)).toHaveCount(5);
 };
 const download = async (page: Page): Promise<Uint8Array> => {
   const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: en('scans.download') }).click()]);
@@ -223,6 +230,11 @@ test.describe('prepare scans for filing', () => {
     page.on('request', (one) => { if (!/^(data|blob):/.test(one.url())) asked.push(`${one.method()} ${new URL(one.url()).pathname}`); });
     await addFiles(page);
     await check(page, 1280, 'the pages', 'laptop-2-pages');
+    // Every page stays grey by default; black and white is chosen by hand for the four scanned pages.
+    expect(await colourRadio(page, 1, en, 'grey').isChecked()).toBe(true);
+    for (const n of [2, 3, 4, 5]) await colourRadio(page, n, en, 'bw').check();
+    await expect(page.getByTestId('scan-kept-grey')).toHaveCount(4);
+    await expect(panelOf(page).getByTestId('scan-page').nth(1).getByTestId('scan-kept-grey')).toContainText(en('scans.kept_grey_warning'));
     await page.getByLabel(en('scans.limit')).fill('20');
     await page.getByRole('button', { name: en('scans.make') }).click();
     await expect(page.getByRole('button', { name: en('scans.download') })).toBeVisible({ timeout: 60_000 });
@@ -232,10 +244,10 @@ test.describe('prepare scans for filing', () => {
     const made = await pagesOf(await download(page));
     expect(made).toHaveLength(5);
     expect([made[0]!.width, made[0]!.height]).toEqual([2550, 4200]);
-    // The photo has a shadow, so it stays grey and the report names it. The clean scans are black and white.
+    // Page 1 was not chosen black and white, so it stays grey by default. The pages chosen by hand are black and white.
     expect(made.map((one) => one.grey)).toEqual([true, false, false, false, false]);
-    await expect(page.getByText(en('scans.report.photo_page', { pages: '1' }))).toBeVisible();
     await expect(page.getByText(en('scans.report.colour_mixed'))).toBeVisible();
+    await expect(page.getByText('is kept in grey')).toHaveCount(0);
     // A small scan is not blown up.
     for (const [at, what] of [[1, 'JPEG 2000'], [2, 'fax G4'], [3, 'JBIG2']] as const) {
       expect([made[at]!.width, made[at]!.height], what).toEqual([425, 700]);
@@ -259,8 +271,11 @@ test.describe('prepare scans for filing', () => {
     await press('trim', 3);
     await page.getByLabel(en('scans.cut_top')).fill('40');
     await page.getByLabel(en('scans.tilt')).fill('3');
-    await expect(panelOf(page).getByRole('img')).toHaveCount(3);
+    await expect(greyPictures(page)).toHaveCount(3);
     await check(page, 1280, 'straighten and cut', 'laptop-4-cut');
+    // The clean scans are chosen black and white so the PDF's dots are read back; the photo stays grey.
+    await colourRadio(page, 2, en, 'bw').check();
+    await colourRadio(page, 3, en, 'bw').check();
     await page.getByRole('button', { name: en('scans.make') }).click();
     const made = await pagesOf(await download(page));
     expect(made.map((one) => [one.width, one.height])).toEqual([[2550, 4200], [700, 425], [425, 420]]);
@@ -275,7 +290,7 @@ test.describe('prepare scans for filing', () => {
     await openTool(page);
     // Make is pressed while the small pictures are still being drawn.
     await addFiles(page, en, false);
-    await page.getByLabel(en('scans.colour_grey')).check();
+    for (const n of [1, 2, 3, 4, 5]) expect(await colourRadio(page, n, en, 'grey').isChecked(), `page ${n}`).toBe(true);
     await page.getByRole('button', { name: en('scans.make') }).click();
     const open = await download(page);
     await page.getByLabel(en('scans.limit')).fill('1');
@@ -285,17 +300,23 @@ test.describe('prepare scans for filing', () => {
     expect(held.length).toBeLessThanOrEqual(1_000_000);
   });
 
-  test('works on a phone and in Hindi', async ({ page }) => {
-    await setUp(page, 375, 812);
+  test('works on a phone in English', async ({ page }) => {
+    await setUp(page, 390, 844);
     await openTool(page);
     await addFiles(page);
-    await check(page, 375, 'the pages', 'phone-1-pages');
+    await check(page, 390, 'the pages', 'phone-1-pages');
+    await check(page, 375, 'the pages', 'phone-1-pages-375');
     await page.getByRole('button', { name: en('scans.make') }).click();
     await expect(page.getByRole('button', { name: en('scans.download') })).toBeVisible({ timeout: 60_000 });
-    await check(page, 375, 'the finished PDF', 'phone-2-finished');
+    await check(page, 390, 'the finished PDF', 'phone-2-finished');
+    await check(page, 375, 'the finished PDF', 'phone-2-finished-375');
     await page.getByRole('button', { name: en('scans.close'), exact: true }).click();
     await page.getByRole('button', { name: en('scans.close_yes') }).click();
     await expect(panelOf(page)).toHaveCount(0);
+  });
+
+  test('works on a phone in Hindi', async ({ page }) => {
+    await setUp(page, 390, 844);
     await openSettings(page);
     await page.getByRole('radiogroup').first().getByRole('radio', { name: hi('settings.lang.hi') }).check();
     await expect(page.locator('html')).toHaveAttribute('lang', 'hi');
@@ -305,8 +326,17 @@ test.describe('prepare scans for filing', () => {
     await page.getByRole('button', { name: TITLE }).click();
     await openTool(page, hi);
     await addFiles(page, hi);
+    // Choosing black and white for one page shows the Hindi line with the grey picture beside it; one press goes back.
+    const firstCard = panelOf(page).getByTestId('scan-page').first();
+    await colourRadio(page, 1, hi, 'bw').check();
+    await expect(firstCard.getByTestId('scan-kept-grey')).toContainText(hi('scans.kept_grey_warning'));
+    await check(page, 390, 'the pages in Hindi with the warning line', 'phone-1b-pages-hi');
+    await check(page, 375, 'the pages in Hindi with the warning line', 'phone-1b-pages-hi-375');
+    await colourRadio(page, 1, hi, 'grey').check();
+    await expect(firstCard.getByTestId('scan-kept-grey')).toHaveCount(0);
     await page.getByRole('button', { name: hi('scans.make') }).click();
     await expect(page.getByRole('button', { name: hi('scans.download') })).toBeVisible({ timeout: 60_000 });
-    await check(page, 375, 'the finished PDF in Hindi', 'phone-3-hindi');
+    await check(page, 390, 'the finished PDF in Hindi', 'phone-3-hindi');
+    await check(page, 375, 'the finished PDF in Hindi', 'phone-3-hindi-375');
   });
 });

@@ -12,7 +12,7 @@ import { V1_DEFINITIONS } from './doctypes/v1'
 import { docAnswerLines, provisionWithoutBlank } from './docAnswers'
 import { advocateRowsFor } from './appRowTitles'
 import { FILED_UNDER_KEY } from './filedUnder'
-import { isNewPaperLayout } from './paperLayout'
+import { isNewPaperLayout, sharedWordKeepsOwnMark } from './paperLayout'
 import { catalogueOf, swornSectionsOf } from './doctypeRegistry'
 import { HIDDEN_WORD_DESCRIPTION, isHiddenWord } from './hiddenWords'
 import { hasVisibleText } from './visibleText'
@@ -132,7 +132,7 @@ export const toPromptMatter: ToPromptMatterFn = (m) => {
   // A party is matched to its number by its own place in the register, never by its name text, so a title, relation
   // or "(minor)" note cannot lose it. A row with no name is not sent at all, neither its description nor its other
   // fields; an alternate spelling it holds is still masked from the full register in every other text.
-  const map = buildMaskMapFromParties(m.parties)
+  const map = buildMaskMapFromParties(m.parties, { sharedWordOwnToken: sharedWordKeepsOwnMark(m) })
   const numbers = hiddenNumbers(m.parties, map)
   registerOrder(m.parties).filter((party) => party.hidden !== true)
     .forEach((party, index) => numbers.set(party, index + 1))

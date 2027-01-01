@@ -170,7 +170,7 @@ for (const width of [375, 1280]) {
     await expectNoHorizontalScroll(page, width, 'Preview');
 
     const meBefore = relay.meCalls();
-    await page.getByRole('button', { name: 'Confirm and send' }).click();
+    await page.getByRole('button', { name: 'Confirm and send' }).first().click();
     await expect.poll(() => relay.sent.filter((s) => s.path === '/v1/model').length).toBe(1);
     await expect.poll(() => relay.meCalls()).toBeGreaterThan(meBefore);
     for (const s of relay.sent) for (const n of NAME_PARTS) expect(s.body).not.toContain(n);
@@ -243,7 +243,7 @@ test('a surname left in the facts is hidden before anything leaves the browser',
   await expect(page.getByRole('button', { name: 'Hide Tandakar' })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Masked text' })).not.toContainText('Tandakar');
 
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect.poll(() => relay.sent.filter((s) => s.path === '/v1/model').length).toBe(1);
   for (const s of relay.sent) expect(s.body).not.toContain('Tandakar');
 });
