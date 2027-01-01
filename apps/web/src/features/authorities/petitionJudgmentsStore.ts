@@ -99,6 +99,24 @@ const pressTab = (id: string): void => {
 export const goToAuthoritiesTab = (): void => { pressTab('tab-authorities') }
 export const goToDraftTab = (): void => { pressTab('tab-draft') }
 
+// A passage revise needs the draft cards, where the replace confirmation stands: the view switch takes this request
+// whether it is already mounted or mounts after the stage changes to Draft.
+let cardsViewPending = false
+const viewListeners = new Set<() => void>()
+export const requestCardsView = (): void => {
+  cardsViewPending = true
+  for (const listener of [...viewListeners]) listener()
+}
+export const takeCardsViewRequest = (): boolean => {
+  const had = cardsViewPending
+  cardsViewPending = false
+  return had
+}
+export const subscribeCardsView = (listener: () => void): (() => void) => {
+  viewListeners.add(listener)
+  return () => { viewListeners.delete(listener) }
+}
+
 const subscribe = (listener: () => void): (() => void) => {
   listeners.add(listener)
   return () => { listeners.delete(listener) }
@@ -111,5 +129,6 @@ export const usePetitionJudgments = (): PetitionJudgmentsSnapshot =>
 export const resetPetitionJudgments = (): void => {
   snapshot = EMPTY
   reviseHandler = null
+  cardsViewPending = false
   emit()
 }

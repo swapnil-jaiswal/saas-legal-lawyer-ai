@@ -38,6 +38,7 @@ import type { SectionsScreenProps } from '../../contract';
 import type { DraftView, EntryStep } from '../../app/stages';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
+import { subscribeCardsView, takeCardsViewRequest } from '../authorities/petitionJudgmentsStore';
 import { SheetFootContext, SideSheet } from '../../ui/SideSheet';
 import { sheetStepPending, whenSheetClosed } from '../../app/navHistory';
 import { paperCitationStyle, paperCitationText } from '../authorities/paperCitation';
@@ -800,6 +801,19 @@ export function DraftViewSwitch({ view, onView, compact = false }: DraftViewSwit
   const height = compact ? 48 : 44;
   const readingRef = useRef<HTMLButtonElement | null>(null);
   const editRef = useRef<HTMLButtonElement | null>(null);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const onViewRef = useRef(onView);
+  onViewRef.current = onView;
+  // A passage revise asks for the draft cards: take the request now, or when it arrives while the switch is mounted.
+  useEffect(() => {
+    const take = (): void => {
+      if (!takeCardsViewRequest()) return;
+      if (viewRef.current !== 'cards') onViewRef.current('cards');
+    };
+    take();
+    return subscribeCardsView(take);
+  }, []);
   useLayoutEffect(() => {
     const reading = readingRef.current;
     const edit = editRef.current;
