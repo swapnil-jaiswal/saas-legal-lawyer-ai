@@ -19,7 +19,13 @@ const STAMP = '2026-12-23T08:00:00Z'
 
 describe('T9: the list of tools that can give no result', () => {
   it('names every tool with its file:line and asserts the list length', () => {
-    expect(NO_RESULT_TOOLS).toHaveLength(15)
+    expect(NO_RESULT_TOOLS).toHaveLength(26)
+    expect(NO_RESULT_TOOLS.map((tool) => tool.id).sort()).toEqual([
+      'annexureCheck', 'annexureWarnings', 'backup', 'calendarFile', 'caseDiary', 'chequeDates',
+      'citationCheck', 'clientQuestions', 'compare', 'coverage', 'dateFields', 'dictation', 'draftSearch',
+      'finalWord', 'hearingSheet', 'importDraft', 'judgmentSearch', 'marginChecks', 'numberChecks',
+      'paperDates', 'pdfJoin', 'reading', 'referencePapers', 'scans', 'vakalatnama', 'weekView',
+    ])
     expect(new Set(NO_RESULT_TOOLS.map((tool) => tool.id)).size).toBe(NO_RESULT_TOOLS.length)
     for (const tool of NO_RESULT_TOOLS) {
       expect(tool.at.length, tool.id).toBeGreaterThan(0)
