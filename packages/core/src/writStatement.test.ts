@@ -78,8 +78,8 @@ const FIX_QUESTIONS: Fix = { target: 'entry', fold: 'questions' }
 
 const STOP_MESSAGE_EN = "Case details says 'none filed' and Earlier proceedings has an earlier case or answer. Undo 'none filed' or empty the other."
 const STOP_MESSAGE_HI = "मुकदमे की जानकारी में 'पहले कोई याचिका दाख़िल नहीं हुई' चुना है और पूर्व कार्यवाही में पूर्व याचिका या उत्तर दर्ज है। इसे हटाएँ या दूसरे को खाली करें।"
-const STOP_MESSAGE_NO_STATEMENT_EN = "The document states nothing about earlier petitions. Case details, earlier petition and Earlier proceedings, written answer: undo 'none filed' or empty the other."
-const STOP_MESSAGE_NO_STATEMENT_HI = "दस्तावेज़ में पूर्व याचिकाओं के बारे में कोई कथन नहीं है। मुकदमे की जानकारी, पूर्व याचिका और पूर्व कार्यवाही, लिखित उत्तर: 'पहले कोई याचिका दाख़िल नहीं हुई' हटाएँ या दूसरे को खाली करें।"
+const STOP_MESSAGE_NO_STATEMENT_EN = "Earlier petition: Case details, earlier petition and Earlier proceedings, written answer must agree. Change the choice, answer or recorded case."
+const STOP_MESSAGE_NO_STATEMENT_HI = "पूर्व याचिका: मुकदमे की जानकारी, पूर्व याचिका और पूर्व कार्यवाही, लिखित उत्तर आपस में मेल खाने चाहिए। चुनाव, लिखित उत्तर या दर्ज पुराना मामला बदलें।"
 const WARN_MESSAGE_EN = "Choose whether an earlier petition on this cause was filed, and match it to the earlier cases recorded."
 const WARN_MESSAGE_HI = "चुनें कि इस वाद-कारण पर पहले कोई याचिका दाख़िल हुई थी या नहीं, और इसे दर्ज पुराने मामलों से मिलाएँ।"
 
