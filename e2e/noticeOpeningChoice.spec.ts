@@ -196,16 +196,16 @@ for (const width of WIDTHS) {
       await setupNotice(page, title, [BODY_LINE,
         'You are hereby called upon to pay Rs. 1,00,000 within 15 days of receipt of this notice.']);
       await openTab(page, 'Export');
-      const stop = en('export_panel.message.cheque_demand_stop_lower', { other: '1,00,000', cheque: '125000' });
+      const stop = en('export_panel.message.cheque_demand_stop_part', { other: '1,00,000', cheque: '125000' });
       await expect(page.getByText(stop, { exact: true }).first()).toBeVisible();
       await expect(page.getByRole('button', { name: 'Download Word file', exact: true })).toBeDisabled();
       // The second button of the stop leads to the demand in the notice text, where the question stands.
       await page.getByRole('button', { name: /^Repair in Draft/ }).first().click();
       await expect(page.getByRole('tab', { name: 'Draft', exact: true })).toHaveAttribute('aria-selected', 'true');
-      const question = (await openNoticeCard(page)).locator('#part-payment-question');
+      const question = (await openNoticeCard(page)).locator('#cheque-sum-question');
       await expect(question).toBeVisible();
-      await expect(question.getByRole('radio', { name: 'No', exact: true })).toBeChecked();
-      await question.getByRole('radio', { name: en('sections.part_payment.yes') }).click();
+      await expect(question.getByRole('radio', { name: en('sections.cheque_sum.no'), exact: true })).toBeChecked();
+      await question.getByRole('radio', { name: en('sections.cheque_sum.yes.part') }).click();
       await expectNoHorizontalScroll(page, width, 'part payment question on Draft');
       await openTab(page, 'Export');
       await expect(page.getByText(stop, { exact: true })).toHaveCount(0);
@@ -215,8 +215,34 @@ for (const width of WIDTHS) {
       await openStep(page, 'Questions about the case');
       await page.getByLabel('The amount of the cheque', { exact: true }).fill('150000');
       await openTab(page, 'Export');
-      await expect(page.getByText(en('export_panel.message.cheque_demand_stop_lower',
+      await expect(page.getByText(en('export_panel.message.cheque_demand_stop_part',
         { other: '1,00,000', cheque: '150000' }), { exact: true }).first()).toBeVisible();
+    });
+
+    test('another sum beside the cheque amount stops the download until it is said to be interest or costs', async ({ page }) => {
+      const title = `Invented costs notice ${String(width)}`;
+      await setupNotice(page, title, [BODY_LINE,
+        'You are hereby called upon to pay Rs. 1,25,000 with costs of Rs. 5,500 within 15 days of receipt of this notice.']);
+      await openTab(page, 'Export');
+      const sums = { other: '1,25,000 + 5,500', cheque: '125000' };
+      const stop = page.getByText(en('export_panel.message.cheque_demand_stop_extra', sums), { exact: true });
+      await expect(stop.first()).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Download Word file', exact: true })).toBeDisabled();
+      await page.getByRole('button', { name: /^Repair in Draft/ }).first().click();
+      const question = (await openNoticeCard(page)).locator('#cheque-sum-question');
+      const yes = question.getByRole('radio', { name: en('sections.cheque_sum.yes.extra') });
+      await yes.click();
+      await expect(yes).toBeChecked();
+      await expectNoHorizontalScroll(page, width, 'other sums question on Draft');
+      await openTab(page, 'Export');
+      await expect(stop).toHaveCount(0);
+      await expect(page.getByText(en('export_panel.message.cheque_demand_extra', sums), { exact: true }).first()).toBeVisible();
+      expect(await downloadText(page)).toContain('5,500');
+      // Taken back: the download stops again.
+      await openTab(page, 'Draft');
+      await question.getByRole('radio', { name: en('sections.cheque_sum.no'), exact: true }).click();
+      await openTab(page, 'Export');
+      await expect(stop.first()).toBeVisible();
     });
 
     test('a typed date line asks once, keeps mine only, prints both when chosen and keeps the choice after a reload',

@@ -482,15 +482,27 @@ export const sectionsWords: UiCatalogue = {
     hi: 'हर खंड में पहले से शब्द हैं।',
   },
 
-  'sections.part_payment.question': {
+  'sections.cheque_sum.question.part': {
     en: 'This notice demands Rs. {other}, but the cheque amount is Rs. {cheque}. Is a part payment endorsed on the cheque?',
     hi: 'इस नोटिस में रु. {other} की माँग है, जबकि चेक की राशि रु. {cheque} है। क्या चेक पर आंशिक भुगतान दर्ज है?', // translator: check
   },
-  'sections.part_payment.label': { en: 'Part payment', hi: 'आंशिक भुगतान', // translator: check
+  'sections.cheque_sum.question.extra': {
+    en: 'The demand names Rs. {other}, and the cheque amount is Rs. {cheque}. What are the other sums?',
+    hi: 'माँग में रु. {other} लिखा है और चेक की राशि रु. {cheque} है। बाकी राशियाँ किसकी हैं?', // translator: check
   },
-  'sections.part_payment.no': { en: 'No', hi: 'नहीं', // translator: check
+  'sections.cheque_sum.question.repeat': {
+    en: 'The demand names the cheque amount of Rs. {cheque} more than once (Rs. {other}). Is it demanded only once?',
+    hi: 'माँग में चेक की राशि रु. {cheque} एक से अधिक बार लिखी है (रु. {other})। क्या इसकी माँग केवल एक बार है?', // translator: check
   },
-  'sections.part_payment.yes': { en: 'Yes, a part payment is endorsed on this cheque and I demand the balance', hi: 'हाँ, इस चेक पर आंशिक भुगतान दर्ज है और मैं शेष राशि माँगता/माँगती हूँ', // translator: check
+  'sections.cheque_sum.label': { en: 'Sum demanded', hi: 'माँगी गई राशि', // translator: check
+  },
+  'sections.cheque_sum.no': { en: 'Not confirmed', hi: 'पुष्टि नहीं की', // translator: check
+  },
+  'sections.cheque_sum.yes.part': { en: 'Yes, a part payment is endorsed on this cheque and I demand the balance', hi: 'हाँ, इस चेक पर आंशिक भुगतान दर्ज है और मैं शेष राशि माँगता/माँगती हूँ', // translator: check
+  },
+  'sections.cheque_sum.yes.extra': { en: 'The other sums are interest, costs or details of the cheque amount, not a further part of it', hi: 'बाकी राशियाँ ब्याज, खर्च या चेक की राशि का ब्योरा हैं, उसका अतिरिक्त हिस्सा नहीं', // translator: check
+  },
+  'sections.cheque_sum.yes.repeat': { en: 'Yes, the same sum is only repeated and I demand it once', hi: 'हाँ, वही राशि केवल दोहराई गई है और मैं उसे एक ही बार माँगता/माँगती हूँ', // translator: check
   },
   'sections.notice_opening.question': {
     en: "Your text already has {parts}. Print Arzi's own lines too?",
