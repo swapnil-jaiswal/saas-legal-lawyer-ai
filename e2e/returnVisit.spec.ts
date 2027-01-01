@@ -23,7 +23,7 @@ test('coming back the next day: start page, same place, nothing known asked agai
   await openStep(page, 'The order and the facts');
   await page.getByLabel('Bare facts').fill('Invented facts typed on the first day.');
   await openStep(page, 'Check facts and dates');
-  await page.evaluate('window.scrollTo(0, 400)');
+  await page.evaluate('window.scrollTo(0, 300)');
   await page.waitForTimeout(300);
 
   // The place is kept on this device under the draft's own id.
