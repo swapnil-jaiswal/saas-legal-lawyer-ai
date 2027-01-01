@@ -233,10 +233,28 @@ export function EntrySteps({ steps, step, onStep, wide, revealNonce = 0,
   const draftIdRef = useRef<string | null>(null);
   const stepRef = useRef(step);
   stepRef.current = step;
+  const hiddenRef = useRef(false);
+  const explicitStep = useRef<EntryStep | null>(null);
+  const prevStep = useRef<EntryStep>(step);
+  const wideRef = useRef(wide);
+  wideRef.current = wide;
   const briefShown = (): boolean => {
     const root = rootRef.current;
     return root !== null && root.closest('[hidden]') === null;
   };
+  const hiddenNow = (): boolean => {
+    const root = rootRef.current;
+    if (root === null) return hiddenRef.current;
+    hiddenRef.current = root.closest('[hidden]') !== null;
+    return hiddenRef.current;
+  };
+  // A step asked for while the Brief panel was hidden (a link, a repair or dictation) is the advocate's own choice:
+  // the stored return-visit step must not undo it when the panel comes back to the front.
+  useEffect(() => {
+    if (prevStep.current === step) return;
+    prevStep.current = step;
+    if (!placeApplied.current) explicitStep.current = step;
+  }, [step]);
   useEffect(() => {
     let scrollTimer: ReturnType<typeof setTimeout> | null = null;
     const applyScroll = (place: LastPlace): void => {
@@ -268,8 +286,19 @@ export function EntrySteps({ steps, step, onStep, wide, revealNonce = 0,
       if (!placeRead.current || placeApplied.current) return;
       if (!briefShown()) return;
       placeApplied.current = true;
+      hiddenRef.current = false;
       const place = placeRef.current;
-      if (place.step !== undefined && place.step !== stepRef.current) onStep(place.step);
+      if (!wideRef.current && place.step !== undefined) {
+        const openStep = place.step;
+        setOpen((current) => (current[openStep] === true ? current : { ...current, [openStep]: true }));
+      }
+      if (place.step !== undefined && place.step !== stepRef.current && explicitStep.current === null) {
+        onStep(place.step);
+      } else if (explicitStep.current !== null) {
+        placeRef.current = { ...place, step: stepRef.current };
+        const id = placeId();
+        if (id !== null) saveLastPlace(id, placeRef.current);
+      }
       scrollTimer = setTimeout(() => {
         scrollTimer = null;
         if (!briefShown()) return;
@@ -285,8 +314,11 @@ export function EntrySteps({ steps, step, onStep, wide, revealNonce = 0,
       placeRead.current = true;
       apply();
     }, 0);
+    hiddenRef.current = !briefShown();
     const observer = new MutationObserver(() => {
-      if (briefShown()) apply();
+      const shown = briefShown();
+      hiddenRef.current = !shown;
+      if (shown) apply();
     });
     observer.observe(document.body, { attributes: true, attributeFilter: ['hidden'], subtree: true });
     return () => {
@@ -315,6 +347,7 @@ export function EntrySteps({ steps, step, onStep, wide, revealNonce = 0,
     const topTarget = (): string | undefined => {
       let best: { id: string; top: number; rank: number } | null = null;
       for (const el of Array.from(document.querySelectorAll<HTMLElement>('[id^="step-"], [id^="section-"], [id^="panel-"]'))) {
+        if (el.id.endsWith('-heading') || el.id.endsWith('-fold-button')) continue;
         if (el.closest('[hidden]') !== null) continue;
         const rect = el.getBoundingClientRect();
         if (rect.width === 0 && rect.height === 0) continue;
@@ -329,14 +362,23 @@ export function EntrySteps({ steps, step, onStep, wide, revealNonce = 0,
       return best?.id;
     };
     const record = (): void => {
+      if (hiddenNow()) return;
       const id = placeId();
       if (id === null) return;
       const target = topTarget();
       const y = typeof window.scrollY === 'number' && Number.isFinite(window.scrollY) ? window.scrollY : 0;
       const next: LastPlace = { ...placeRef.current, scrollY: Math.round(y) };
+      if (!wideRef.current && used.current !== null) next.step = used.current;
       if (target !== undefined) next.scrollTarget = target;
+      else delete next.scrollTarget;
       placeRef.current = next;
       saveLastPlace(id, next);
+    };
+    const flush = (): void => {
+      if (timer === null) return;
+      clearTimeout(timer);
+      timer = null;
+      if (placeApplied.current) record();
     };
     const onScroll = (): void => {
       if (!placeApplied.current || !briefShown()) return;
@@ -346,14 +388,16 @@ export function EntrySteps({ steps, step, onStep, wide, revealNonce = 0,
         record();
       }, 100);
     };
+    const onPageHide = (): void => { flush(); };
+    const onVisibility = (): void => { if (document.visibilityState === 'hidden') flush(); };
     window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('pagehide', onPageHide);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       window.removeEventListener('scroll', onScroll);
-      if (timer !== null) {
-        clearTimeout(timer);
-        timer = null;
-        if (placeApplied.current) record();
-      }
+      window.removeEventListener('pagehide', onPageHide);
+      document.removeEventListener('visibilitychange', onVisibility);
+      flush();
     };
   }, []);
   const [reveal, setReveal] = useState<{ id: EntryStep; key: number; focusHead: boolean; field: string | null } | null>(null);
@@ -484,6 +528,14 @@ export function EntrySteps({ steps, step, onStep, wide, revealNonce = 0,
                   onClick={() => {
                     // A step just closed is not the one in use.
                     if (expanded) used.current = null;
+                    else {
+                      used.current = pane.id;
+                      if (placeApplied.current && briefShown()) {
+                        const id = placeId();
+                        placeRef.current = { ...placeRef.current, step: pane.id };
+                        if (id !== null) saveLastPlace(id, placeRef.current);
+                      }
+                    }
                     setOpen((currentOpen) => ({ ...currentOpen, [pane.id]: !expanded }));
                   }}
                   style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', minHeight: 'var(--tap-target, 44px)', padding: '12px 16px',
