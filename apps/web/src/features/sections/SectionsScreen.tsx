@@ -452,7 +452,8 @@ export const SectionsScreen = ({
             {selectable.map((entry) => (
               <li key={entry.key}>
                 <label style={{ display: 'flex', gap: 6, alignItems: 'flex-start' }}>
-                  <input type="checkbox" checked={picked.has(entry.key)} disabled={busy !== null}
+                  <input type="checkbox" checked={picked.has(entry.key)}
+                    disabled={busy !== null || entry.basisNotSet}
                     onChange={() => setPicked((old) => {
                       const next = new Set(old);
                       if (next.has(entry.key)) next.delete(entry.key);
@@ -462,6 +463,7 @@ export const SectionsScreen = ({
                   <span className="muted">{entry.sectionTitle}</span>
                   {entry.label === undefined ? null : <span>{entry.label}</span>}
                   <span title={entry.sectionTitle}>{entry.text}</span>
+                  {entry.basisNotSet ? <span className="muted">{t('sections.basis_selected_not_set')}</span> : null}
                 </label>
               </li>
             ))}

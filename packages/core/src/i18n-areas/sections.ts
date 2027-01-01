@@ -282,6 +282,11 @@ export const sectionsWords: UiCatalogue = {
     // translator: check
     hi: 'चुने पैराग्राफ़ों पर लागू करें',
   },
+  'sections.basis_selected_not_set': {
+    en: 'Marked not set; not changed here',
+    // translator: check
+    hi: 'अभी तय नहीं; यहाँ नहीं बदला जाएगा',
+  },
   // translator: check
   'sections.basis_verification_words': {
     en: 'Verification will read: {words}',
