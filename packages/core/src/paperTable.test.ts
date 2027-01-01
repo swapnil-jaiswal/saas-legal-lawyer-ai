@@ -450,6 +450,16 @@ describe('the paper table: every type, both languages, with and without an advoc
     expect(xmlFaults.some((fault) => fault.includes('styles complex-script font'))).toBe(true);
   }, 120000);
 
+  it('does not treat a typed sentence that ends in a colon as a blank label', () => {
+    const base = built[0] as Built;
+    for (const line of ['Invented answer ends here:', 'काल्पनिक उत्तर यहाँ समाप्त:']) {
+      const faults = faultsOf({ ...base, lines: [...base.lines, line] });
+      expect(faults.filter((fault) => fault.startsWith('blank_label'))).toEqual([]);
+    }
+    const templateLabel = faultsOf({ ...base, lines: [...base.lines, 'Date:'] });
+    expect(templateLabel.some((fault) => fault.startsWith('blank_label'))).toBe(true);
+  });
+
   it('flags a planted mistake for every general rule', () => {
     const base = built[0] as Built;
     const lineFaults = (lines: string[], styles = base.styles): string[] =>
