@@ -6,6 +6,8 @@ import type { AuthorityEntry } from '../citations';
 import { emptyMatter, parseMatterBody } from '../matterOps';
 import { NEW_PAPER_LAYOUT } from '../paperLayout';
 import { definitionFor } from '../buildDocument';
+import { isGeneralApplicationDocType } from '../causeLabels';
+import type { DocTypeDefinition } from '../doctype';
 import type { CaseLanguage } from './keyTypes';
 
 const AT = '2027-01-01T09:00:00.000Z';
@@ -18,7 +20,7 @@ export interface CaseMatterParty {
 export interface CaseMatterFact {
   id: string;
   text: string;
-  source?: FactSource;
+  source: FactSource;
 }
 
 export interface CaseMatterDate {
@@ -42,49 +44,86 @@ export interface CaseMatterSpec extends CaseMatterData {
   language: CaseLanguage;
 }
 
-export const buildCaseMatter = (spec: CaseMatterSpec): MatterBodyV1 => {
-  const definition = definitionFor(spec.docTypeId);
-  let matter: MatterBodyV1 = {
-    ...emptyMatter(),
-    docTypeId: spec.docTypeId,
-    paperLayout: NEW_PAPER_LAYOUT,
-    draftLanguage: spec.language,
-  };
-  if (spec.language === 'hi') matter.draftNumerals = 'latin';
-  if (spec.docTypeId === 'petition') matter.groundsNumbering = 'roman';
-  if (definition === null) throw new Error(`unknown paper type: ${spec.docTypeId}`);
+const readBack = (parsed: ReturnType<typeof parseMatterBody>, step: string): MatterBodyV1 => {
+  if (!parsed.ok) throw new Error(`new draft step ${step} does not parse: ${parsed.errors.join('; ')}`);
+  return parsed.matter;
+};
 
-  // The same screen defaults a new draft stores, then the advocate's answers to the paper type's questions.
+// The fields the app writes when it starts a new draft of this paper type (useDrafts.createDraft): an empty
+// matter, the new layout mark, the paper id, the draft language and numerals, the roman grounds flag of a
+// petition and the applicant sides of a general application.
+export const newDraftForCase = (docTypeId: DocumentId, language: CaseLanguage): MatterBodyV1 => {
+  if (definitionFor(docTypeId) === null) throw new Error(`unknown paper type: ${docTypeId}`);
+  const body: MatterBodyV1 = {
+    ...emptyMatter(),
+    docTypeId,
+    paperLayout: NEW_PAPER_LAYOUT,
+    draftLanguage: language,
+    ...(language === 'hi' ? { draftNumerals: 'latin' as const } : {}),
+    ...(docTypeId === 'petition' ? { groundsNumbering: 'roman' as const } : {}),
+    ...(isGeneralApplicationDocType(docTypeId) ? { applicationSides: 'applicant' as const } : {}),
+  };
+  return readBack(parseMatterBody(body), 'new draft');
+};
+
+// A new draft stores the screen defaults of its questions beside the advocate's own answers, the same rule
+// useDrafts.withSavedScreenDefaults applies when the draft is created.
+export const withCaseAnswers = (matter: MatterBodyV1, definition: DocTypeDefinition,
+  answers: Record<string, string | boolean>): MatterBodyV1 => {
   const docAnswers: Record<string, string | boolean> = {};
   for (const question of definition.questions) {
     if (question.screenDefault !== undefined) docAnswers[question.key] = question.screenDefault;
-    const answer = spec.answers[question.key];
-    if (answer === undefined) throw new Error(`${spec.docTypeId}: no answer for ${question.key}`);
+    const answer = answers[question.key];
+    if (answer === undefined) throw new Error(`${definition.id}: no answer for ${question.key}`);
     docAnswers[question.key] = answer;
   }
-  matter = { ...matter, docAnswers };
+  return readBack(parseMatterBody({ ...matter, docAnswers }), 'answers');
+};
 
-  const parties: Party[] = spec.parties.map((party, index) => ({
-    id: `party-${index + 1}`, role: party.role, order: index + 1, name: party.name, aliases: [], description: '',
+export const withCaseParties = (matter: MatterBodyV1, parties: readonly CaseMatterParty[]): MatterBodyV1 => {
+  const first = matter.parties.length;
+  const added: Party[] = parties.map((party, index) => ({
+    id: `party-${first + index + 1}`, role: party.role, order: first + index + 1, name: party.name, aliases: [], description: '',
   }));
-  const facts: Fact[] = spec.facts.map((fact) => ({
-    id: fact.id, text: fact.text, source: fact.source ?? 'advocate', status: 'confirmed', quote: null, createdAt: AT,
+  return readBack(parseMatterBody({ ...matter, parties: [...matter.parties, ...added] }), 'parties');
+};
+
+export const withCaseFacts = (matter: MatterBodyV1, facts: readonly CaseMatterFact[]): MatterBodyV1 => {
+  const added: Fact[] = facts.map((fact) => ({
+    id: fact.id, text: fact.text, source: fact.source, status: 'confirmed', quote: null, createdAt: AT,
   }));
-  const chronology: ChronologyEntry[] = spec.dates.map((entry) => ({
+  return readBack(parseMatterBody({ ...matter, facts: [...matter.facts, ...added] }), 'facts');
+};
+
+export const withCaseDates = (matter: MatterBodyV1, dates: readonly CaseMatterDate[]): MatterBodyV1 => {
+  const added: ChronologyEntry[] = dates.map((entry) => ({
     id: entry.id, date: entry.date, dateText: entry.dateText, event: entry.event,
     factIds: entry.factIds ?? [], annexureId: null, quote: null, status: 'confirmed',
   }));
-  const authorities: AuthorityEntry[] = spec.judgments.map((judgment, index) => ({
+  return readBack(parseMatterBody({ ...matter, chronology: [...matter.chronology, ...added] }), 'dates');
+};
+
+export const withCaseJudgments = (matter: MatterBodyV1, judgments: readonly string[]): MatterBodyV1 => {
+  const first = matter.authorities.length;
+  const added: AuthorityEntry[] = judgments.map((judgment, index) => ({
     authority: {
-      id: `authority-${index + 1}`, ikDocId: '', title: judgment, citation: judgment, court: '', date: null, fetchedAt: AT,
+      id: `authority-${first + index + 1}`, ikDocId: '', title: judgment, citation: judgment, court: '', date: null, fetchedAt: AT,
     },
     source: 'manual', addedAt: AT, identity: 'not_checked', passages: [],
   }));
+  return readBack(parseMatterBody({ ...matter, authorities: [...matter.authorities, ...added] }), 'judgments');
+};
 
-  const body: MatterBodyV1 = { ...matter, parties, facts, chronology, authorities };
-  const parsed = parseMatterBody(body);
-  if (!parsed.ok) throw new Error(`new draft does not parse: ${parsed.errors.join('; ')}`);
-  return parsed.matter;
+export const buildCaseMatter = (spec: CaseMatterSpec): MatterBodyV1 => {
+  const definition = definitionFor(spec.docTypeId);
+  if (definition === null) throw new Error(`unknown paper type: ${spec.docTypeId}`);
+  let matter = newDraftForCase(spec.docTypeId, spec.language);
+  matter = withCaseAnswers(matter, definition, spec.answers);
+  matter = withCaseParties(matter, spec.parties);
+  matter = withCaseFacts(matter, spec.facts);
+  matter = withCaseDates(matter, spec.dates);
+  matter = withCaseJudgments(matter, spec.judgments);
+  return matter;
 };
 
 const CASE_MATTER_DATA: Record<string, CaseMatterData> = {
@@ -95,13 +134,13 @@ const CASE_MATTER_DATA: Record<string, CaseMatterData> = {
       { name: 'Sunita Devi', role: 'other_person' },
     ],
     facts: [
-      { id: 'f1', text: "The record shows that the petitioner's wife, Sunita Devi, signed the receipt of the notice on 15 March 2024." },
-      { id: 'f2', text: 'The petitioner states that he has been in possession of plot No. 27, Sector 4, Miragram, since 1998.' },
-      { id: 'f3', text: 'The respondent Board issued the notice dated 14 March 2024 under the Miragram Housing Rules (invented).' },
-      { id: 'f4', text: 'The petitioner filed a representation on 2 April 2024.' },
-      { id: 'f5', text: 'The copy of the impugned notice served on the petitioner does not bear the date on which it was signed.' },
-      { id: 'f6', text: 'The Board passed its order on 21 May 2024.' },
-      { id: 'f7', text: 'The demolition would render the petition infructuous.' },
+      { id: 'f1', text: "The record shows that the petitioner's wife, Sunita Devi, signed the receipt of the notice on 15 March 2024.", source: 'bare_facts' },
+      { id: 'f2', text: 'The petitioner states that he has been in possession of plot No. 27, Sector 4, Miragram, since 1998.', source: 'advocate' },
+      { id: 'f3', text: 'The respondent Board issued the notice dated 14 March 2024 under the Miragram Housing Rules (invented).', source: 'impugned_order' },
+      { id: 'f4', text: 'The petitioner filed a representation on 2 April 2024.', source: 'advocate' },
+      { id: 'f5', text: 'The copy of the impugned notice served on the petitioner does not bear the date on which it was signed.', source: 'impugned_order' },
+      { id: 'f6', text: 'The Board passed its order on 21 May 2024.', source: 'impugned_order' },
+      { id: 'f7', text: 'The demolition would render the petition infructuous.', source: 'advocate' },
     ],
     dates: [
       { id: 'd1', date: '2024-03-14', dateText: '14 March 2024', event: 'The respondent Board issued the notice dated 14 March 2024 under the Miragram Housing Rules (invented).', factIds: ['f3'] },
@@ -127,14 +166,14 @@ const CASE_MATTER_DATA: Record<string, CaseMatterData> = {
       { name: 'Pooja Verma', role: 'other_person' },
     ],
     facts: [
-      { id: 'f1', text: "The respondent's record names Pooja Verma as the signatory of the notice." },
-      { id: 'f2', text: "The petitioner's record names Pooja Sharma as the owner of the plot." },
-      { id: 'f3', text: 'The Council issued a notice of removal on 14 September 2023.' },
-      { id: 'f4', text: 'The petitioner challenges the order dated 7 August 2023 passed by the Municipal Council, Devnagar.' },
-      { id: 'f5', text: 'The inspection report is referred to without any date in the order.' },
-      { id: 'f6', text: 'The order directs the petitioner to remove a boundary wall standing on plot No. 44.' },
-      { id: 'f7', text: 'The petitioner claims ownership of plot No. 44 by a registered sale deed of 1996.' },
-      { id: 'f8', text: 'The petitioner replied to the removal notice on 20 September 2023.' },
+      { id: 'f1', text: "The respondent's record names Pooja Verma as the signatory of the notice.", source: 'bare_facts' },
+      { id: 'f2', text: "The petitioner's record names Pooja Sharma as the owner of the plot.", source: 'advocate' },
+      { id: 'f3', text: 'The Council issued a notice of removal on 14 September 2023.', source: 'impugned_order' },
+      { id: 'f4', text: 'The petitioner challenges the order dated 7 August 2023 passed by the Municipal Council, Devnagar.', source: 'advocate' },
+      { id: 'f5', text: 'The inspection report is referred to without any date in the order.', source: 'impugned_order' },
+      { id: 'f6', text: 'The order directs the petitioner to remove a boundary wall standing on plot No. 44.', source: 'impugned_order' },
+      { id: 'f7', text: 'The petitioner claims ownership of plot No. 44 by a registered sale deed of 1996.', source: 'advocate' },
+      { id: 'f8', text: 'The petitioner replied to the removal notice on 20 September 2023.', source: 'advocate' },
     ],
     dates: [
       { id: 'd1', date: '2023-08-07', dateText: '7 August 2023', event: 'The petitioner challenges the order dated 7 August 2023 passed by the Municipal Council, Devnagar.', factIds: ['f4'] },
@@ -160,14 +199,14 @@ const CASE_MATTER_DATA: Record<string, CaseMatterData> = {
       { name: 'Dinesh Patil', role: 'other_person' },
     ],
     facts: [
-      { id: 'f1', text: 'The store manager, Dinesh Patil, lodged the first information report on 6 December 2021.' },
-      { id: 'f2', text: 'The trial Court sentenced the appellant to simple imprisonment for six months.' },
-      { id: 'f3', text: 'The trial Court examined five witnesses in all.' },
-      { id: 'f4', text: 'The trial Court convicted the appellant under Section 9 of the Miragram Public Order Act (invented).' },
-      { id: 'f5', text: 'The copy of the judgment does not state the date on which it was signed.' },
-      { id: 'f6', text: 'The appellant filed an appeal against the judgment dated 21 January 2022.' },
-      { id: 'f7', text: 'The trial Court record shows that the judgment runs to many pages.' },
-      { id: 'f8', text: 'The appellate Court suspends the sentence pending the appeal.' },
+      { id: 'f1', text: 'The store manager, Dinesh Patil, lodged the first information report on 6 December 2021.', source: 'bare_facts' },
+      { id: 'f2', text: 'The trial Court sentenced the appellant to simple imprisonment for six months.', source: 'impugned_order' },
+      { id: 'f3', text: 'The trial Court examined five witnesses in all.', source: 'impugned_order' },
+      { id: 'f4', text: 'The trial Court convicted the appellant under Section 9 of the Miragram Public Order Act (invented).', source: 'impugned_order' },
+      { id: 'f5', text: 'The copy of the judgment does not state the date on which it was signed.', source: 'impugned_order' },
+      { id: 'f6', text: 'The appellant filed an appeal against the judgment dated 21 January 2022.', source: 'advocate' },
+      { id: 'f7', text: 'The trial Court record shows that the judgment runs to many pages.', source: 'bare_facts' },
+      { id: 'f8', text: 'The appellate Court suspends the sentence pending the appeal.', source: 'advocate' },
     ],
     dates: [
       { id: 'd1', date: '2021-12-06', dateText: '6 December 2021', event: 'The store manager, Dinesh Patil, lodged the first information report on 6 December 2021.', factIds: ['f1'] },
@@ -190,14 +229,14 @@ const CASE_MATTER_DATA: Record<string, CaseMatterData> = {
       { name: 'Suresh Naik', role: 'other_person' },
     ],
     facts: [
-      { id: 'f1', text: 'You are called upon to pay Rs. 30,000 within fifteen days of this notice.' },
-      { id: 'f2', text: 'A copy of this notice was delivered at the house of Suresh Naik by mistake.' },
-      { id: 'f3', text: 'The notice is sent to your address at 14 Lake Road, Devpura.' },
-      { id: 'f4', text: 'The delivery receipt does not name Suresh Nair as the recipient.' },
-      { id: 'f5', text: 'The notice is silent on the date of the alleged dishonour.' },
-      { id: 'f6', text: 'My client holds a written agreement dated 3 July 2025 with you.' },
-      { id: 'f7', text: "The bank's return memo is dated 11 September 2025." },
-      { id: 'f8', text: 'The delivery receipt names Suresh Naik as the person who received it.' },
+      { id: 'f1', text: 'You are called upon to pay Rs. 30,000 within fifteen days of this notice.', source: 'impugned_order' },
+      { id: 'f2', text: 'A copy of this notice was delivered at the house of Suresh Naik by mistake.', source: 'bare_facts' },
+      { id: 'f3', text: 'The notice is sent to your address at 14 Lake Road, Devpura.', source: 'impugned_order' },
+      { id: 'f4', text: 'The delivery receipt does not name Suresh Nair as the recipient.', source: 'bare_facts' },
+      { id: 'f5', text: 'The notice is silent on the date of the alleged dishonour.', source: 'impugned_order' },
+      { id: 'f6', text: 'My client holds a written agreement dated 3 July 2025 with you.', source: 'advocate' },
+      { id: 'f7', text: "The bank's return memo is dated 11 September 2025.", source: 'bare_facts' },
+      { id: 'f8', text: 'The delivery receipt names Suresh Naik as the person who received it.', source: 'bare_facts' },
     ],
     dates: [
       { id: 'd1', date: '2025-07-03', dateText: '3 July 2025', event: 'My client holds a written agreement dated 3 July 2025 with you.', factIds: ['f6'] },
@@ -221,14 +260,14 @@ const CASE_MATTER_DATA: Record<string, CaseMatterData> = {
       { name: 'किशन देव', role: 'other_person' },
     ],
     facts: [
-      { id: 'f1', text: 'रिकॉर्ड दर्शाता है कि याचिकाकर्ता की पत्नी किरण देवी ने १५ मार्च २०२४ को नोटिस की रसीद पर हस्ताक्षर किए।' },
-      { id: 'f2', text: 'याचिकाकर्ता कहता है कि वह १९९८ से भूखंड संख्या २७, सेक्टर ४, मीराग्राम में कब्जे में है।' },
-      { id: 'f3', text: 'यह याचिका १४ मार्च २०२४ के विध्वंस नोटिस पर रोक के लिए दायर की गई है।' },
-      { id: 'f4', text: 'याचिकाकर्ता ने २ अप्रैल २०२४ को एक अभ्यावेदन दायर किया।' },
-      { id: 'f5', text: 'याचि कार को दिया गया नोटिस की प्रति पर हस्ताक्षर की तारीख नहीं है।' },
-      { id: 'f6', text: 'प्रतिवादी बोर्ड ने अपना आदेश २१ मई २०२४ को पारित किया।' },
-      { id: 'f7', text: 'विध्वंस से याचिका निष्फल हो जाएगी।' },
-      { id: 'f8', text: 'रिकॉर्ड यह भी दर्शाता है कि पड़ोसी किशन देव ने १५ मार्च २०२४ को उपस्थिति पत्रक पर हस्ताक्षर किए।' },
+      { id: 'f1', text: 'रिकॉर्ड दर्शाता है कि याचिकाकर्ता की पत्नी किरण देवी ने १५ मार्च २०२४ को नोटिस की रसीद पर हस्ताक्षर किए।', source: 'bare_facts' },
+      { id: 'f2', text: 'याचिकाकर्ता कहता है कि वह १९९८ से भूखंड संख्या २७, सेक्टर ४, मीराग्राम में कब्जे में है।', source: 'advocate' },
+      { id: 'f3', text: 'यह याचिका १४ मार्च २०२४ के विध्वंस नोटिस पर रोक के लिए दायर की गई है।', source: 'advocate' },
+      { id: 'f4', text: 'याचिकाकर्ता ने २ अप्रैल २०२४ को एक अभ्यावेदन दायर किया।', source: 'advocate' },
+      { id: 'f5', text: 'याचिकाकर्ता को दिया गया नोटिस की प्रति पर हस्ताक्षर की तारीख नहीं है।', source: 'impugned_order' },
+      { id: 'f6', text: 'प्रतिवादी बोर्ड ने अपना आदेश २१ मई २०२४ को पारित किया।', source: 'impugned_order' },
+      { id: 'f7', text: 'विध्वंस से याचिका निष्फल हो जाएगी।', source: 'advocate' },
+      { id: 'f8', text: 'रिकॉर्ड यह भी दर्शाता है कि पड़ोसी किशन देव ने १५ मार्च २०२४ को उपस्थिति पत्रक पर हस्ताक्षर किए।', source: 'bare_facts' },
     ],
     dates: [
       { id: 'd1', date: '2024-03-14', dateText: '१४ मार्च २०२४', event: 'यह याचिका १४ मार्च २०२४ के विध्वंस नोटिस पर रोक के लिए दायर की गई है।', factIds: ['f3'] },
@@ -255,14 +294,14 @@ const CASE_MATTER_DATA: Record<string, CaseMatterData> = {
       { name: 'अनिल वर्मा', role: 'other_person' },
     ],
     facts: [
-      { id: 'f1', text: 'प्रतिवादी के रिकॉर्ड में नोटिस पर अनिल शर्मा का नाम है।' },
-      { id: 'f2', text: 'याचिकाकर्ता के रिकॉर्ड में भूखंड के स्वामी अनिल वर्मा का नाम है।' },
-      { id: 'f3', text: 'पालिका ने १४ सितंबर २०२३ को हटाने का नोटिस जारी किया।' },
-      { id: 'f4', text: 'जाँच रिपोर्ट की तारीख का उल्लेख नहीं है।' },
-      { id: 'f5', text: 'याचिकाकर्ता नगर पालिका द्वारा ३ जून २०२३ को पारित आदेश को चुनौती देती है।' },
-      { id: 'f6', text: 'याचिकाकर्ता ने २० सितंबर २०२३ को नोटिस का उत्तर दिया।' },
-      { id: 'f7', text: 'पालिका ने २ अक्टूबर २०२३ को आगे का आदेश पारित किया।' },
-      { id: 'f8', text: 'दीवार याचिकाकर्ता द्वारा अपने खर्च पर हटाई जाएगी।' },
+      { id: 'f1', text: 'प्रतिवादी के रिकॉर्ड में नोटिस पर अनिल शर्मा का नाम है।', source: 'bare_facts' },
+      { id: 'f2', text: 'याचिकाकर्ता के रिकॉर्ड में भूखंड के स्वामी अनिल वर्मा का नाम है।', source: 'advocate' },
+      { id: 'f3', text: 'पालिका ने १४ सितंबर २०२३ को हटाने का नोटिस जारी किया।', source: 'impugned_order' },
+      { id: 'f4', text: 'जाँच रिपोर्ट की तारीख का उल्लेख नहीं है।', source: 'impugned_order' },
+      { id: 'f5', text: 'याचिकाकर्ता नगर पालिका द्वारा ३ जून २०२३ को पारित आदेश को चुनौती देती है।', source: 'advocate' },
+      { id: 'f6', text: 'याचिकाकर्ता ने २० सितंबर २०२३ को नोटिस का उत्तर दिया।', source: 'advocate' },
+      { id: 'f7', text: 'पालिका ने २ अक्टूबर २०२३ को आगे का आदेश पारित किया।', source: 'impugned_order' },
+      { id: 'f8', text: 'दीवार याचिकाकर्ता द्वारा अपने खर्च पर हटाई जाएगी।', source: 'advocate' },
     ],
     dates: [
       { id: 'd1', date: '2023-06-03', dateText: '३ जून २०२३', event: 'याचिकाकर्ता नगर पालिका द्वारा ३ जून २०२३ को पारित आदेश को चुनौती देती है।', factIds: ['f5'] },

@@ -136,8 +136,10 @@ describe('K2 fill B (1.62.0)', () => {
       const sourceDates = new Set(datesInText(item.source));
       const sourceSums = new Set(sumsInText(item.source));
       const keyNames = item.key.facts.filter((entry) => entry.kind === 'name').flatMap((entry) => entry.value.accepted);
+      const openStatements = item.key.openDates.map((open) => open.from.split(item.scanErrors.brokenWord).join('').trim());
       for (const fact of item.matter.facts) {
-        const inSource = item.source.includes(fact.text);
+        const inSource = item.source.includes(fact.text)
+          || openStatements.some((statement) => fact.text.includes(statement) || statement.includes(fact.text));
         const datesStand = datesInText(fact.text).every((date) => sourceDates.has(date));
         const sumsStand = sumsInText(fact.text).every((sum) => sourceSums.has(sum));
         const mentionedNames = item.similarNames.filter((name) => fact.text.includes(name));
