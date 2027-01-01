@@ -2,16 +2,19 @@
 // All of it runs in this browser: nothing is sent, logged or kept.
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FC } from 'react';
-import { checkFinalWord, referenceIsQuestion } from '@arzi/core/finalWord';
-import type { FinalWordFinding, FinalWordReport } from '@arzi/core/finalWordTypes';
+import { compareFinalWord } from '@arzi/core/finalWordDiff';
+import type { FinalWordDiffResult } from '@arzi/core/finalWordDiff';
 import { useT } from '../../i18n/language';
-import type { T } from '../../contractNext';
 import { HiddenNameInDraft } from './finalWordReaders';
 import type { EditedRead } from './finalWordReaders';
+import { FinalWordDiffList } from './FinalWordDiffList';
 import './finalWord.css';
 
 /** What the draft side answered: its words, or why they could not be had. */
-export type DraftRead = { text: string } | { refusal: 'no_template' | 'not_read' } | null;
+export type DraftRead =
+  | { text: string; facts?: readonly string[] }
+  | { refusal: 'no_template' | 'not_read' }
+  | null;
 
 export interface FinalWordPanelProps {
   /** The text of the edited file, one paragraph a line, or why it was not read. */
@@ -25,74 +28,12 @@ export interface FinalWordPanelProps {
   onClose(): void;
 }
 
-/** A paragraph longer than this is cut around the finding's words, so the place can still be found. */
-const LONGEST_LINE = 400;
-
-const excerpt = (line: string, words: string): string => {
-  if (line.length <= LONGEST_LINE) return line;
-  const found = line.indexOf(words);
-  const centre = found < 0 ? 0 : found + Math.floor(words.length / 2);
-  const start = Math.min(Math.max(0, centre - LONGEST_LINE / 2), line.length - LONGEST_LINE);
-  const end = start + LONGEST_LINE;
-  return `${start > 0 ? '…' : ''}${line.slice(start, end)}${end < line.length ? '…' : ''}`;
-};
-
-/** The sentence of a finding. Gone and added values differ in wording, and 'elsewhere' says the draft states the value too. */
-const sentenceKey = (finding: FinalWordFinding, asked: (line: string, words: string) => boolean): string => {
-  if (finding.kind === 'blank') return 'final_word.blank';
-  if (finding.kind === 'reference') return asked(finding.line, finding.words) ? 'final_word.reference_question' : 'final_word.reference_check';
-  if (finding.elsewhere) return finding.change === 'added' ? 'final_word.more_often' : 'final_word.less_often';
-  return `final_word.${finding.kind}_${finding.change}`;
-};
-
-/** A gone value is in the draft, every other finding is in the edited file. */
-const placeKey = (finding: FinalWordFinding): string =>
-  'change' in finding && finding.change === 'gone' ? 'final_word.in_draft' : 'final_word.in_file';
-
-interface ResultProps {
-  report: FinalWordReport;
-  t: T;
-}
-
-const ResultView: FC<ResultProps> = ({ report, t }) => {
-  // Each line is read once per distinct reference, so a long line with many references is not read again for each.
-  const questions = new Map<string, boolean>();
-  const asked = (line: string, words: string): boolean => {
-    const key = `${line}\u0000${words}`;
-    let answer = questions.get(key);
-    if (answer === undefined) {
-      answer = referenceIsQuestion(line, words);
-      questions.set(key, answer);
-    }
-    return answer;
-  };
-  return (
-  <>
-    {report.unlike && <p role="alert" className="callout callout--danger">{t('final_word.unlike')}</p>}
-    {report.findings.length > 0 && (
-      <ul className="final-word__list">
-        {report.findings.map((finding, index) => (
-          <li key={index} className="final-word__item">
-            <p>
-              <strong>{t(sentenceKey(finding, asked), { words: finding.words })}</strong>{' '}
-              <span className="muted">{t(placeKey(finding))}</span>
-            </p>
-            <blockquote>{excerpt(finding.line, finding.words)}</blockquote>
-          </li>
-        ))}
-      </ul>
-    )}
-    {!report.referencesChecked && <p className="muted">{t('final_word.references_unchecked')}</p>}
-  </>
-  );
-};
-
 export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, comparedWith, draftKey, onClose }) => {
   const t = useT();
   const id = useId();
   const [reading, setReading] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const [report, setReport] = useState<FinalWordReport | null>(null);
+  const [report, setReport] = useState<FinalWordDiffResult | null>(null);
   const [stale, setStale] = useState(false);
   /** True once a check has shown something, so the draft changing can ask to check again. */
   const shown = useRef(false);
@@ -188,10 +129,11 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
     if (draft === null) return fail('final_word.no_draft');
     if ('refusal' in draft) return fail(draft.refusal === 'no_template' ? 'final_word.no_template' : 'final_word.no_draft');
     const { text } = draft;
+    const facts = draft.facts ?? [];
     checkedDraft.current = text;
-    let next: FinalWordReport;
+    let next: FinalWordDiffResult;
     try {
-      next = checkFinalWord(draft.text, edited.text);
+      next = compareFinalWord(text, edited.text, { facts });
     } catch {
       return fail('final_word.not_read');
     }
@@ -216,7 +158,6 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
       shown.current = false;
       return;
     }
-    if (next.tooLong === true) return fail('final_word.too_long');
     setReading(false);
     setReport(next);
     shown.current = true;
@@ -261,16 +202,13 @@ export const FinalWordPanel: FC<FinalWordPanelProps> = ({ readFile, readDraft, c
       {/* Always on the screen, so the reading and the result count are spoken when they change. */}
       <div role="status" aria-live="polite">
         {reading && <p className="muted">{t('final_word.reading')}</p>}
-        {!reading && report !== null && report.findings.length > 0 && (
-          <h3 className="section-title">{t('final_word.found', { count: report.findings.length })}</h3>
-        )}
-        {!reading && report !== null && report.findings.length === 0 && !report.unlike && (
-          <p className="muted">{t('final_word.none')}</p>
+        {!reading && report !== null && 'differences' in report && report.differences.length > 0 && (
+          <h3 className="section-title">{t('final_word.found', { count: report.differences.length })}</h3>
         )}
       </div>
       {stale && !reading && report === null && failure === null && <p className="muted">{t('final_word.check_again')}</p>}
       {failure !== null && <p role="alert" className="callout callout--danger">{t(failure)}</p>}
-      {report !== null && <ResultView report={report} t={t} />}
+      {report !== null && <FinalWordDiffList report={report} />}
       <button type="button" className="final-word__close" onClick={() => onClose()}>
         {t('final_word.close')}
       </button>

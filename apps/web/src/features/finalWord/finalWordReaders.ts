@@ -1,6 +1,7 @@
 // The two readers of the final Word file check. Both texts come out of the same reader of .docx files, so the draft
 // and the edited file are read the same way. Everything stays in this browser: nothing is saved, sent or logged.
 import type { RunExport } from '../../contract45';
+import type { ConfirmedFacts } from '@arzi/core/finalWordDiff';
 import { createExportDeps, readFinalWordText, readPickedFile } from '../../app/exportDeps';
 import { runExport } from '../../export/runExport';
 
@@ -176,6 +177,13 @@ const holdsHiddenForm = (value: unknown): boolean => {
   if (value !== null && typeof value === 'object') return Object.values(value as Record<string, unknown>).some(holdsHiddenForm);
   return false;
 };
+
+/** The confirmed facts of the matter, each as the advocate confirmed it, for the final Word diff. */
+export const confirmedFactsOf = (input: ExportInput): ConfirmedFacts => ({
+  facts: input.build.matter.facts
+    .map((fact) => fact.text)
+    .filter((text) => typeof text === 'string' && text.trim() !== ''),
+});
 
 /**
  * The words the draft's own Word file would hold now. The file is written in memory only: the download checks do not

@@ -1,6 +1,6 @@
 // The draft's file is really written and really read back, so the comparison starts from the words Word would show.
 import { describe, expect, it, vi } from 'vitest';
-import { checkFinalWord } from '@arzi/core/finalWord';
+import { compareFinalWord } from '@arzi/core/finalWordDiff';
 import { emptyMatter } from '@arzi/core/matterOps';
 import type { MatterBodyV1, Paragraph } from '@arzi/core/matter';
 import { parseCourtTemplate, unconfirmedPaths } from '@arzi/core/courtTemplate';
@@ -66,12 +66,15 @@ describe('finalWordReaders', () => {
   it('finds the one date that differs between two real files', async () => {
     const before = await readDraftAsFile(inputFor(matterWith('The shop was sealed on 12.03.2030.', 'The fee was Rs. 5,00,000/-.')));
     const after = await readDraftAsFile(inputFor(matterWith('The shop was sealed on 21.03.2030.', 'The fee was Rs. 5,00,000/-.')));
-    const report = checkFinalWord(before ?? '', after ?? '');
-    expect(report.unlike).toBe(false);
-    expect(report.findings.filter((one) => one.kind === 'date').map((one) => one.words)).toEqual(['12.03.2030', '21.03.2030']);
-    // The untouched draft gives no value and no lost paragraph number; its own unfilled places are shown as blanks.
-    const same = checkFinalWord(before ?? '', before ?? '').findings;
-    expect(same.filter((one) => one.kind !== 'blank')).toEqual([]);
+    const report = compareFinalWord(before ?? '', after ?? '', { facts: [] });
+    if ('noDraft' in report) throw new Error('unexpected noDraft');
+    expect(report.differences.some((one) => one.reason === 'date'
+      && one.gone.includes('12.03.2030') && one.added.includes('21.03.2030'))).toBe(true);
+    expect(report.differences.every((one) => one.gone.includes('12.03.2030') || one.added.includes('21.03.2030'))).toBe(true);
+    // The untouched draft gives no difference at all.
+    const same = compareFinalWord(before ?? '', before ?? '', { facts: [] });
+    if ('noDraft' in same) throw new Error('unexpected noDraft');
+    expect(same.differences).toEqual([]);
   });
   it('answers the refusal for a file that is no Word file', async () => {
     expect(await readEditedFile(new File(['plain words'], 'edited.docx'))).toEqual({ refusal: 'not_read' });

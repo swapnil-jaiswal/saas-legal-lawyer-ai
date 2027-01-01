@@ -76,18 +76,18 @@ describe('the final Word check in the tools panel', () => {
     const { rerender } = render(first);
     fireEvent.change(screen.getByLabelText('Word file (.docx)'), { target: { files: [file] } });
     const host = screen.getByTestId('draft-tool');
-    await waitFor(() => expect(host).toHaveTextContent('Amount not in the draft: Rs. 7,000'), { timeout: 10_000 });
+    await waitFor(() => expect(host).toHaveTextContent('7,000/-'), { timeout: 10_000 });
 
     // A redraw that changes nothing: the panel makes its reader anew, but the draft is the same.
     rerender(panel(matter('Rs. 5,000/-')));
     await new Promise((resolve) => { setTimeout(resolve, 50); });
-    expect(screen.getByTestId('draft-tool')).toHaveTextContent('Amount not in the draft: Rs. 7,000');
+    expect(screen.getByTestId('draft-tool')).toHaveTextContent('7,000/-');
     expect(screen.getByTestId('draft-tool')).not.toHaveTextContent('The draft changed');
 
     // A real change of the draft text clears the report and asks to check again.
     rerender(panel(matter('Rs. 6,000/-')));
     await waitFor(() => {
-      expect(screen.getByTestId('draft-tool')).not.toHaveTextContent('Amount not in the draft: Rs. 7,000');
+      expect(screen.getByTestId('draft-tool')).not.toHaveTextContent('7,000/-');
       expect(screen.getByTestId('draft-tool')).toHaveTextContent('The draft changed. Check the file again.');
     }, { timeout: 10_000 });
   });
@@ -106,7 +106,7 @@ describe('the final Word check in the tools panel', () => {
     const { rerender } = render(view(unchanged));
     fireEvent.change(screen.getByLabelText('Word file (.docx)'), { target: { files: [file] } });
     const host = screen.getByTestId('draft-tool');
-    await waitFor(() => expect(host).toHaveTextContent('Amount not in the draft: Rs. 7,000'), { timeout: 10_000 });
+    await waitFor(() => expect(host).toHaveTextContent('7,000/-'), { timeout: 10_000 });
 
     const afterCheck = reads.count;
     for (let i = 0; i < 10; i += 1) {
@@ -114,12 +114,12 @@ describe('the final Word check in the tools panel', () => {
       await new Promise((resolve) => { setTimeout(resolve, 0); });
     }
     expect(reads.count - afterCheck).toBe(0);
-    expect(screen.getByTestId('draft-tool')).toHaveTextContent('Amount not in the draft: Rs. 7,000');
+    expect(screen.getByTestId('draft-tool')).toHaveTextContent('7,000/-');
     expect(screen.getByTestId('draft-tool')).not.toHaveTextContent('The draft changed');
 
     rerender(view(matter('Rs. 6,000/-')));
     await waitFor(() => {
-      expect(screen.getByTestId('draft-tool')).not.toHaveTextContent('Amount not in the draft: Rs. 7,000');
+      expect(screen.getByTestId('draft-tool')).not.toHaveTextContent('7,000/-');
       expect(screen.getByTestId('draft-tool')).toHaveTextContent('The draft changed. Check the file again.');
     }, { timeout: 10_000 });
     expect(reads.count - afterCheck).toBe(1);
@@ -143,7 +143,7 @@ describe('the final Word check in the tools panel', () => {
     fireEvent.change(screen.getByLabelText('Word file (.docx)'), { target: { files: [file] } });
     rerender(view(matter('Rs. 7,000/-')));
     release();
-    await waitFor(() => expect(screen.getByTestId('draft-tool')).toHaveTextContent(/No changed citation/), { timeout: 10_000 });
-    expect(screen.getByTestId('draft-tool')).not.toHaveTextContent('Amount not in the draft: Rs. 7,000');
+    await waitFor(() => expect(screen.getByTestId('draft-tool')).toHaveTextContent(/No difference between the draft/), { timeout: 10_000 });
+    expect(screen.getByTestId('draft-tool')).not.toHaveTextContent('7,000/-');
   });
 });
