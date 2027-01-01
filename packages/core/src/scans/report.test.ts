@@ -1,8 +1,10 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_OPTIONS } from './contract'
 import type { PageFacts, ScanOptions, ScanPdfFacts } from './contract'
 import { scanFileName, scanReport } from './report'
 import { translate } from '../i18n'
+import { scansWords } from '../i18n-areas/scans'
 
 const page = (dpi: number | null, hadText = false, extra: Partial<PageFacts> = {}): PageFacts => ({ dpi, hadText, ...extra })
 const facts = (pages: readonly PageFacts[], options: Partial<ScanOptions> = {}, bytes = 18_000_000): ScanPdfFacts =>
@@ -159,6 +161,23 @@ describe('a page kept grey because its dark edge shadow could not be told from a
       expect(words).not.toContain(one!.key)
       expect(words).not.toMatch(/[{}]/)
     }
+  })
+})
+
+describe('no kept-grey report rule is left', () => {
+  it('ignores an old keptGrey field on a page fact and names no page as kept in grey', () => {
+    const legacy = { ...page(300), keptGrey: true } as unknown as PageFacts
+    const keys = scanReport(facts([legacy])).map((one) => one.key)
+    expect(keys.some((key) => key.includes('kept_grey'))).toBe(false)
+  })
+  it('has no kept_grey report words in English or Hindi, while the one card warning line stays', () => {
+    expect(Object.keys(scansWords).filter((key) => key.startsWith('scans.report.kept_grey'))).toEqual([])
+    expect(scansWords['scans.kept_grey_warning']?.en).toBe('Check faint print, stamps and signatures before you use black and white')
+    expect(scansWords['scans.kept_grey_warning']?.hi).toBe('ब्लैक एंड व्हाइट चुनने से पहले हल्की छपाई, मुहर और हस्ताक्षर जाँच लें')
+  })
+  it('has no keptGrey field in the page facts contract', () => {
+    const source = readFileSync(new URL('./contract.ts', import.meta.url), 'utf8')
+    expect(source).not.toContain('keptGrey')
   })
 })
 
