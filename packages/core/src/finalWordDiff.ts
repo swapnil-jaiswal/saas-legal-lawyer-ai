@@ -441,7 +441,6 @@ export const compareFinalWord = (produced: string, word: string, facts: Confirme
     const key = lineKey(line)
     wordCounts.set(key, (wordCounts.get(key) ?? 0) + 1)
   }
-  const headerKey = producedLines.length > 0 ? lineKey(producedLines[0]!) : ''
   const seen = new Map<string, number>()
   const wordLines: string[] = []
   let lastKeptKey = ''
@@ -452,8 +451,7 @@ export const compareFinalWord = (produced: string, word: string, facts: Confirme
     const already = seen.get(key) ?? 0
     seen.set(key, already + 1)
     // A repeated court header is dropped; a repeated paragraph (numbered or not) is new words.
-    const headerRepeat = key !== '' && lastKeptKey !== key
-      && (isCourtHeaderLine(line) || (key === headerKey && PARA_PREFIX.test(line)))
+    const headerRepeat = key !== '' && lastKeptKey !== key && isCourtHeaderLine(line)
     if (headerRepeat && total >= 2 && total > allowed && already >= allowed) continue
     wordLines.push(line)
     lastKeptKey = key
