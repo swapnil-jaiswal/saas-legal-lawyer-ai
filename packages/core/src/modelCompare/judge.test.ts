@@ -102,6 +102,13 @@ describe('K5 blind judge input/output table', () => {
     expect(readAnswer('CHOICE: y\nQUOTE: ' + NEW_LINE, req).choice).toBe('Y');
   });
 
+  it('row 3 a quote must be a whole line of the chosen draft', () => {
+    const req = buildRequest(CASE_EN, QUESTION, OLD_DRAFT, NEW_DRAFT, 'old-new');
+    expect(readAnswer(answerText('X', 'The petitioner'), req).choice).toBe('same');
+    expect(readAnswer(answerText('X', 'The'), req).choice).toBe('same');
+    expect(readAnswer(answerText('X', 'representation'), req).choice).toBe('same');
+  });
+
   // Row 6: order 1 says old side, order 2 says old side | winner old side
   it('row 6 when both orders name the old side the winner is the old side', () => {
     const reqOldNew = buildRequest(CASE_EN, QUESTION, OLD_DRAFT, NEW_DRAFT, 'old-new');
