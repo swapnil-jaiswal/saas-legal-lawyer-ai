@@ -1074,6 +1074,21 @@ describe('useDrafting: Draft all', () => {
     expect(getDraftAll().message).toBeNull();
   });
 
+  it('keeps words saved into the section being drafted as an earlier version when the answer lands', async () => {
+    const t = setup({ matter: baseMatter(), core: defCore('petition') });
+    act(() => { draftAllActions.start(); });
+    await act(async () => { confirmDraftAllForTest(t); });
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    const before = t.current();
+    t.withMatter({ ...before, sections: { ...before.sections,
+      facts: draftedSection('facts', 'Words saved while it was drafted.') } as never });
+    await act(async () => { t.pending[0]!.resolve(t.answerFor('facts', 'The facts came.')); });
+    await waitFor(() => expect(revisionInForce(t.current().sections.facts)?.paragraphs.map((p) => p.text))
+      .toEqual(['The facts came.']));
+    const kept = t.current().sections.facts!.revisions.map((rev) => rev.paragraphs.map((p) => p.text).join(' '));
+    expect(kept).toContain('Words saved while it was drafted.');
+  });
+
   it('does not send the next section when the advocate has typed in it, and the typed words stay', async () => {
     const t = setup({ matter: baseMatter(), core: defCore('petition') });
     act(() => { draftAllActions.start(); });

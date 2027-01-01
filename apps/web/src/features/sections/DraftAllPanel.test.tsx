@@ -122,6 +122,17 @@ describe('DraftAllPanel', () => {
       .toContain(reason);
   });
 
+  it('shows no tick and no Go on once the run is finished', () => {
+    setDraftAll({ ...IDLE_DRAFT_ALL, phase: 'done', total: 1, done: 1, items: [
+      { sectionId: 'facts', title: 'Facts', json: '{"sectionId":"facts"}', note: null, check: true,
+        warnings: ['Part of a registered name can still be read: Tandakar'], ticked: true },
+    ] });
+    render(<DraftAllPanel />);
+    expect(screen.getByRole('region')).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Go on' })).toBeNull();
+  });
+
   it('leaves the tick enabled in preview', () => {
     setDraftAll({ ...IDLE_DRAFT_ALL, phase: 'preview', total: 1, done: 0, blocked: true, items: [
       { sectionId: 'facts', title: 'Facts', json: '{"sectionId":"facts"}', note: null, check: true,
