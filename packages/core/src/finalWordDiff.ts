@@ -420,15 +420,18 @@ const toDifferences = (
 export const compareFinalWord = (produced: string, word: string, facts: ConfirmedFacts): FinalWordDiffResult => {
   if (typeof produced !== 'string' || produced.trim() === '') return { noDraft: true }
   const producedLines = splitClean(produced)
+  // A running header has no typed paragraph number, so its copies are counted by the line without
+  // one: a numbered paragraph of the Word file that only changed its number is not a header.
+  const headerLineKey = (line: string): string => lineKey(stripParagraphNumber(line))
   const producedCounts = new Map<string, number>()
   for (const line of producedLines) {
-    const key = lineKey(line)
+    const key = headerLineKey(line)
     producedCounts.set(key, (producedCounts.get(key) ?? 0) + 1)
   }
   const wordRaw = splitClean(typeof word === 'string' ? word : '')
   const wordCounts = new Map<string, number>()
   for (const line of wordRaw) {
-    const key = lineKey(line)
+    const key = headerLineKey(line)
     wordCounts.set(key, (wordCounts.get(key) ?? 0) + 1)
   }
   const seen = new Map<string, number>()
@@ -436,7 +439,7 @@ export const compareFinalWord = (produced: string, word: string, facts: Confirme
   let lastKeptKey = ''
   for (let index = 0; index < wordRaw.length; index += 1) {
     const line = wordRaw[index]!
-    const key = lineKey(line)
+    const key = headerLineKey(line)
     const total = wordCounts.get(key) ?? 0
     const allowed = producedCounts.get(key) ?? 0
     const already = seen.get(key) ?? 0
@@ -444,7 +447,7 @@ export const compareFinalWord = (produced: string, word: string, facts: Confirme
     // A running header sits at the start of a page and repeats across pages: its extra copies are
     // dropped. A copy at the very end or next to itself is new words and is listed.
     const next = index + 1 < wordRaw.length ? wordRaw[index + 1]! : null
-    const startsPage = next !== null && lineKey(next) !== key
+    const startsPage = next !== null && headerLineKey(next) !== key
     const headerRepeat = key !== '' && key !== lastKeptKey && startsPage
       && total >= 2 && total > allowed && already >= allowed
     if (headerRepeat) continue
