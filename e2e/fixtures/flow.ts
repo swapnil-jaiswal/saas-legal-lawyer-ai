@@ -498,7 +498,9 @@ const REQUIRED_BY_TYPE: Readonly<Record<string, { required: string[]; model: str
 
 export const fillRequiredSections = async (page: Page, title: string,
   opts: { leaveEmpty?: readonly string[]; oldDraft?: boolean; keepCaseDetails?: boolean;
-    leaveOneUnapproved?: boolean } = {}): Promise<void> => {
+    leaveOneUnapproved?: boolean;
+    /** Leaves the earlier-petition choice of a writ petition as the test left it, so its stop can be seen. */
+    leaveEarlierPetitionOpen?: boolean } = {}): Promise<void> => {
   if (opts.oldDraft === true) {
     // Rule 5: an old draft (no paperLayout mark) prints as at the start commit, so its empty required sections are not
     // stopped and the saved 1.16.0 print references hold.
@@ -508,9 +510,10 @@ export const fillRequiredSections = async (page: Page, title: string,
     // Tests that type their own case details keep those blanks; only the sections get text.
     const keepCaseDetails = opts.keepCaseDetails === true;
     const leaveOneUnapproved = opts.leaveOneUnapproved === true;
-  const args = JSON.stringify({ title, types: REQUIRED_BY_TYPE, leave, keepCaseDetails, leaveOneUnapproved });
+    const leaveEarlier = opts.leaveEarlierPetitionOpen === true;
+  const args = JSON.stringify({ title, types: REQUIRED_BY_TYPE, leave, keepCaseDetails, leaveOneUnapproved, leaveEarlier });
   for (let attempt = 0; attempt < 20; attempt += 1) {
-    const result = await page.evaluate<{ ok: boolean }>(`(async ({ title, types, leave, keepCaseDetails, leaveOneUnapproved }) => {
+    const result = await page.evaluate<{ ok: boolean }>(`(async ({ title, types, leave, keepCaseDetails, leaveOneUnapproved, leaveEarlier }) => {
       const names = (await indexedDB.databases()).map((one) => one.name ?? '').filter((name) => name.startsWith('arzi-'));
       for (const dbName of names) {
         const db = await new Promise((resolve, reject) => {
@@ -557,7 +560,7 @@ export const fillRequiredSections = async (page: Page, title: string,
           // A new writ petition states whether an earlier petition was filed (1.60.0); a test that never chose keeps
           // the plain statement that none was, unless an earlier case is recorded.
           const refs = Array.isArray(base.earlierProceedingRefs) ? base.earlierProceedingRefs : [];
-          if ((body.docTypeId ?? 'petition') === 'petition' && details.earlierPetition === undefined && refs.length === 0) {
+          if (!leaveEarlier && (body.docTypeId ?? 'petition') === 'petition' && details.earlierPetition === undefined && refs.length === 0) {
             details.earlierPetition = 'none_filed';
           }
         }
