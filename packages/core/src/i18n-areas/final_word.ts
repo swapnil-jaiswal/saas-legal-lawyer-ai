@@ -77,4 +77,18 @@ export const finalWordWords: UiCatalogue = {
   'final_word.in_file': { en: 'In the file', hi: 'फ़ाइल में' },
   // translator: check
   'final_word.close': { en: 'Close the check', hi: 'जाँच बंद करें' },
+  // translator: check
+  'final_word.diff_no_draft': { en: 'This file was not made by the app, so there is nothing to compare it with.', hi: 'यह फ़ाइल ऐप ने नहीं बनाई, इसलिए इससे मिलान करने के लिए कुछ नहीं है।' },
+  // translator: check
+  'final_word.diff_changed': { en: 'Changed: “{gone}” → “{added}”', hi: 'बदला: “{gone}” → “{added}”' },
+  // translator: check
+  'final_word.diff_removed': { en: 'Removed: “{gone}”', hi: 'हटाया: “{gone}”' },
+  // translator: check
+  'final_word.diff_added': { en: 'Added: “{added}”', hi: 'जोड़ा: “{added}”' },
+  // translator: check
+  'final_word.diff_not_in_facts': { en: 'Not in your confirmed facts', hi: 'आपके पुष्ट तथ्यों में नहीं' },
+  // translator: check
+  'final_word.diff_other_folded': { en: 'Other changes ({count})', hi: 'अन्य बदलाव ({count})' },
+  // translator: check
+  'final_word.diff_none': { en: 'No difference between the draft and the Word file was found.', hi: 'मसौदे और Word फ़ाइल में कोई अंतर नहीं मिला।' },
 }
