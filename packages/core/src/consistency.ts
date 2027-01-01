@@ -362,7 +362,9 @@ const ROLE_WORD_OF: Readonly<Record<PartyRole, string>> = {
 
 // The edge of a role word. `\b` finds no edge beside a Devanagari letter, because that letter is not a word
 // character, so the edge is stated with the letter and number classes, with the underscore a word carries.
-const ROLE_EDGE = '[\\p{L}\\p{M}\\p{N}_]'
+const ROLE_EDGE = '[\\p{L}\\p{N}_]'
+// A new draft also counts a vowel sign as part of the word, so a word inside a longer Devanagari word is never read.
+const ROLE_EDGE_WITH_MARKS = '[\\p{L}\\p{M}\\p{N}_]'
 // "respondent no. 2", "respondent no-2", "विपक्षी संख्या 2", "याची नं0 1": the party is named by its number. A
 // bare number is not read: it may be something else ("the petitioner 3 times applied").
 const ROLE_NUMBER_LEAD = '\\s*(?:no\\.?|number|संख्या|क्रमांक|सं[.०0]|नंबर|नम्बर|नं[.०0]?)\\s*[-:]?\\s*'
@@ -370,9 +372,9 @@ const NO_PARTY_NUMBER = '(?![0-9०-९]|[./-][0-9०-९])'
 // A word the check reads: the register role words above, and the paper's own side words (true) for a new draft.
 type RoleWord = readonly [string, PartyRole, boolean]
 
-const roleSource = (words: readonly RoleWord[]): string =>
-  `(?<!${ROLE_EDGE})(?:${words.map(([phrase]) => escapeRegex(phrase)).join('|')})`
-  + `(?!${ROLE_EDGE})(?:${ROLE_NUMBER_LEAD}([0-9०-९]{1,3})${NO_PARTY_NUMBER})?`
+const roleSource = (words: readonly RoleWord[], edge: string = ROLE_EDGE): string =>
+  `(?<!${edge})(?:${words.map(([phrase]) => escapeRegex(phrase)).join('|')})`
+  + `(?!${edge})(?:${ROLE_NUMBER_LEAD}([0-9०-९]{1,3})${NO_PARTY_NUMBER})?`
 
 const ROLE_MATCHER = new RegExp(roleSource(ROLE_WORDS.map(([phrase, role]): RoleWord => [phrase, role, false])), 'giu')
 
@@ -525,9 +527,8 @@ const APPOSITION_CLOSES = /^\s*(?:$|[,)\]।:;.!?]|(?:herein|in|who|above[\s-]?n
 // "did not pay, as the petitioner had objected": "as" gives a reason here.
 const AS_REASON = /,\s*as\s+(?:the\s+)?$/iu
 const VERB_NEXT = /^\s+(?:had|has|have|was|is|did|does|could|would|will)\b/iu
-// Hindi: the small word after a noun says who acts and on whom. "वादी की ओर से" (on behalf of the plaintiff) names
-// who acts, so it does not hide the role word the way a plain postposition does.
-const HINDI_CASE_AFTER_ROLE = /^\s+(?:ने|को|से|द्वारा|के(?!\s+रूप\s+में)|की(?!\s+(?:ओर|तरफ़?)\s+से)|का(?!\s+(?:(?:पूरा|सही|वास्तविक|असली)\s+)?नाम))\s/u
+// Hindi: the small word after a noun says who acts and on whom.
+const HINDI_CASE_AFTER_ROLE = /^\s+(?:ने|को|से|द्वारा|के(?!\s+रूप\s+में)|की|का(?!\s+(?:(?:पूरा|सही|वास्तविक|असली)\s+)?नाम))\s/u
 // "याची के रूप में": as the petitioner.
 const HINDI_AS_ROLE = /^\s+के\s+रूप\s+में(?![\p{L}\p{M}])/u
 const HINDI_ACTOR_BETWEEN = /(?:^|\s)(?:ने|द्वारा)\s/u
@@ -745,7 +746,7 @@ export const findContradictions: FindContradictionsFn = (m, template, newId) => 
   const roleWords: RoleWord[] = [...ownWords, ...ROLE_WORDS
     .filter(([phrase]) => !ownPhrases.has(phrase.toLowerCase()))
     .map(([phrase, role]): RoleWord => [phrase, role, false])]
-  const roleMatcher = ownWords.length === 0 ? ROLE_MATCHER : new RegExp(roleSource(roleWords), 'giu')
+  const roleMatcher = ownWords.length === 0 ? ROLE_MATCHER : new RegExp(roleSource(roleWords, ROLE_EDGE_WITH_MARKS), 'giu')
   const generalApp = isGeneralApplicationDocType(m.docTypeId)
 
   const contradictions: Contradiction[] = []

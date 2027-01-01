@@ -61,8 +61,12 @@ describe('Hindi side words of the paper: the table', () => {
     expect(kinds(matter('injunction_application', `वादी ${FIRST}`))).toEqual([]);
   });
 
-  it('plaint, Hindi: वादियों की ओर से beside the respondent warns', () => {
-    expect(kinds(matter('injunction_application', `वादियों की ओर से ${SECOND}`))).toEqual(['party_role_mismatch']);
+  it('plaint, Hindi: an oblique side word beside the wrong party warns, "on behalf of" a side does not', () => {
+    expect(kinds(matter('injunction_application', `वादियों में से ${SECOND}`))).toEqual(['party_role_mismatch']);
+    // Correct prose: the notice went to the second side on behalf of the first.
+    expect(kinds(matter('injunction_application', `वादी की ओर से ${SECOND} को नोटिस दिया गया।`))).toEqual([]);
+    expect(kinds(matter('injunction_application', `वादियों की ओर से ${SECOND} को नोटिस दिया गया।`))).toEqual([]);
+    expect(kinds(matter('first_appeal', `प्रत्यर्थी की ओर से ${FIRST} को नोटिस दिया गया।`))).toEqual([]);
   });
 
   it('application moved by the respondent, Hindi: आवेदक beside the respondent is as in English today', () => {
