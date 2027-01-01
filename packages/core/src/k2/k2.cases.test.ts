@@ -135,6 +135,15 @@ describe('K2 cases (1.62.0)', () => {
     expect(notice, 'notice after reminder').toBeGreaterThan(reminder);
   });
 
+  it('names two similar names in every source that are not one inside the other', () => {
+    for (const item of K2_CASES) {
+      const [firstName, secondName] = item.similarNames;
+      expect(firstName.includes(secondName) || secondName.includes(firstName), `${item.id} ${firstName}/${secondName}`).toBe(false);
+      const withoutFirst = item.source.split(firstName).join(' ');
+      expect(withoutFirst, `${item.id} ${secondName}`).toContain(secondName);
+    }
+  });
+
   it('proves every key from sentence is a substring of its source', () => {
     for (const { item, entry } of allEntries()) {
       expect(entry.from.length, `${item.id}/${entry.id}`).toBeGreaterThan(10);
