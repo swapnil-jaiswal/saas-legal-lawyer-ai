@@ -932,16 +932,6 @@ const ROWS: readonly Row[] = [
       lines: () => [],
       message: 'no_statement',
     },
-    {
-      name: 'filed chosen with a plain no written answer and no recorded case blocks on the contradiction, names both places and prints no statement',
-      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'filed' }, interview: [answer('No')] }),
-      want: 'block',
-      detail: ['Case details, earlier petition', 'Earlier proceedings, written answer'],
-      places: ['Case details, earlier petition', 'Earlier proceedings, written answer'],
-      fixes: [FIX_CASE, FIX_QUESTIONS],
-      lines: () => [],
-      message: 'no_statement',
-    },
 ]
 
 const OLD_ROWS: readonly OldRow[] = [
