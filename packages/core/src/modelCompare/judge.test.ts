@@ -92,6 +92,16 @@ describe('K5 blind judge input/output table', () => {
     expect(readAnswer('CHOICE: maybe\nQUOTE: ' + OLD_LINE, req).choice).toBe('same');
   });
 
+  it('row 3 a lowercase choice letter is read as X or Y', () => {
+    const req = buildRequest(CASE_EN, QUESTION, OLD_DRAFT, NEW_DRAFT, 'old-new');
+    expect(readAnswer('CHOICE: x\nQUOTE: ' + OLD_LINE, req)).toEqual({
+      questionId: QUESTION.id,
+      choice: 'X',
+      quote: OLD_LINE,
+    });
+    expect(readAnswer('CHOICE: y\nQUOTE: ' + NEW_LINE, req).choice).toBe('Y');
+  });
+
   // Row 6: order 1 says old side, order 2 says old side | winner old side
   it('row 6 when both orders name the old side the winner is the old side', () => {
     const reqOldNew = buildRequest(CASE_EN, QUESTION, OLD_DRAFT, NEW_DRAFT, 'old-new');
