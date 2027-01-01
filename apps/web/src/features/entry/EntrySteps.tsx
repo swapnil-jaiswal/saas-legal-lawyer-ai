@@ -186,7 +186,10 @@ export function EntrySteps({ steps, step, onStep, wide, revealNonce = 0,
   // Return visit: the step last used for the draft in the address is read once, with the draft, before the first
   // paint. Nothing scrolls, nothing takes the focus and no later turn moves the step; an unknown, broken or missing
   // stored value leaves the step exactly as the parent gave it.
-  const draftId = typeof window === 'undefined' ? null : draftIdFromHash(window.location.hash);
+  const hashDraftId = typeof window === 'undefined' ? null : draftIdFromHash(window.location.hash);
+  const draftIdRef = useRef<string | null>(hashDraftId);
+  if (hashDraftId !== null) draftIdRef.current = hashDraftId;
+  const draftId = draftIdRef.current;
   const [restored] = useState<EntryStep | null>(() => {
     if (draftId === null) return null;
     const kept = readLastPlace(draftId);
