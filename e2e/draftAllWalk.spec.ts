@@ -98,18 +98,11 @@ const draftSections = async (page: Page, lang: 'en' | 'hi', title: string): Prom
   // The run stops at the sworn verification because the facts and the affidavit carry no basis yet. Finished
   // sections are kept, and the panel offers Go on.
   await expect(panel.getByRole('button', { name: L('Go on') })).toBeVisible({ timeout: 30_000 });
-  // The preview stops at the sworn verification because the facts carry no basis yet. Choose it on the facts card.
+  // The preview stops at the sworn verification because the facts and the affidavit carry no basis yet. Choose it on
+  // both cards before the remaining sections are sent.
   const basis = L('Basis of verification');
   const knowledge = L('Personal knowledge');
   await page.getByRole('region', { name: L('Facts') }).getByRole('combobox', { name: basis }).selectOption({ label: knowledge });
-  await panel.getByRole('button', { name: L('Go on') }).click();
-  await expect(panel.getByRole('button', { name: L('Confirm and send all') })).toBeVisible({ timeout: 30_000 });
-  await panel.getByRole('button', { name: L('Confirm and send all') }).click();
-  // Grounds, Prayer and Affidavit are drafted; each later body carries the earlier text in its context and the run
-  // goes on without a pause. The run stops at the sworn verification, whose affidavit carries no basis yet.
-  await expect(panel.getByRole('button', { name: L('Go on') })).toBeVisible({ timeout: 30_000 });
-  const nextLabel = translate(lang, 'sections.draft_all.next_section', { section: '' }).replace(/\s*:\s*$/, '');
-  await expect(panel.getByRole('button', { name: new RegExp(`^\\s*${nextLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) })).toBeVisible();
   await page.getByRole('region', { name: L('Affidavit') }).getByRole('combobox', { name: basis }).selectOption({ label: knowledge });
   await panel.getByRole('button', { name: L('Go on') }).click();
   await expect(panel.getByRole('button', { name: L('Confirm and send all') })).toBeVisible({ timeout: 30_000 });
