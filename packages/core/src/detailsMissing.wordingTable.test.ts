@@ -8,7 +8,7 @@ import { emptyMatter } from './matterOps'
 import { repairDraft } from './draftRepair'
 
 const EN = 'Fill Case details (Court and counsel) and the Party register row (age, parentage, address) in Parties, under Brief, plus sender/addressee addresses named here.'
-const HI = 'मुकदमे की कुछ जानकारी खाली है। उसे सार में भरें: न्यायालय की जानकारी \"मुकदमे का विवरण\" (\"न्यायालय और अधिवक्ता\") में, पक्षकार रजिस्टर की पंक्ति (आयु, माता-पिता का नाम और पता) \"पक्षकार\" में, और यहाँ नामित प्रेषक व प्रेषिती के पते, वरना फ़ाइल में लिखने के लिए एक खाली पंक्ति दिखेगी।'
+const HI = 'मुकदमे की कुछ जानकारी खाली है। उसे सार में भरें: न्यायालय की जानकारी "मुकदमे का विवरण" ("न्यायालय और अधिवक्ता") में, पक्षकार रजिस्टर की पंक्ति (आयु, माता-पिता का नाम और पता) "पक्षकार" में, और यहाँ नामित प्रेषक व प्रेषिती के पते, वरना फ़ाइल में लिखने के लिए एक खाली पंक्ति दिखेगी।'
 
 const TABLE: readonly { readonly lang: 'en' | 'hi'; readonly sentence: string }[] = [
   { lang: 'en', sentence: 'The shop stood on the corner of two invented lanes.' },
