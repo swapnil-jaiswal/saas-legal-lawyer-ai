@@ -199,6 +199,10 @@ export const earlierPetitionStatement = (m: MatterBodyV1): EarlierPetitionStatem
   if (choice === null) return 'unset';
   const answered = m.interview.some((given) => given.key === 'earlier_proceedings' && !given.notApplicable && hasVisibleText(given.answer));
   const refsRecorded = (m.earlierProceedingRefs ?? []).some((ref) => hasVisibleText(ref));
+  // A new draft that chose 'filed' beside a written plain no and no recorded earlier case says both that a petition
+  // was filed and that none was: the two disagree, so the file states nothing and the download stops.
+  if (isNewPaperLayout(m) && choice === 'filed' && !refsRecorded
+    && earlierPetitionPlainNoAnswer(m.interview) !== null) return 'conflict';
   // A new draft with none_filed chosen counts a written answer as a record unless every written answer is itself
   // in the longer plain no list that agrees with none_filed; any other answer contradicts the declaration.
   const plainNoAnswer = isNewPaperLayout(m)

@@ -638,6 +638,8 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
     // nothing. The warnings on a missing or conflicting choice belong to buildDocument.
     case 'earlier_proceedings': {
       const spec = t.parts.earlierProceedings;
+      // A choice the record contradicts prints nothing on a new draft: the download gate stops it.
+      if (isNewPaperLayout(ctx.matter) && earlierPetitionStatement(ctx.matter) === 'conflict') return done([]);
       const choice = earlierPetitionInForce(ctx.matter);
       if (choice === 'filed') {
         return done(block(spec, answers('earlier_proceedings', spec.align, ctx.matter.earlierProceedingRefs)));
