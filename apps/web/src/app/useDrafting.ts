@@ -974,7 +974,9 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setInstruction(groundsKey, instruction);
       const groundedPending = unsaved !== null
         && unsaved.pending().some((id) => id.startsWith(`paragraph:${groundsKey}:`));
-      if (papersHold() !== null || groundedPending) {
+      const given = papersBlocksRef.current;
+      const blocks = typeof given === 'function' ? given() : given ?? [];
+      if (blocks.length > 0 || groundedPending) {
         askSectionRevise(groundsKey, instruction);
         return;
       }
@@ -985,7 +987,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       }
       revise(groundsKey, instruction);
     });
-  }, [chosenDocType, revise, setInstruction, t]);
+  }, [chosenDocType, revise, setInstruction, t, unsaved]);
 
   // A revision preview is made from the words in the box; once they are changed, that preview asks for the old ones.
   const instructionMoved = useCallback((sectionId: ModelSectionId, instruction: string | null): boolean =>
