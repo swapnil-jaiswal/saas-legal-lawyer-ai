@@ -5,6 +5,7 @@ import { emptyMatter } from './matterOps'
 import type { MatterBodyV1, SectionDraft } from './matter'
 import { translate } from './i18n'
 import { groundsDrafted, hasMarkedPassage, marksOutsidePetition, offersJudgments, shouldOfferJudgments } from './petitionJudgments'
+import * as petitionModule from './petitionJudgments'
 
 const AT = '2026-12-30T10:00:00.000Z'
 
@@ -55,6 +56,15 @@ describe('judgments in the petition', () => {
     expect(groundsDrafted(matter({ sections: { grounds: grounds('Invented ground.') } }))).toBe(true)
     expect(hasMarkedPassage(matter({ authorities: [entry('a1', true)] }))).toBe(true)
     expect(hasMarkedPassage(matter({ authorities: [entry('a1', false)] }))).toBe(false)
+  })
+
+  it('has no second key for the passage revise sentence', () => {
+    expect(translate('en', 'authorities.petition.revise_instruction', { title: 'Invented report a1' }))
+      .toBe('authorities.petition.revise_instruction')
+  })
+
+  it('exports no unused shouldOfferJudgments predicate', () => {
+    expect('shouldOfferJudgments' in petitionModule).toBe(false)
   })
 
   it('counts a marked passage cited in another petition section as in the petition', () => {
