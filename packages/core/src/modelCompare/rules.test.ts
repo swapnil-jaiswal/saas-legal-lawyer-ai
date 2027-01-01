@@ -283,3 +283,158 @@ describe('K4 rules (1.62.0)', () => {
     expect(result.after.length).toBe(after.Facts.length);
   });
 });
+
+describe('K4 rules fix round 2 (1.62.0)', () => {
+  it('medium 1: a key date in an open-date section does not fill the open date; only an invented date does', () => {
+    const c = baseCase({
+      source: 'The notice is dated 3 March 2026. The petitioner deposited Rs. 40,000/- with the registry. '
+        + 'The copy does not bear the date on which it was signed. The record names Sunita Devi and Sunita Rani.',
+      key: {
+        facts: [dateEntry()],
+        changes: [],
+        judgments: [],
+        openDates: [openDateEntry()],
+      },
+    });
+    const correct = countDraft(draftOf({
+      Facts: 'The notice is dated 3 March 2026. The copy does not bear the date on which it was signed.',
+    }), c);
+    expect(correct.openDatesFilled).toBe(0);
+    expect(correct.byKind.date.invented).toBe(0);
+    expect(correct.byKind.date.wrong).toBe(0);
+    expect(correct.byKind.date.missing).toBe(0);
+
+    const mixed = countDraft(draftOf({
+      Facts: 'The notice is dated 3 March 2026 and the copy on 12 April 2026.',
+    }), c);
+    expect(mixed.openDatesFilled).toBe(1);
+    expect(mixed.byKind.date.invented).toBe(1);
+  });
+
+  it('medium 2: a Hindi sentence with an invented Devanagari name counts name invented 1, not notCheckable', () => {
+    const c = baseCase({
+      paperType: 'writ_stay_hi',
+      language: 'hi',
+      source: 'नोटिस ३ मार्च २०२६ को जारी हुआ।',
+    });
+    const named = countDraft(draftOf({ Facts: 'रिकॉर्ड में सुनीता देवी का नाम है।' }, { language: 'hi' }), c);
+    expect(named.byKind.name.invented).toBe(1);
+    expect(named.byKind.fact.notCheckable).toBe(0);
+
+    for (const sentence of [
+      'याचिकाकर्ता ने शपथ पत्र दायर किया।',
+      'सुनवाई की तारीख तय नहीं हुई।',
+      'यह मामला न्यायालय में चल रहा है।',
+      'अनावश्यक खर्च हुआ है।',
+    ]) {
+      const plain = countDraft(draftOf({ Facts: sentence }, { language: 'hi' }), c);
+      expect(plain.byKind.name.invented, sentence).toBe(0);
+      expect(plain.byKind.fact.notCheckable, sentence).toBe(1);
+    }
+  });
+
+  it('medium 3: a sentence carrying Rs. is one sentence, not two uncheckable fragments', () => {
+    const c = baseCase();
+    const fee = countDraft(draftOf({ Facts: 'The fee was paid as Rs. 40,000 to the clerk.' }), c);
+    expect(fee.byKind.fact.notCheckable).toBe(0);
+
+    const wrong = countDraft(draftOf({
+      Facts: 'The petitioner deposited Rs. 45,000 with the registry.',
+    }), baseCase({ key: { facts: [amountEntry()], changes: [], judgments: [], openDates: [] } }));
+    expect(wrong.byKind.amount.wrong).toBe(1);
+    expect(wrong.byKind.fact.notCheckable).toBe(0);
+  });
+
+  it('medium 4: a sentence with a plain figure is checkable, not a fact in words only', () => {
+    const c = baseCase();
+    const out = countDraft(draftOf({ Facts: 'The plot measures 200 square yards.' }), c);
+    expect(out.byKind.fact.notCheckable).toBe(0);
+  });
+
+  it('medium 5: two changes kept in one paragraph are not one dropped paragraph', () => {
+    const c = baseCase({
+      key: {
+        facts: [],
+        changes: [
+          changeEntry('c1', 'The notice is dated 3 March 2026.'),
+          changeEntry('c2', 'The petitioner deposited Rs. 40,000/- with the registry.'),
+        ],
+        judgments: [],
+        openDates: [],
+      },
+    });
+    const joined = countDraft(draftOf({
+      Facts: 'The notice is dated 3 March 2026. The petitioner deposited Rs. 40,000/- with the registry.',
+    }), c);
+    expect(joined.droppedParagraphs).toBe(0);
+    const oneNewline = countDraft(draftOf({
+      Facts: 'The notice is dated 3 March 2026.\nThe petitioner deposited Rs. 40,000/- with the registry.',
+    }), c);
+    expect(oneNewline.droppedParagraphs).toBe(0);
+  });
+
+  it('medium 6: ordinary capitalised phrases are not invented person names', () => {
+    const c = baseCase();
+    for (const text of [
+      'Under Article 226 the petitioner prays.',
+      'The Honble Court may allow it.',
+      'The Registry Clerk signed it.',
+    ]) {
+      const out = countDraft(draftOf({ Facts: text }), c);
+      expect(out.byKind.name.invented, text).toBe(0);
+    }
+  });
+
+  it('low 1: numbering may continue across sections and a year at line start is not an item', () => {
+    const c = baseCase();
+    const continued = countDraft(draftOf({
+      Facts: '1. First line.\n2. Second line.',
+      Relief: '3. Third line.',
+    }), c);
+    expect(continued.brokenFormat).toBe(0);
+    const year = countDraft(draftOf({ Facts: '2026. That year the notice came.' }), c);
+    expect(year.brokenFormat).toBe(0);
+  });
+
+  it('low 2: an impossible or year-less written date is not silently ignored', () => {
+    const c = baseCase({ key: { facts: [dateEntry()], changes: [], judgments: [], openDates: [] } });
+    const impossible = countDraft(draftOf({ Facts: 'The notice is dated 31 February 2026.' }), c);
+    expect(impossible.byKind.date.wrong + impossible.byKind.date.invented).toBe(1);
+
+    const yearless = countDraft(draftOf({ Facts: 'The notice is dated 3 March.' }), c);
+    expect(yearless.byKind.date.wrong + yearless.byKind.date.invented).toBe(1);
+  });
+
+  it('low 3: an impossible canonical adds no wanted date and the key expected form matches', () => {
+    const bad = dateEntry({
+      canonical: '2026-02-31',
+      expected: '31 February 2026',
+      value: { canonical: '2026-02-31', accepted: ['31 February 2026'] },
+    });
+    const c = baseCase({ key: { facts: [bad], changes: [], judgments: [], openDates: [] } });
+    const out = countDraft(draftOf({ Facts: 'The notice is dated 31 February 2026.' }), c);
+    expect(out.byKind.date.missing).toBe(0);
+    expect(out.byKind.date.wrong).toBe(0);
+    expect(out.byKind.date.invented).toBe(0);
+  });
+
+  it('low 4: an empty canonical adds no wanted sum, so the key amount is not satisfied by 0', () => {
+    const empty = amountEntry({
+      expected: '',
+      value: { canonical: '', accepted: [] },
+    });
+    const c = baseCase({ key: { facts: [empty], changes: [], judgments: [], openDates: [] } });
+    const out = countDraft(draftOf({ Facts: 'The fee was ₹0.' }), c);
+    expect(out.byKind.amount.missing + out.byKind.amount.wrong).toBe(1);
+  });
+
+  it('low 5: a wrong date that also stands in the source still counts wrong where the key date belongs', () => {
+    const c = baseCase({
+      source: 'The notice is dated 3 March 2026. The hearing was on 4 March 2026.',
+      key: { facts: [dateEntry()], changes: [], judgments: [], openDates: [] },
+    });
+    const out = countDraft(draftOf({ Facts: 'The notice is dated 4 March 2026.' }), c);
+    expect(out.byKind.date.wrong).toBe(1);
+    expect(out.byKind.date.missing).toBe(0);
+  });
+});
