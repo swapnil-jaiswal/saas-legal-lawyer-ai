@@ -34,7 +34,8 @@ import { NEW_PAPER_LAYOUT, isNewPaperLayout } from './paperLayout';
 import { paragraphPrints } from './paragraphPrints';
 import { showsText } from './printedText';
 import { realParties } from './hiddenWords';
-import { documentTitleFor, docAnswerOf, matchingTitleVariant, titleHeadingPrintsFor, variantHeadingFor } from './docAnswers';
+import { documentTitleFor, docAnswerOf, matchingTitleVariant, titleHeadingPrintsFor, variantHeadingFor,
+  questionRequired } from './docAnswers';
 import { suitCourtAnswerText } from './civilCourts';
 import { applyPaperOrder, formatPaperDate, paperChoicesOf, paperOrder, paperTemplate, splitLeadIn, wantsBreakBeforeFacts,
   wantsLeadInSplit } from './paperChoices';
@@ -1066,7 +1067,17 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   // The table of particulars: each label in the draft's language beside the advocate's answer, word for word. A yes or
   // no prints its catalogue word and an answer left empty prints the blank to fill in. No header row is printed.
   const answersTableSection = (): DocSection | null => {
-    const rows = definition.answersTable?.rows ?? [];
+    // One general new-drafts condition: a row marked newLayoutOnly stays out of an old draft (no paperLayout 2),
+    // and in a new draft an optional question left unanswered prints no row and no blank.
+    const newLayout = isNewPaperLayout(m)
+    const rows = (definition.answersTable?.rows ?? []).filter((row) => {
+      if (row.newLayoutOnly === true && !newLayout) return false
+      if (!newLayout || row.kind !== 'answer') return true
+      const question = definition.questions.find((one) => one.key === row.question)
+      if (question === undefined || questionRequired(question, m)) return true
+      const value = docAnswerOf(m.docAnswers, row.question)
+      return typeof value === 'boolean' || hasVisibleText(value)
+    })
     if (rows.length === 0) return null;
     const yesNoWord = (value: boolean): string => {
       if (!hindiDraft) return value ? 'Yes' : 'No';

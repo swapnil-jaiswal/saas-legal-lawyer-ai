@@ -139,4 +139,24 @@ export const bailApplicationWords: UiCatalogue = {
     en: 'If the applicant is in custody, the affidavit is sworn by an authorised representative.',
     hi: 'यदि आवेदक हिरासत में है, तो शपथपत्र अधिकृत प्रतिनिधि द्वारा दिया जाता है (If the applicant is in custody, the affidavit is sworn by an authorised representative.)',
   },
+  // translator: check
+  'doctype.question.criminal_application.special_act': {
+    en: 'Is a special Act invoked? Name the Act, the provision and the bail condition it places',
+    hi: 'क्या कोई विशेष अधिनियम लागू है? अधिनियम, उसकी धारा और ज़मानत पर लगाई गई शर्त लिखें (Is a special Act invoked? Name the Act, the provision and the bail condition it places)',
+  },
+  // translator: check
+  'doctype.guidance.criminal_application.special_act': {
+    en: 'Special Acts with stricter bail conditions: NDPS Act 1985 s.37; UAPA 1967 s.43D(5); PMLA 2002 s.45(1); SC/ST (Prevention of Atrocities) Act 1989 ss.14A, 15A and 18.',
+    hi: 'ज़्यादा कड़ी ज़मानत शर्तों वाले विशेष अधिनियम: NDPS अधिनियम 1985 की धारा 37; UAPA 1967 की धारा 43D(5); PMLA 2002 की धारा 45(1); SC/ST (अत्याचार निवारण) अधिनियम 1989 की धाराएँ 14A, 15A और 18। (Special Acts with stricter bail conditions: NDPS Act 1985 s.37; UAPA 1967 s.43D(5); PMLA 2002 s.45(1); SC/ST (Prevention of Atrocities) Act 1989 ss.14A, 15A and 18.)',
+  },
+  // translator: check
+  'doctype.question.criminal_application.notice_served': {
+    en: 'Notice to the Public Prosecutor, informant or victim: date and how served',
+    hi: 'लोक अभियोजक, सूचनाकर्ता या पीड़ित को नोटिस: तिथि और कैसे तामील किया गया (Notice to the Public Prosecutor, informant or victim: date and how served)',
+  },
+  // translator: check
+  'doctype.guidance.criminal_application.notice_served': {
+    en: 'BNSS 2023 s.483(1) and (2); SC/ST Act s.15A(3) and (5).',
+    hi: 'BNSS 2023 की धारा 483(1) और (2); SC/ST अधिनियम की धारा 15A(3) और (5)। (BNSS 2023 s.483(1) and (2); SC/ST Act s.15A(3) and (5).)',
+  },
 }

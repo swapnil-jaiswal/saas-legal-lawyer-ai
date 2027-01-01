@@ -54,8 +54,8 @@ export type DocSlot =
 
 /** A row of the answers table: a heading across it, or one question's answer beside its printed label. */
 export type DocAnswersRow =
-  | { kind: 'heading'; label: string; labelHi: string }
-  | { kind: 'answer'; question: string; label: string; labelHi: string }
+  | { kind: 'heading'; label: string; labelHi: string; newLayoutOnly?: boolean }
+  | { kind: 'answer'; question: string; label: string; labelHi: string; newLayoutOnly?: boolean }
 /** The table of particulars a paper prints from the advocate's own answers. An answer left empty prints a blank to fill in. */
 export interface DocAnswersTable { rows: readonly DocAnswersRow[] }
 

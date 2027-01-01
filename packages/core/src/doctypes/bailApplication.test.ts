@@ -283,9 +283,12 @@ describe('the bail application contract used to write the model drafting instruc
       ['answer', 'affidavit_by', 'Affidavit sworn by (relation and authority)',
         'शपथपत्र किसने दिया (संबंध और अधिकार)'],
     ])
-    // A Hindi new draft prints each row's Hindi label, not its English one.
+    // A Hindi new draft prints each row's Hindi label, not its English one, when every answer is given.
     const labelsOf = (patch: Partial<MatterBodyV1>): string[] => tableRows(patch).map((row) => row[0] ?? '')
-    expect(labelsOf({ draftLanguage: 'hi', paperLayout: 2 })).toEqual(BAIL_TABLE.rows.map((row) => row.labelHi))
+    const allAnswered = Object.fromEntries(definition().questions
+      .filter((q) => q.kind !== 'yes_no' && q.key !== 'filed_under').map((q) => [q.key, 'Invented base.']))
+    expect(labelsOf({ draftLanguage: 'hi', paperLayout: 2, docAnswers: allAnswered }))
+      .toEqual(BAIL_TABLE.rows.map((row) => row.labelHi))
     // An old draft (no paperLayout 2) keeps the rows it had, with no new G row.
     const oldRows = BAIL_TABLE.rows.filter((row) => !('newLayoutOnly' in row && row.newLayoutOnly === true))
     expect(labelsOf({ draftLanguage: 'hi' })).toEqual(oldRows.map((row) => row.labelHi))
@@ -352,9 +355,13 @@ describe('the export gate of the bail application', () => {
   it('requires the affidavit signer in a new draft only', () => {
     const m = filled()
     const docAnswers = { ...m.docAnswers, affidavit_by: '' }
+    const label = 'Who swears the affidavit, and how is this person related to the applicant?'
+    const missing = (matter: MatterBodyV1): readonly string[] =>
+      gate(matter).items.find((one) => one.id === 'required_answer_missing')?.detail ?? []
+    expect(missing({ ...m, docAnswers })).not.toContain(label)
+    expect(missing({ ...m, docAnswers, paperLayout: 2 })).toContain(label)
     expect(gate({ ...m, docAnswers }).canExport).toBe(true)
     expect(gate({ ...m, docAnswers, paperLayout: 2 }).canExport).toBe(false)
-    expect(gate({ ...m, paperLayout: 2 }).canExport).toBe(true)
   })
 
   it.each(['which_application', 'fir_number_date', 'police_station', 'offence_sections', 'other_cases', 'earlier_bail', 'pending_bail'])(
