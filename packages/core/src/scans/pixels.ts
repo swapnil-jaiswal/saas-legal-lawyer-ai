@@ -121,10 +121,12 @@ const BLOCK_DIVISOR = 200
 const BLOCK_MIN = 4
 /** One safe rule for plain text: a pixel at or below NEAR_BLACK is ink, at or above NEAR_WHITE is paper, and a pixel
  * in between may be faint print, a stamp, shading or a shadow. A page is turned black and white on its own only when
- * at most PLAIN_TEXT_SHARE of its pixels lie in between. Every doubt stays grey. */
+ * at most PLAIN_TEXT_SHARE of its pixels lie in between. Every doubt stays grey. PLAIN_TEXT_SHARE is one twentieth
+ * of a percent: about 1,340 pixels on a 1275x2100 page, less than a 37-pixel square, so even a small initials or
+ * received stamp (40x40) breaks the rule and its page stays grey. */
 export const NEAR_BLACK = 70
 export const NEAR_WHITE = 236
-export const PLAIN_TEXT_SHARE = 0.004
+export const PLAIN_TEXT_SHARE = 0.0005
 /** No paper anywhere on the page: an all-dark page stays dark. */
 export const PAPERLESS_BELOW = 100
 
