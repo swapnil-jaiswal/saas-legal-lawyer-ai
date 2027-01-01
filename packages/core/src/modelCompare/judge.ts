@@ -68,7 +68,8 @@ export function readAnswer(raw: string, req: K5Request): K5Answer {
   const choiceMatch = raw.match(/^\s*choice\s*[:：-]\s*(X|Y|same)\b/im);
   const quoteMatch = raw.match(/^\s*quote\s*[:：-]\s*(.*)$/im);
   const quote = (quoteMatch?.[1] ?? '').trim();
-  const choice = choiceMatch?.[1];
+  const rawChoice = choiceMatch?.[1]?.toLowerCase();
+  const choice = rawChoice === 'x' ? 'X' : rawChoice === 'y' ? 'Y' : undefined;
   if (choice !== 'X' && choice !== 'Y') {
     return { questionId: req.questionId, choice: 'same', quote };
   }
