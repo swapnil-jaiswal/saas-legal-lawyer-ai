@@ -958,8 +958,10 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   // "Revise Grounds using this passage": the instruction is written into the box and the usual preview opens; nothing
   // goes out until the advocate confirms it.
   useEffect(() => {
-    return setReviseGroundsHandler((title) => {
-      const sentence = t('authorities.petition.revise_instruction', { title });
+    return setReviseGroundsHandler((title, passage) => {
+      const sentence = passage === undefined
+        ? t('authorities.petition.revise_instruction', { title })
+        : t('authorities.petition.revise_instruction_passage', { title, passage: passage.excerpt });
       const state = latest.current;
       const definition = definitionFor(chosenDocType ?? state.docTypeId ?? 'petition');
       const defined = definition?.sections.find(

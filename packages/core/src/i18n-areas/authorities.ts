@@ -88,6 +88,10 @@ export const authoritiesWords: UiCatalogue = {
     en: 'Use the marked passage from {title}.',
     hi: '{title} के चिह्नित अंश का उपयोग करें।',
   },
+  'authorities.petition.revise_instruction_passage': {
+    en: 'Use the marked passage from {title}: “{passage}”',
+    hi: '{title} के चिह्नित अंश का उपयोग करें: “{passage}”',
+  },
   'authorities.offer.heading': { en: 'Judgments before the Grounds', hi: 'आधार से पहले निर्णय' },
   'authorities.offer.add': {
     en: 'Next: add the judgments you rely on, then draft the Grounds.',

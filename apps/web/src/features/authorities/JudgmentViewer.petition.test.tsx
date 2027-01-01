@@ -40,7 +40,7 @@ describe('JudgmentViewer: a marked passage outside the petition', () => {
     expect(screen.getByText('Marked, but not yet in your petition.')).toBeInTheDocument()
     const button = screen.getByRole('button', { name: 'Revise Grounds using this passage' })
     fireEvent.click(button)
-    expect(handler).toHaveBeenCalledWith('Quillfeather v. Tandakar')
+    expect(handler).toHaveBeenCalledWith('Quillfeather v. Tandakar', { id: 'ps1', excerpt: 'The peti' })
   })
 
   it('shows nothing about the petition while the Grounds do not exist yet or already cite the passage', () => {
