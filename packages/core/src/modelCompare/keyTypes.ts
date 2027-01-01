@@ -3,8 +3,7 @@
 // "old side" and "new side". This folder is not exported from the package index and the web app and the relay never
 // import it.
 
-import type { DocumentId } from '../doctype'
-import type { MatterBodyV1 } from '../matter'
+import type { DocumentId, MatterBodyV1 } from '../matter'
 
 export type CaseLanguage = 'en' | 'hi'
 export type SectionKey = string
