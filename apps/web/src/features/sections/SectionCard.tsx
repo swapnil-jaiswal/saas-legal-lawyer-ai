@@ -290,6 +290,14 @@ export const SectionCard = ({
     : beforeCurrent.paragraphs.length - current.paragraphs.length;
   // The words in force are the advocate's own: a model draft would replace them, so it asks first.
   const mine: boolean = current !== null && paragraphsEditedByAdvocate(current.paragraphs);
+  // The own-words ask belongs to the advocate's own words: when they are gone (an Undo of the last edit, a draft
+  // that replaces them), the ask goes too, so no question stays behind without its group on the card.
+  useEffect(() => {
+    if (!mine && askReplace !== null) {
+      askedFrom.current = null;
+      setAskReplace(null);
+    }
+  }, [mine, askReplace]);
   // The draft-again question: an AI revision in force, not stale and no stale reason, the advocate's own words
   // absent, and the instruction box empty. The own-words question keeps priority over it.
   const canAskDraftAgain = canGenerate && !mine && instructionIsBlank
@@ -302,7 +310,7 @@ export const SectionCard = ({
   // then the draft itself. While the nothing-changed ask stands nothing else asks or sends.
   const draftNow = (): void => {
     if (mine) { setAskReplace('generate'); return; }
-    if (draftAgainAsk || askReplace !== null) return;
+    if (draftAgainAsk) return;
     if (canAskDraftAgain) { setDraftAgainAsk(true); return; }
     onGenerate();
   };
