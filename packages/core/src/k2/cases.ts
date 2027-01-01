@@ -649,7 +649,7 @@ export const K2_CASES: K2Case[] = [
           id: 'f3',
           point: 'To whom is the notice addressed?',
           expected: 'Suresh Nair',
-          from: 'To: Suresh Nair, 14 Lake Road, Devpura (invented)',
+          from: 'The notice is sent to your address at 14 Lake Road, Devpura.',
         },
       ],
       changes: [
