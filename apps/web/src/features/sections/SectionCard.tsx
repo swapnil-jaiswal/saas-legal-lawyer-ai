@@ -298,6 +298,14 @@ export const SectionCard = ({
   useEffect(() => {
     if (draftAgainAsk && !canAskDraftAgain) setDraftAgainAsk(false);
   }, [draftAgainAsk, canAskDraftAgain]);
+  // One path for every draft again press on this card: the own-words ask first, then the nothing-changed ask,
+  // then the draft itself. While the nothing-changed ask stands nothing else asks or sends.
+  const draftNow = (): void => {
+    if (mine) { setAskReplace('generate'); return; }
+    if (draftAgainAsk || askReplace !== null) return;
+    if (canAskDraftAgain) { setDraftAgainAsk(true); return; }
+    onGenerate();
+  };
   const withoutBasis = asksBasis && current !== null
     ? current.paragraphs.filter((p) => p.basis === null && p.text.trim() !== '').length : 0;
 
@@ -424,11 +432,10 @@ export const SectionCard = ({
               <div key={index} style={{ margin: '0 0 6px' }}>
               <p role="note" className="callout callout--warn" style={{ margin: '0 0 6px', fontSize: '0.875rem' }}>
                 {notice.text}
-                {notice.draftAgain === true ? (
+                {notice.draftAgain === true && !draftAgainAsk ? (
                   <>
                     {' '}
-                    <button type="button" disabled={busy || needsFact}
-                      onClick={() => (mine ? setAskReplace('generate') : onGenerate())}>
+                    <button type="button" disabled={busy || needsFact} onClick={draftNow}>
                       {t('sections.draft_again')}
                     </button>
                   </>
@@ -560,12 +567,7 @@ export const SectionCard = ({
         <div style={buttonRowStyle}>
           <button type="button" ref={generateRef} className={primary === 'generate' && !lineIsMain ? 'btn-primary' : undefined}
             style={iconButtonStyle} aria-labelledby={`${fieldId}-draft ${fieldId}-title`}
-            onClick={() => {
-              if (mine) { setAskReplace('generate'); return; }
-              if (draftAgainAsk || askReplace !== null) return;
-              if (canAskDraftAgain) { setDraftAgainAsk(true); return; }
-              onGenerate();
-            }} disabled={busy || needsFact}>
+            onClick={draftNow} disabled={busy || needsFact}>
             <Icon name="file-text" size={18} />
             <span id={`${fieldId}-draft`}>{t('stagesix_paper.draft_section')}</span>
           </button>
