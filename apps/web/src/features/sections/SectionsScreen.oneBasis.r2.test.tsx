@@ -162,6 +162,23 @@ describe('a paragraph marked not set in the selected-paragraphs list', () => {
   });
 });
 
+describe('the selected-paragraphs group when the paper has no selectable paragraph', () => {
+  it('is not shown in English for a paper with no basis-asking section', () => {
+    render(<SectionsScreen {...screenProps({ catalogue: catalogueOf(ALL_DEFINITIONS), document: 'first_appeal', sections: {} })} />);
+    expect(screen.queryByRole('group', { name: 'Give selected paragraphs one basis' })).not.toBeInTheDocument();
+  });
+
+  it('is not shown in Hindi for a paper with no basis-asking section', () => {
+    renderHindi(<SectionsScreen {...screenProps({ catalogue: catalogueOf(ALL_DEFINITIONS), document: 'first_appeal', sections: {} })} />);
+    expect(screen.queryByRole('group', { name: 'चुने पैराग्राफ़ों को एक आधार दें' })).not.toBeInTheDocument();
+  });
+
+  it('is not shown in English for a petition before any section has text', () => {
+    render(<SectionsScreen {...screenProps({ catalogue: catalogueOf(ALL_DEFINITIONS), document: 'petition', sections: {} })} />);
+    expect(screen.queryByRole('group', { name: 'Give selected paragraphs one basis' })).not.toBeInTheDocument();
+  });
+});
+
 describe('paragraph checkboxes while a section is busy', () => {
   it('disables the checkboxes in English', () => {
     render(<SectionsScreen {...screenProps({ busy: 'facts' })} />);
