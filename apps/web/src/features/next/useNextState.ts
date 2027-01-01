@@ -4,6 +4,7 @@ import { useCallback } from 'react';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import type { DocTypeDefinition } from '@arzi/core/doctype';
 import { requiredQuestionGaps } from '@arzi/core/exportGate';
+import { withDateFacts } from '@arzi/core/dateFacts';
 import { definitionFor, sectionAsksBasis, sectionRequiresFacts } from '@arzi/core/buildDocument';
 import { revisionInForce } from '@arzi/core/sections';
 import { basisOf } from '@arzi/core/oneBasis';
@@ -94,7 +95,8 @@ export function buildNextState({ docType, matter, definition, blockingCount, las
   }
   const orderGiven = (matter.impugnedOrder?.text.trim() ?? '') !== '' || matter.bareFacts.trim() !== '';
   const factsBroughtBack = matter.facts.length > 0;
-  const factsConfirmed = matter.facts.filter((fact) => fact.status === 'confirmed').length;
+  const factsConfirmed = withDateFacts(matter, definition).facts
+    .filter((fact) => fact.status === 'confirmed').length;
   // The next section to draft needs a confirmed fact, read from the paper's own definition by the one function.
   const nextNeedsFact = undrafted !== undefined && undrafted !== null
     && sectionRequiresFacts(docType as Parameters<typeof sectionRequiresFacts>[0], undrafted.key);
@@ -156,14 +158,17 @@ const BRIEF_STEP: Partial<Record<NextStep['place'], EntryStep>> = {
 };
 
 // The field the Parties step puts the focus on, read from the screen at press time: an empty name box of the open
-// party form first, else the first role button of a party that has no role yet, else the Add party button.
-const partyRevealField = (): string | null => {
+// party form first, else the role button of the missing side when the step names one, else the first role button of
+// a party that has no role yet, else the Add party button.
+const partyRevealField = (focus?: string): string | null => {
   if (typeof document === 'undefined') return null;
   const register = document.getElementById('party-register');
   if (register === null) return null;
   const nameBox = register.querySelector<HTMLInputElement>('[role="dialog"] .party-sheet input[id$="-input"]');
   if (nameBox !== null && nameBox.id !== '' && nameBox.value.trim() === '') return nameBox.id;
-  const roleButton = register.querySelector<HTMLElement>('[data-party-role]');
+  const wanted = focus === 'petitioner' || focus === 'respondent'
+    ? register.querySelector<HTMLElement>(`[data-party-role="${focus}"]`) : null;
+  const roleButton = wanted ?? register.querySelector<HTMLElement>('[data-party-role]');
   if (roleButton !== null && roleButton.id !== '') return roleButton.id;
   return register.querySelector<HTMLElement>('#party-register-add') !== null ? 'party-register-add' : null;
 };
@@ -184,7 +189,7 @@ export function useNextGo({ setStage, setStep, requestReveal, setDraftView }: Ne
       const briefStep = step.focus === 'petitioner' || step.focus === 'respondent' ? 'parties' : BRIEF_STEP[step.place];
       if (briefStep === undefined) return;
       setStep(briefStep);
-      if (step.place === 'parties') requestReveal('target', partyRevealField());
+      if (step.place === 'parties') requestReveal('target', partyRevealField(step.focus));
       else requestReveal('target');
       return;
     }
