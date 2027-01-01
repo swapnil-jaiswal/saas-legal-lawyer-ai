@@ -179,6 +179,15 @@ describe('the selected-paragraphs group when the paper has no selectable paragra
   });
 });
 
+describe('Hindi wording of the selected-paragraphs controls', () => {
+  it('uses the standard चुने हुए पैराग्राफ़ों phrase for the group, label and button', () => {
+    renderHindi(<SectionsScreen {...screenProps({ sections: { facts } })} />);
+    const group = screen.getByRole('group', { name: 'चुने हुए पैराग्राफ़ों को एक आधार दें' });
+    expect(within(group).getByRole('combobox', { name: 'चुने हुए पैराग्राफ़ों का आधार' })).toBeInTheDocument();
+    expect(within(group).getByRole('button', { name: 'चुने हुए पैराग्राफ़ों पर लागू करें' })).toBeInTheDocument();
+  });
+});
+
 describe('paragraph checkboxes while a section is busy', () => {
   it('disables the checkboxes in English', () => {
     render(<SectionsScreen {...screenProps({ busy: 'facts' })} />);
