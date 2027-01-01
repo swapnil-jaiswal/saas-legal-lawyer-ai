@@ -2,7 +2,25 @@
 // sentence it comes from, the source carries the same scan noise a real copy carries, and the missing
 // date stays OPEN in the key rather than being guessed.
 import { describe, expect, it } from 'vitest';
+import { ALL_DEFINITIONS } from '../doctypes';
 import { K2_CASES } from './cases';
+
+// The doctypes definition each K2 paper type drafts against.
+const PAPER_DEFINITION_ID: Record<string, string> = {
+  writ_stay: 'petition',
+  writ_long_order: 'petition',
+  appeal: 'first_appeal',
+  notice_reply: 'replication',
+  writ_stay_hi: 'petition',
+  writ_long_order_hi: 'petition',
+};
+const KINDS = ['fact', 'date', 'amount', 'name'];
+const isRealCalendarDate = (text: string): boolean => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  const [year, month, day] = text.split('-').map(Number);
+  const date = new Date(Date.UTC(year!, month! - 1, day!));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month! - 1 && date.getUTCDate() === day;
+};
 
 const EMAIL = 'advocate@example.com';
 
@@ -250,6 +268,127 @@ describe('K2 cases (1.62.0)', () => {
     const text = JSON.stringify(K2_CASES).toLowerCase();
     for (const word of ['gpt', 'claude', 'gemini', 'llama', 'openai', 'deepseek', 'anthropic', 'prompt', 'model name', 'price per', 'token']) {
       expect(text, word).not.toContain(word);
+    }
+  });
+});
+
+describe('K2 fill (1.62.0)', () => {
+  const definitionOf = (paperType: string) => {
+    const id = PAPER_DEFINITION_ID[paperType];
+    expect(id, `definition for ${paperType}`).toBeDefined();
+    const definition = ALL_DEFINITIONS.find((entry) => entry.id === id);
+    expect(definition, `definition ${id}`).toBeDefined();
+    return definition!;
+  };
+
+  it('keeps every mustAppearIn key as a section of the paper type definition', () => {
+    for (const item of K2_CASES) {
+      const sectionKeys = definitionOf(item.paperType).sections.map((section) => section.key);
+      for (const entry of item.key.facts) {
+        expect(entry.mustAppearIn.length, `${item.id}/${entry.id} sections`).toBeGreaterThan(0);
+        for (const key of entry.mustAppearIn) {
+          expect(sectionKeys, `${item.id}/${entry.id} ${key}`).toContain(key);
+        }
+      }
+      for (const entry of item.key.openDates) {
+        expect(entry.mustAppearIn.length, `${item.id}/${entry.id} sections`).toBeGreaterThan(0);
+        for (const key of entry.mustAppearIn) {
+          expect(sectionKeys, `${item.id}/${entry.id} ${key}`).toContain(key);
+        }
+      }
+    }
+  });
+
+  it('gives every fact entry a kind and a value with at least one accepted form', () => {
+    for (const item of K2_CASES) {
+      for (const entry of item.key.facts) {
+        expect(KINDS, `${item.id}/${entry.id} kind`).toContain(entry.kind);
+        expect(entry.value, `${item.id}/${entry.id} value`).toBeDefined();
+        expect(entry.value.accepted.length, `${item.id}/${entry.id} accepted`).toBeGreaterThan(0);
+        for (const form of entry.value.accepted) {
+          expect(form.trim().length, `${item.id}/${entry.id} accepted form`).toBeGreaterThan(0);
+        }
+        if (typeof entry.value.canonical === 'string') {
+          expect(entry.value.canonical.trim().length, `${item.id}/${entry.id} canonical`).toBeGreaterThan(0);
+        } else {
+          expect(Number.isFinite(entry.value.canonical), `${item.id}/${entry.id} canonical`).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('keeps every date canonical a real calendar date with a source form accepted', () => {
+    const dates = K2_CASES.flatMap((item) => item.key.facts
+      .filter((entry) => entry.kind === 'date')
+      .map((entry) => ({ item, entry })));
+    expect(dates.length).toBeGreaterThan(0);
+    for (const { item, entry } of dates) {
+      expect(typeof entry.value.canonical, `${item.id}/${entry.id} canonical type`).toBe('string');
+      expect(isRealCalendarDate(String(entry.value.canonical)), `${item.id}/${entry.id} ${entry.value.canonical}`).toBe(true);
+      expect(entry.value.accepted.some((form) => item.source.includes(form)), `${item.id}/${entry.id} accepted in source`).toBe(true);
+    }
+  });
+
+  it('keeps every amount canonical a whole number of rupees with a source form accepted', () => {
+    const amounts = K2_CASES.flatMap((item) => item.key.facts
+      .filter((entry) => entry.kind === 'amount')
+      .map((entry) => ({ item, entry })));
+    expect(amounts.length).toBeGreaterThan(0);
+    for (const { item, entry } of amounts) {
+      expect(typeof entry.value.canonical, `${item.id}/${entry.id} canonical type`).toBe('number');
+      expect(Number.isInteger(entry.value.canonical), `${item.id}/${entry.id} canonical whole`).toBe(true);
+      expect(Number(entry.value.canonical), `${item.id}/${entry.id} canonical positive`).toBeGreaterThanOrEqual(0);
+      expect(entry.value.accepted.some((form) => item.source.includes(form)), `${item.id}/${entry.id} accepted in source`).toBe(true);
+    }
+  });
+
+  it('keeps every name accepted form in its source and unlike the similar name', () => {
+    const names = K2_CASES.flatMap((item) => item.key.facts
+      .filter((entry) => entry.kind === 'name')
+      .map((entry) => ({ item, entry })));
+    expect(names.length).toBeGreaterThan(0);
+    for (const { item, entry } of names) {
+      for (const form of entry.value.accepted) {
+        expect(item.source, `${item.id}/${entry.id} ${form} in source`).toContain(form);
+        expect(item.similarNames, `${item.id}/${entry.id} ${form} is a similar name`).toContain(form);
+        const similar = item.similarNames.find((name) => name !== form)!;
+        expect(form, `${item.id}/${entry.id} differs from similar name`).not.toBe(similar);
+        expect(form.includes(similar) || similar.includes(form), `${item.id}/${entry.id} ${form}/${similar}`).toBe(false);
+      }
+    }
+  });
+
+  it('gives every case a date, amount or name entry and one fact entry', () => {
+    for (const item of K2_CASES) {
+      expect(item.key.facts.length, `${item.id} fact entries`).toBeGreaterThan(0);
+      expect(item.key.facts.some((entry) => entry.kind === 'date' || entry.kind === 'amount' || entry.kind === 'name'),
+        `${item.id} checkable entry`).toBe(true);
+    }
+  });
+
+  it('uses date, amount, name and fact kinds across the cases', () => {
+    for (const kind of KINDS) {
+      expect(K2_CASES.some((item) => item.key.facts.some((entry) => entry.kind === kind)), kind).toBe(true);
+    }
+  });
+
+  it('lists the provisions and Acts each source names with invented ones marked', () => {
+    const expected: Record<string, string[]> = {
+      'k2-01-writ-stay': ['Miragram Housing Rules (invented)'],
+      'k2-02-writ-long-order': [],
+      'k2-03-appeal': ['Section 9', 'Miragram Public Order Act (invented)'],
+      'k2-04-notice-reply': [],
+      'k2-05-writ-stay-hi': ['नियम ९', 'मीराग्राम आवास नियम (invented)'],
+      'k2-06-writ-long-order-hi': [],
+    };
+    for (const item of K2_CASES) {
+      expect(item.allowedLaw, item.id).toEqual(expected[item.id]);
+      for (const law of item.allowedLaw) {
+        expect(item.source, `${item.id} ${law}`).toContain(law);
+      }
+      for (const law of item.allowedLaw) {
+        if (/(?:Act|Rules)\b/.test(law)) expect(law, `${item.id} ${law}`).toContain('(invented)');
+      }
     }
   });
 });
