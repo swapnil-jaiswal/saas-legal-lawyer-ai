@@ -13,7 +13,7 @@ import { Icon } from '../../ui/Icon';
 import { announce } from '../../ui/announce';
 import { orderCitationText } from '@arzi/core/reportOrder';
 import { useReportOrder } from '../settings/reportOrderStore';
-import { goToDraftTab, requestReviseGrounds, usePetitionJudgments } from './petitionJudgmentsStore';
+import { goToDraftTab, requestCardsView, requestReviseGrounds, usePetitionJudgments } from './petitionJudgmentsStore';
 
 type Passages = JudgmentViewerProps['passages'];
 type ViewerStatus = JudgmentViewerProps['status'];
@@ -306,7 +306,7 @@ export const JudgmentViewer: FC<JudgmentViewerProps & { backTo?: JudgmentBack }>
                   <div style={{ marginTop: 8 }}>
                     <p role="status" style={noticeStyle}>{t('authorities.petition.marked_not_in_petition')}</p>
                     <button type="button" className="btn-primary"
-                      onClick={() => { requestReviseGrounds(authority.title); goToDraftTab(); }}>
+                      onClick={() => { requestReviseGrounds(authority.title); requestCardsView(); goToDraftTab(); }}>
                       {t('authorities.petition.revise_grounds')}
                     </button>
                   </div>
