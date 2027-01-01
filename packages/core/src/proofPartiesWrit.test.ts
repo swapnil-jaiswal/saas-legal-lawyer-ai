@@ -115,13 +115,17 @@ describe('notice rows on new drafts (paperLayout: 2)', () => {
       party('s2', 'petitioner', 2, 'Second Sender', { address: 'Addr 2' }),
       party('a1', 'respondent', 2, 'Mirel Tandakar', { parentage: 'wife of Shri Dev Tandakar', address: '22 Station Road, Invented Town' }),
     ]
-    const withAdvocate = lines(build(make(id, { parties: two }), id)).join('\n')
+    const withAdv = build(make(id, { parties: two }), id)
+    const withAdvocate = lines(withAdv).join('\n')
     expect(withAdvocate).toContain('my clients, Zorvan Quillfeather, Addr 1; Second Sender, Addr 2, I hereby serve upon you the following notice:')
-    const noAdvocate = lines(build(make(id, { parties: two, caseDetails: { place: 'Lucknow' } }), id)).join('\n')
+    expect(partTexts(withAdv, 'advocate_block')).toEqual(['A. Counsel', 'UP/12345/2020', 'Advocate for the Sender', 'Place: Lucknow'])
+    const noAdv = build(make(id, { parties: two, caseDetails: { place: 'Lucknow' } }), id)
+    const noAdvocate = lines(noAdv).join('\n')
     expect(noAdvocate).toContain('Zorvan Quillfeather')
     expect(noAdvocate).toContain('Second Sender')
     expect(noAdvocate).toContain('Addr 1')
     expect(noAdvocate).toContain('Addr 2')
+    expect(partTexts(noAdv, 'advocate_block')).toEqual(['Zorvan Quillfeather', 'Addr 1', 'Second Sender', 'Addr 2'])
   })
 
   it.each(NOTICE_TYPES)('%s prints the Hindi opening with and without an advocate, for one and two senders', (id) => {
@@ -177,10 +181,13 @@ describe('notice rows on new drafts (paperLayout: 2)', () => {
 
   it.each(NOTICE_TYPES)('%s uses the sender signature block when no advocate is given', (id) => {
     const m = make(id, { caseDetails: { place: 'Lucknow' } })
-    const out = lines(build(m, id)).join('\n')
+    const doc = build(m, id)
+    const out = lines(doc).join('\n')
     expect(out).toContain('I, Zorvan Quillfeather, son of Shri Arvind Quillfeather, 14 Mall Road, Invented Town, hereby serve upon you the following notice:')
     expect(out).not.toContain('Advocate for the Sender')
     expect(out).toContain('Zorvan Quillfeather')
+    expect(partTexts(doc, 'advocate_block')).toEqual(
+      ['Zorvan Quillfeather', 'son of Shri Arvind Quillfeather', '14 Mall Road, Invented Town'])
   })
 
   it('reads a party name of a notice when it prints and blocks the placeholder in it', () => {
