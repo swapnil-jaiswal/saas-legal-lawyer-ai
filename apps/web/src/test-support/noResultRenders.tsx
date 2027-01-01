@@ -1,7 +1,6 @@
 // T9: one rendered no-result case for every tool, in English and Hindi.
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { vi } from 'vitest'
-import { translate } from '@arzi/core/i18n'
 import { emptyMatter } from '@arzi/core/matterOps'
 import { loadCatalogue } from '@arzi/core/courtTemplate'
 import { COURT_TEMPLATE_DATA } from '@arzi/core/templateData'
@@ -92,7 +91,11 @@ export const RENDER_CASES: readonly RenderCase[] = [
   {
     id: 'judgmentSearch',
     render: (_t, lang) => {
-      wrap(lang, <AuthoritiesPanel entries={[]} attribution={null} onSearch={vi.fn(async () => ({ ok: false as const, status: 0, code: 'x', message: '', retryable: false }))}
+      wrap(lang, <AuthoritiesPanel entries={[]} attribution={null}
+        onSearch={vi.fn(async () => ({ ok: true as const, data: {
+          attribution: { text: 'Test source', url: 'https://example.com' }, costMicroUsd: 0,
+          permissions: { allowModelTransfer: true, allowSessionCache: true }, hits: [],
+        } }))}
         onAddHit={vi.fn(async () => {})} onAddLink={vi.fn(async () => ({ ok: true, message: '' }))}
         onRemove={vi.fn()} onOpen={vi.fn()} />)
     },
@@ -169,7 +172,7 @@ export const RENDER_CASES: readonly RenderCase[] = [
   },
   {
     id: 'hearingSheet',
-    render: async (t, lang) => {
+    render: async (t) => {
       vi.stubGlobal('navigator', Object.assign(Object.create(navigator), {
         clipboard: { writeText: () => Promise.reject(new Error('refused')) },
       }))
@@ -190,7 +193,7 @@ export const RENDER_CASES: readonly RenderCase[] = [
   },
   {
     id: 'vakalatnama',
-    render: (t, lang) => {
+    render: (t) => {
       const core = {
         read: () => ({ clients: [], advocates: '', address: '', mobile: '', email: '', signatory: '',
           signatoryFor: '', place: '', date: '', settle: false, money: false, witness: false }),
@@ -246,7 +249,7 @@ export const RENDER_CASES: readonly RenderCase[] = [
   },
   {
     id: 'referencePapers',
-    render: (t, lang) => {
+    render: (t) => {
       const view = { entries: [], loaded: new Set<string>(), reading: [], notices: [], add: vi.fn(async () => {}),
         remove: vi.fn(), move: vi.fn(), replace: vi.fn(async () => {}), chooseAgain: vi.fn(async () => {}),
         acceptNewReading: vi.fn(), change: vi.fn(() => null), clearNotices: vi.fn() }
@@ -280,7 +283,7 @@ export const RENDER_CASES: readonly RenderCase[] = [
   },
   {
     id: 'calendarFile',
-    render: (t, lang) => {
+    render: (t) => {
       render(<CalendarFilePanel cases={[]} items={[]} today="2026-12-23" stamp="2026-12-23T08:00:00Z" t={t} />)
     },
     expected: (t) => t('calendar.none'),
@@ -315,7 +318,7 @@ export const RENDER_CASES: readonly RenderCase[] = [
   },
   {
     id: 'annexureWarnings',
-    render: (t, lang) => {
+    render: (t) => {
       const props = { annexures: [], records: new Map(), warnings: [], dismissedKeys: [],
         settings: defaultAnnexureRuleSettings(), t, onDismiss: vi.fn(), onRestore: vi.fn(), onRecord: vi.fn(), onOpenSettings: vi.fn() }
       render(<AnnexureWarningsPanel {...props} />)
@@ -336,7 +339,7 @@ export const RENDER_CASES: readonly RenderCase[] = [
   },
   {
     id: 'weekView',
-    render: (t, lang) => {
+    render: (t) => {
       const days = ['2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25', '2026-12-26', '2026-12-27']
       const week: Week = { monday: '2026-12-21', sunday: '2026-12-27', overdue: [], days: days.map((date) => ({ date, rows: [] })) }
       render(<WeekView t={t} week={week} onOpen={vi.fn()} />)
