@@ -286,14 +286,9 @@ const withRuleVerificationReview = (m: MatterBodyV1): MatterBodyV1 => {
   const draft = m.sections.verification;
   if (draft === undefined) return m;
   const definition = definitionFor('petition');
-  if (definition === null) return m;
-  if (!verificationRuleNeedsReview(m, definition)) {
-    if (draft.status === 'stale' && draft.staleBecause === VERIFICATION_SOURCE_CHANGED_REASON) {
-      return { ...m, sections: { ...m.sections,
-        verification: { ...draft, status: 'approved', staleBecause: null } } };
-    }
-    return m;
-  }
+  // A mark is never lifted here: the status it replaced is not stored, so lifting it could call an unapproved
+  // verification approved. The advocate approves it again with one click.
+  if (definition === null || !verificationRuleNeedsReview(m, definition)) return m;
   const marked = withReason(draft, VERIFICATION_SOURCE_CHANGED_REASON);
   return marked === draft ? m : { ...m, sections: { ...m.sections, verification: marked } };
 };

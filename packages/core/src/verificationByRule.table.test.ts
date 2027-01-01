@@ -220,7 +220,7 @@ describe('petition verification by rule: the table', () => {
     expect(verificationRuleNeedsReview(moved, definition), 'moved').toBe(true)
   })
 
-  it('a source paragraph edit undone puts the verification approval back', () => {
+  it('a source paragraph edit undone: the clause matches again and the mark is never turned into an approval', () => {
     const { m, definition } = stamped()
     const outcome = editParagraph(m, {
       sectionId: 'facts', paragraphId: 'f1', text: 'Invented fact changed.', at: AT })
@@ -229,8 +229,20 @@ describe('petition verification by rule: the table', () => {
     expect(outcome.matter.sections.verification?.status).toBe('stale')
     const undone = undoEdit(outcome.matter, 'facts', 'f1', outcome.before)
     expect(verificationRuleNeedsReview(undone, definition)).toBe(false)
-    expect(undone.sections.verification?.status).toBe('approved')
-    expect(undone.sections.verification?.staleBecause).toBeNull()
+    expect(undone.sections.verification?.status).toBe('stale')
+  })
+
+  it('an unapproved rule verification is never approved by undoing a source edit', () => {
+    const { m } = stamped()
+    const verification = m.sections.verification!
+    const drafted: MatterBodyV1 = { ...m, sections: { ...m.sections,
+      verification: { ...verification, status: 'drafted', staleBecause: null } } }
+    const outcome = editParagraph(drafted, {
+      sectionId: 'facts', paragraphId: 'f1', text: 'Invented fact changed.', at: AT })
+    expect(outcome.ok).toBe(true)
+    if (!outcome.ok) return
+    const undone = undoEdit(outcome.matter, 'facts', 'f1', outcome.before)
+    expect(undone.sections.verification?.status).not.toBe('approved')
   })
 
   it('a draft reopened after JSON save keeps the stamp and its review readings', () => {
