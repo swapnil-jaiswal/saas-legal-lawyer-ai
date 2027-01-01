@@ -58,7 +58,7 @@ describe('the impleadment application names the added person as deponent', () =>
   ]
 
   it('prints the added person in the opening line when the answer says yes', () => {
-    const text = lines(build(parties, { made_by_new_party: 'Yes' }))
+    const text = lines(build(parties, { made_by_new_party: true }))
     expect(text.some((line) => line.includes('I, Orvane Feltwick, aged about 41 years'))).toBe(true)
   })
 

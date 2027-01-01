@@ -168,6 +168,8 @@ const NOTICE_SERVING_OPENER = /^\s*under\s+instructions\b|hereby\s+serve\b|рдирд
 export interface NoticeOpeningFound {
   readonly date: boolean;
   readonly to: boolean;
+  /** True when a paragraph of the leading three itself starts with the "To," line. */
+  readonly toAtParagraphStart: boolean;
   readonly greeting: boolean;
   readonly opening: boolean;
 }
@@ -176,28 +178,47 @@ export interface NoticeOpeningFound {
 export const noticeOpeningFound = (matter: MatterBodyV1): NoticeOpeningFound => {
   const leading = noticeBodyParagraphs(matter).slice(0, 3);
   const typed = noticeBodyTypedOpening(matter);
+  const toAtParagraphStart = leading.some((text) => NOTICE_TO_OPENER.test(text));
+  const toLaterLine = leading.some((text) => text.split(NOTICE_BODY_LINE_BREAK).slice(1)
+    .some((line) => NOTICE_TO_OPENER.test(line)));
   return {
     date: typed.dateLine !== null,
-    to: leading.some((text) => NOTICE_TO_OPENER.test(text)),
+    to: toAtParagraphStart || toLaterLine,
+    toAtParagraphStart,
     greeting: typed.salutationLine !== null || leading.some(isNoticeSalutationLine),
     opening: leading.some((text) => NOTICE_SERVING_OPENER.test(text)),
   };
 };
 
-// One stored answer holds every part chosen to print beside the typed text, comma-separated. It is no question of
-// any document type, so the drafting request never carries it.
+// One stored answer holds every part chosen to print Arzi's line beside the typed text, comma-separated. A part
+// chosen 'keep' where Arzi's line prints by default (a "To," at the start of a later line inside a paragraph) is
+// stored as "part:keep". It is no question of any document type, so the drafting request never carries it.
 export const NOTICE_OPENING_PRINT_KEY = 'notice_opening_print';
-const storedOpeningParts = (matter: MatterBodyV1): NoticeOpeningPart[] => {
+const NOTICE_OPENING_KEEP = ':keep';
+const storedOpeningChoices = (matter: MatterBodyV1): Map<NoticeOpeningPart, 'keep' | 'print'> => {
+  const out = new Map<NoticeOpeningPart, 'keep' | 'print'>();
   const stored = docAnswerOf(matter.docAnswers, NOTICE_OPENING_PRINT_KEY);
-  if (typeof stored !== 'string') return [];
-  const parts = stored.split(',');
-  return NOTICE_OPENING_PARTS.filter((part) => parts.includes(part));
+  if (typeof stored !== 'string') return out;
+  for (const token of stored.split(',')) {
+    const keep = token.endsWith(NOTICE_OPENING_KEEP);
+    const part = keep ? token.slice(0, -NOTICE_OPENING_KEEP.length) : token;
+    const known = NOTICE_OPENING_PARTS.find((one) => one === part);
+    if (known !== undefined) out.set(known, keep ? 'keep' : 'print');
+  }
+  return out;
 };
+
+// A "To," at the start of a later line inside a paragraph is what prints Arzi's addressee block today, so there
+// 'print' is the answer preselected; every other part starts at 'keep' (today's result with nothing chosen).
+const defaultOpeningChoice = (found: NoticeOpeningFound, part: NoticeOpeningPart): 'keep' | 'print' =>
+  part === 'to' && !found.toAtParagraphStart ? 'print' : 'keep';
 
 /** The parts the advocate chose to print Arzi's own line for; a stored choice of a part no longer found never counts. */
 export const noticeOpeningWantedParts = (matter: MatterBodyV1): NoticeOpeningPart[] => {
   const found = noticeOpeningFound(matter);
-  return NOTICE_OPENING_PARTS.filter((part) => found[part] && storedOpeningParts(matter).includes(part));
+  const stored = storedOpeningChoices(matter);
+  return NOTICE_OPENING_PARTS.filter((part) => found[part]
+    && (stored.get(part) ?? defaultOpeningChoice(found, part)) === 'print');
 };
 
 export const noticeOpeningWanted = (matter: MatterBodyV1, part: NoticeOpeningPart): boolean =>
@@ -208,20 +229,22 @@ export interface NoticeOpeningChoice {
   readonly choice: 'keep' | 'print';
 }
 
-/** The question under the notice text: one choice per part found, 'keep' preselected where nothing is stored. */
+/** The question under the notice text: one choice per part found, today's result preselected where nothing is stored. */
 export const noticeOpeningChoices = (matter: MatterBodyV1): NoticeOpeningChoice[] => {
   if (!isNewPaperLayout(matter)) return [];
   const found = noticeOpeningFound(matter);
-  const wanted = noticeOpeningWantedParts(matter);
+  const stored = storedOpeningChoices(matter);
   return NOTICE_OPENING_PARTS.filter((part) => found[part])
-    .map((part) => ({ part, choice: wanted.includes(part) ? 'print' : 'keep' }));
+    .map((part) => ({ part, choice: stored.get(part) ?? defaultOpeningChoice(found, part) }));
 };
 
-const withPrintParts = (matter: MatterBodyV1, parts: readonly NoticeOpeningPart[]): MatterBodyV1 => {
+const withOpeningChoices = (matter: MatterBodyV1, choices: ReadonlyMap<NoticeOpeningPart, 'keep' | 'print'>): MatterBodyV1 => {
+  const tokens = NOTICE_OPENING_PARTS.filter((part) => choices.has(part))
+    .map((part) => choices.get(part) === 'keep' ? `${part}${NOTICE_OPENING_KEEP}` : part);
   const next: MatterBodyV1 = { ...matter };
   const answers = { ...(matter.docAnswers ?? {}) };
-  if (parts.length > 0) {
-    answers[NOTICE_OPENING_PRINT_KEY] = parts.join(',');
+  if (tokens.length > 0) {
+    answers[NOTICE_OPENING_PRINT_KEY] = tokens.join(',');
     next.docAnswers = answers;
   } else {
     delete answers[NOTICE_OPENING_PRINT_KEY];
@@ -234,19 +257,34 @@ const withPrintParts = (matter: MatterBodyV1, parts: readonly NoticeOpeningPart[
 /** Stores one part's choice; a part not found in the body keeps no choice, and other stale choices are dropped. */
 export const withNoticeOpeningChoice = (matter: MatterBodyV1, part: NoticeOpeningPart,
   choice: 'keep' | 'print'): MatterBodyV1 => {
-  const kept = noticeOpeningWantedParts(matter).filter((one) => one !== part);
-  if (choice === 'print' && noticeOpeningFound(matter)[part]) kept.push(part);
-  return withPrintParts(matter, NOTICE_OPENING_PARTS.filter((one) => kept.includes(one)));
+  const found = noticeOpeningFound(matter);
+  const stored = storedOpeningChoices(matter);
+  const next = new Map<NoticeOpeningPart, 'keep' | 'print'>([...stored].filter(([one]) => found[one]));
+  if (found[part]) {
+    if (choice === defaultOpeningChoice(found, part)) next.delete(part);
+    else next.set(part, choice);
+  }
+  return withOpeningChoices(matter, next);
 };
 
 /** Drops every stored choice whose part is no longer found in the notice body; the matter is returned as it was otherwise. */
 export const settleNoticeOpeningChoice = (matter: MatterBodyV1): MatterBodyV1 => {
-  const stored = storedOpeningParts(matter);
-  if (stored.length === 0) return matter;
-  const kept = noticeOpeningWantedParts(matter);
-  const current = NOTICE_OPENING_PARTS.filter((part) => stored.includes(part));
-  const unchanged = current.length === kept.length && current.every((part, at) => part === kept[at]);
-  return unchanged ? matter : withPrintParts(matter, kept);
+  const raw = docAnswerOf(matter.docAnswers, NOTICE_OPENING_PRINT_KEY);
+  if (typeof raw !== 'string') return matter;
+  const found = noticeOpeningFound(matter);
+  const kept = new Map<NoticeOpeningPart, 'keep' | 'print'>([...storedOpeningChoices(matter)]
+    .filter(([part]) => found[part]));
+  const next = withOpeningChoices(matter, kept);
+  const same = JSON.stringify(next.docAnswers ?? {}) === JSON.stringify(matter.docAnswers ?? {});
+  return same ? matter : next;
+};
+
+/** True when Arzi's own addressee block prints in this new draft's notice opening. */
+export const noticeOpeningPrintsTo = (matter: MatterBodyV1): boolean => {
+  if (!isNewPaperLayout(matter) || noticePartiesFor(matter, 'respondent').length === 0) return false;
+  const found = noticeOpeningFound(matter);
+  if (!found.to) return true;
+  return (storedOpeningChoices(matter).get('to') ?? defaultOpeningChoice(found, 'to')) === 'print';
 };
 
 /** The fixed opening block of a new draft: mode, date and the addressees, then the salutation and the opening sentence. */
@@ -257,7 +295,6 @@ export const noticeOpening = (matter: MatterBodyV1, definition: DocTypeDefinitio
   const addressees = noticePartiesFor(matter, 'respondent');
   const paragraphs = noticeBodyParagraphs(matter);
   const leading = paragraphs.slice(0, 3);
-  const startsWithTo = leading.some((text) => NOTICE_TO_OPENER.test(text));
   const hasSalutation = leading.some(isNoticeSalutationLine);
   const hasOpening = leading.some((text) => NOTICE_SERVING_OPENER.test(text));
   const dateLine = noticeDateLine(matter, definition, hindi);
@@ -267,7 +304,7 @@ export const noticeOpening = (matter: MatterBodyV1, definition: DocTypeDefinitio
   const typed = noticeBodyTypedOpening(matter);
   const wanted = noticeOpeningWantedParts(matter);
   const printDate = typed.dateLine === null || wanted.includes('date');
-  const printTo = addressees.length > 0 && (!startsWithTo || wanted.includes('to'));
+  const printTo = noticeOpeningPrintsTo(matter);
   const printGreeting = (typed.salutationLine === null && !hasSalutation) || wanted.includes('greeting');
   const printOpening = !hasOpening || wanted.includes('opening');
 
