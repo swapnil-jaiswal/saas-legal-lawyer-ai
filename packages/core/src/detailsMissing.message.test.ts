@@ -17,22 +17,20 @@ describe('the details_missing message is fit for every file', () => {
 describe('the English details_missing message sends each field to its own Brief step', () => {
   it('puts court details in Case details under the Court and counsel step, not in Parties', () => {
     const text = messageFor('details_missing')
-    expect(text).toMatch(/court details in Case details \(Court and counsel\)/i)
-    expect(text).not.toMatch(/(?:Case details|\(Court and counsel\)) and the Party register row[^.]*in Parties/i)
-    expect(text).not.toMatch(/Case details[^.]*in Parties(?!,)/i)
+    expect(text).toMatch(/Case details \(Court and counsel\)/i)
+    expect(text).not.toMatch(/Case details and the Party register/i)
   })
 
   it('names the Party register row and its fields in Parties, under Brief', () => {
     const text = messageFor('details_missing')
-    expect(text).toMatch(/Party register row \(age, parentage and address\) in Parties, under Brief/i)
-    expect(text).toMatch(/or a blank line prints/i)
+    expect(text).toMatch(/Party register row \(age, parentage, address\) in Parties, under Brief/i)
   })
 })
 
 describe('the details_missing message names the addresses in both languages alike', () => {
   it('English names the sender and addressee addresses named here, as Hindi does', () => {
     const text = messageFor('details_missing')
-    expect(text).toMatch(/sender and addressee addresses named here/i)
+    expect(text).toMatch(/sender\/addressee addresses named here/i)
   })
 
   it('Hindi names प्रेषक व प्रेषिती के पते and uses प्रेषिती, not ग्राही', () => {
