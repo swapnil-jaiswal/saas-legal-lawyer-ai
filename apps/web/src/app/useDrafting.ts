@@ -27,7 +27,8 @@ import type { DocDraftRequest, DocReviseRequest } from '@arzi/core/apiNext';
 import { V1_DOC_TYPES } from '@arzi/core/apiNext';
 import type { DocTypeDefinition, DocTypeId, SectionKey } from '@arzi/core/doctype';
 import type { CasePerson } from '@arzi/core/caseTypes';
-import { definitionFor, sectionRequiresFacts, verificationClauseByRule, verificationRulePromptVersion } from '@arzi/core/buildDocument';
+import { definitionFor, sectionRequiresFacts, verificationClauseByRule, verificationRuleNeedsReview,
+  verificationRulePromptVersion } from '@arzi/core/buildDocument';
 import { isNewPaperLayout } from '@arzi/core/paperLayout';
 import { readVerificationRuleSetting } from '../features/sections/verificationRuleSetting';
 import { docAnswerLines } from '@arzi/core/docAnswers';
@@ -935,7 +936,11 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       const clause = fresh.clause;
       const inForce = revisionInForce(current.sections[sectionId]);
       const printed = inForce === null ? [] : inForce.paragraphs.filter(paragraphPrints);
-      if (printed.length === 1 && printed[0]?.text === clause) return current;
+      const unchanged = printed.length === 1 && printed[0]?.text === clause;
+      // Nothing to write while the words and the source state stand as the rule left them. A flagged or stale
+      // revision is written again as a new revision, even when its words are the same, so the review can close.
+      if (unchanged && !verificationRuleNeedsReview(current, definition)
+        && current.sections[sectionId]?.status !== 'stale') return current;
       return appendRevision(current, sectionId, [{ id: deps.newId(), text: clause, factIds: [], basis: null }],
         { instruction: null, model: null, promptVersion: verificationRulePromptVersion(current, definition),
           at: deps.now() });
