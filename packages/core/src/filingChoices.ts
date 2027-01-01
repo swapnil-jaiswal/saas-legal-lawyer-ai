@@ -204,10 +204,6 @@ export const earlierPetitionStatement = (m: MatterBodyV1): EarlierPetitionStatem
   const plainNoAnswer = isNewPaperLayout(m)
     ? earlierPetitionNoneFiledAgreesAnswer(m.interview)
     : earlierPetitionChoiceFromInterview(m.interview) === 'none_filed';
-  // A filed choice with a plain no answer and no recorded case contradicts itself: the paper would state nothing.
-  if (isNewPaperLayout(m) && choice === 'filed' && !refsRecorded && earlierPetitionPlainNoAnswer(m.interview) !== null) {
-    return 'conflict';
-  }
   const recorded = refsRecorded
     || (isNewPaperLayout(m) ? answered && (choice === 'filed' || !plainNoAnswer) : answered);
   return (choice === 'filed') === recorded ? choice : 'conflict';

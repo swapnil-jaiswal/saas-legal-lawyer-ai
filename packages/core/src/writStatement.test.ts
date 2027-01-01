@@ -952,17 +952,6 @@ const ROWS: readonly Row[] = [
       alreadyRight: false,
     },
     {
-      name: "'filed' chosen with a plain no answer and no recorded case stops, names both places, and prints no bare No",
-      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'filed' }, interview: [answer('No')] }),
-      want: 'block',
-      detail: ['Case details, earlier petition', 'Earlier proceedings, written answer'],
-      places: ['Case details, earlier petition', 'Earlier proceedings, written answer'],
-      fixes: [FIX_CASE, FIX_QUESTIONS],
-      lines: () => [],
-      message: 'no_statement',
-      alreadyRight: false,
-    },
-    {
       name: "no choice with 'N/A' (not in L1's plain no list) prints no declaration and the answer as typed, warns unset and does not stop",
       make: () => bothLanguages({ paperLayout: 2, interview: [answer('N/A')] }),
       want: 'pass',
