@@ -10,6 +10,7 @@ import { isValidElement, useEffect, useLayoutEffect, useRef, useState } from 're
 import type { ReactElement, ReactNode } from 'react';
 import type { EntryStep, StepStatus } from '../../app/stages';
 import { ENTRY_STEPS } from '../../app/stages';
+import { draftIdFromHash, readLastPlace, saveLastPlace } from '../../storage/lastPlace';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import type { IconName } from '../../ui/icons';
@@ -182,9 +183,42 @@ export function EntrySteps({ steps, step, onStep, wide, revealNonce = 0,
   // The phone rules apply below 640 px only: a tablet or a laptop keeps every fold open and its own foot bar.
   const phoneWidth = usePhone();
   const phone = !wide && phoneWidth;
+  // Return visit: the step last used for the draft in the address is read once, with the draft, before the first
+  // paint. Nothing scrolls, nothing takes the focus and no later turn moves the step; an unknown, broken or missing
+  // stored value leaves the step exactly as the parent gave it.
+  const draftId = typeof window === 'undefined' ? null : draftIdFromHash(window.location.hash);
+  const [restored] = useState<EntryStep | null>(() => {
+    if (draftId === null) return null;
+    const kept = readLastPlace(draftId);
+    return kept !== null && steps.some((pane) => pane.id === kept) ? kept : null;
+  });
+  const [shownStep, setShownStep] = useState<EntryStep>(() => restored ?? step);
+  const lastProp = useRef(step);
+  const lastOpenNonce = useRef(openNonce);
+  const skipSave = useRef(false);
+  if (lastOpenNonce.current !== openNonce) {
+    lastOpenNonce.current = openNonce;
+    // A draft opened again from a list starts on Overview as before; that reset is not the advocate's choice.
+    skipSave.current = true;
+  }
+  if (lastProp.current !== step) {
+    lastProp.current = step;
+    if (step !== shownStep) {
+      setShownStep(step);
+      if (draftId !== null && !skipSave.current) saveLastPlace(draftId, step);
+    }
+    skipSave.current = false;
+  }
+  const changeStep = (next: EntryStep): void => {
+    setShownStep(next);
+    if (draftId !== null) saveLastPlace(draftId, next);
+    onStep(next);
+  };
   // The phone folds are controlled here so a reveal can open the step it names. On a phone only Overview and the
-  // first step still to be done start open; the others start closed and keep their text (their bodies stay mounted).
-  const [open, setOpen] = useState<Record<string, boolean>>({});
+  // first step still to be done start open (and the step taken up from the last visit), the others start closed and
+  // keep their text (their bodies stay mounted).
+  const [open, setOpen] = useState<Record<string, boolean>>(() =>
+    restored === null || restored === step ? {} : { [restored]: true });
   const [firstNeeded] = useState<EntryStep | null>(() => firstStepStillNeeded(steps));
   // Below 640 px only Overview and the first step still to be done start open; a wider screen (a tablet's
   // stacked folds, or the laptop's rail) keeps every fold open at first as before.
@@ -196,16 +230,16 @@ export function EntrySteps({ steps, step, onStep, wide, revealNonce = 0,
   // they were, instead of the step chosen long before.
   const used = useRef<EntryStep | null>(null);
   const quiet = useRef<EntryStep | null>(null);
-  useLayoutEffect(() => { used.current = null; }, [step, openNonce]);
+  useLayoutEffect(() => { used.current = null; }, [shownStep, openNonce]);
   useLayoutEffect(() => {
-    if (!wide || used.current === null || used.current === step) return;
+    if (!wide || used.current === null || used.current === shownStep) return;
     // On another stage nothing of the Brief is on the screen, so its step stays as it was.
     if (document.getElementById(`step-${used.current}`)?.closest('[role="tabpanel"][hidden]')) {
       used.current = null;
       return;
     }
     quiet.current = used.current;
-    onStep(used.current);
+    changeStep(used.current);
     // Only the turn itself asks this; a later step is the advocate's own choice.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wide]);
@@ -216,9 +250,9 @@ export function EntrySteps({ steps, step, onStep, wide, revealNonce = 0,
     const turned = phone && !wasPhone.current;
     wasPhone.current = phone;
     if (!turned) return;
-    const id = used.current ?? step;
+    const id = used.current ?? shownStep;
     setOpen((current) => (current[id] === undefined ? { ...current, [id]: true } : current));
-  }, [phone, step]);
+  }, [phone, shownStep]);
   // The first step shown is drawn without moving focus; every later change moves it to the new pane's heading.
   const shown = useRef<{ step: EntryStep; nonce: number } | null>(null);
   const [reveal, setReveal] = useState<{ id: EntryStep; key: number; focusHead: boolean; field: string | null } | null>(null);
@@ -226,12 +260,12 @@ export function EntrySteps({ steps, step, onStep, wide, revealNonce = 0,
   const focused = useRef<number | null>(null);
   useEffect(() => {
     const previous = shown.current;
-    shown.current = { step, nonce: revealNonce };
+    shown.current = { step: shownStep, nonce: revealNonce };
     if (previous === null) return;
-    if (previous.step === step && previous.nonce === revealNonce) return;
+    if (previous.step === shownStep && previous.nonce === revealNonce) return;
     // The step in use, shown by a turn of the tablet: the focus stays where it is, in the step, in an open sheet or
     // anywhere else. Without one (the fold head just pressed is gone in the wide layout) the heading takes it.
-    const turned = quiet.current === step;
+    const turned = quiet.current === shownStep;
     quiet.current = null;
     const active = document.activeElement;
     if (turned && active !== null && active !== document.body && active.closest('[hidden]') === null) return;
@@ -241,9 +275,9 @@ export function EntrySteps({ steps, step, onStep, wide, revealNonce = 0,
     const field = byNonce ? revealField : null;
     const focusHead = !wide && field === null && byNonce && revealFocus === 'head';
     revealKey.current += 1;
-    setReveal({ id: step, key: revealKey.current, focusHead, field });
-    if (!wide) setOpen((current) => (current[step] === true ? current : { ...current, [step]: true }));
-  }, [step, revealNonce, wide, revealFocus, revealField]);
+    setReveal({ id: shownStep, key: revealKey.current, focusHead, field });
+    if (!wide) setOpen((current) => (current[shownStep] === true ? current : { ...current, [shownStep]: true }));
+  }, [shownStep, revealNonce, wide, revealFocus, revealField]);
   useEffect(() => {
     if (reveal === null || focused.current === reveal.key) return;
     // An open sheet keeps the focus its opening gave it (the Name box of a party being added, or its heading):
@@ -298,7 +332,7 @@ export function EntrySteps({ steps, step, onStep, wide, revealNonce = 0,
         <nav className="entry-steps__rail" aria-label={t('stagesix_brief.rail_label')}>
           {steps.map((pane) => (
             <button key={pane.id} type="button" className="entry-steps__rail-row"
-              aria-current={pane.id === step ? 'step' : undefined} onClick={() => onStep(pane.id)}>
+              aria-current={pane.id === shownStep ? 'step' : undefined} onClick={() => changeStep(pane.id)}>
               <span className="entry-steps__rail-name">{stepLabel(pane.id)}</span>
               <StatusMark id={pane.id} status={pane.status} />
             </button>
@@ -307,7 +341,7 @@ export function EntrySteps({ steps, step, onStep, wide, revealNonce = 0,
       ) : null}
       <div className="entry-steps__current">
         {steps.map((pane, index) => {
-          const current = pane.id === step;
+          const current = pane.id === shownStep;
           const previous = steps[index - 1];
           const title = stepLabel(pane.id);
           if (wide) {
@@ -329,7 +363,7 @@ export function EntrySteps({ steps, step, onStep, wide, revealNonce = 0,
                   {current && pane.id !== 'overview' ? (
                     <div className="entry-steps__foot">
                       {previous === undefined ? null : (
-                        <button type="button" onClick={() => onStep(previous.id)}>{t('stagesix_brief.back')}</button>
+                        <button type="button" onClick={() => changeStep(previous.id)}>{t('stagesix_brief.back')}</button>
                       )}
                     </div>
                   ) : null}
