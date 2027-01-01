@@ -4,6 +4,9 @@
 // the way a confirmed fact does: a paragraph may cite `date:<key>` and state that date. Nothing here is stored in the
 // matter — a date fact exists only for the length of one request and one check — so a matter keeps exactly the facts
 // the advocate entered, and no screen and no file ever shows a fact that is not there. Pure: no I/O, no clock.
+//
+// The same holds for the typed answers of a few paper types: the cheque notice's cheque answers, and every shown answer of a
+// new bail or substitution application (paperLayout 2), each as one confirmed fact `answer:<key>`.
 import type { DocQuestion, DocTypeDefinition } from './doctype'
 import type { Fact, MatterBodyV1 } from './matter'
 import { isIsoDate } from './drafts'
@@ -119,8 +122,9 @@ export const dateOffersFromFacts = (matter: MatterBodyV1, definition: DocTypeDef
 /**
  * The matter with one more confirmed fact for each date the advocate entered, at the end of `facts` and in the order
  * the definition lists its date fields. A field left blank, or holding anything that is not a real calendar date, adds
- * nothing: the app never turns a typing mistake into a fact. A definition with no date fields (every version 1 matter)
- * and a matter with no date entered give the same object back, so a matter that carries no such date is untouched.
+ * nothing: the app never turns a typing mistake into a fact. The cheque notice's cheque answers, and each shown answer of a
+ * new bail or substitution application, are added the same way as `answer:<key>`. A matter with nothing of the kind
+ * (every version 1 matter, an old draft, any other paper with no date entered) gives the same object back.
  */
 export const withDateFacts = (matter: MatterBodyV1, definition: DocTypeDefinition | null): MatterBodyV1 => {
   if (definition === null) return matter
@@ -239,8 +243,8 @@ export const withDateFacts = (matter: MatterBodyV1, definition: DocTypeDefinitio
         : (hindi ? docQuestionScreenLabel(definition, question, 'hi') : question.label)
       // translator: check
       const text = hindi
-        ? `${label}, अधिवक्ता के अनुसार: ${answer}${answer.endsWith('।') || answer.endsWith('.') ? '' : '।'}`
-        : `${label}, as the advocate states: ${answer}${answer.endsWith('.') ? '' : '.'}`
+        ? `${label}, अधिवक्ता के अनुसार: ${answer}${/[.?!।]$/.test(answer) ? '' : '।'}`
+        : `${label}, as the advocate states: ${answer}${/[.?!]$/.test(answer) ? '' : '.'}`
       const matching = sameId.filter((fact) => fact.status === 'confirmed' && fact.text === text)
       for (const fact of sameId) if (!matching.includes(fact)) removed.add(fact)
       for (const fact of matching.slice(1)) removed.add(fact)
