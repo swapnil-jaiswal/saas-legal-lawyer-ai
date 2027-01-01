@@ -329,4 +329,10 @@ describe('the check and download layout in Hindi', () => {
     expect(receipt).toHaveTextContent('यह दस्तावेज़ न्यायालय में दाख़िल नहीं हुआ है।')
     expect(englishLeft(view.container, dataOf({ ...p, lastExportAt: LAST }))).toEqual([])
   })
+
+  it('reports a bare English Ctrl left on a Hindi screen as English', () => {
+    const p = props()
+    const { container } = renderHindi(<p>Ctrl के साथ</p>)
+    expect(englishLeft(container, dataOf(p))).toEqual(['Ctrl के साथ'])
+  })
 })
