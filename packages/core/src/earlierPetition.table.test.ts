@@ -114,13 +114,17 @@ const ROWS: readonly Row[] = [
     over: () => ({ caseDetails: { earlierPetition: 'none_filed' }, interview: answer(FULLER) }) },
   { name: 'choice filed + typed details', declaration: false, typed: FULLER, ref: true, question: false,
     over: () => ({ caseDetails: { earlierPetition: 'filed' }, earlierProceedingRefs: [REF], interview: answer(FULLER) }) },
+  { name: 'choice filed + typed No, no case', declaration: false, typed: null, ref: false, question: false,
+    over: (l) => ({ caseDetails: { earlierPetition: 'filed' }, interview: answer(plainNo(l)) }) },
+  { name: 'choice filed + recorded case + typed No', declaration: false, typed: null, ref: true, question: false,
+    over: (l) => ({ caseDetails: { earlierPetition: 'filed' }, earlierProceedingRefs: [REF], interview: answer(plainNo(l)) }) },
   { name: 'nothing typed, no choice', declaration: false, typed: null, ref: false, question: false,
     over: () => ({}) },
 ];
 
-const CONFLICT_ROWS = new Set(['choice none + recorded earlier case', 'choice none + typed dismissed case']);
+const CONFLICT_ROWS = new Set(['choice filed + typed No, no case', 'choice none + recorded earlier case', 'choice none + typed dismissed case']);
 
-describe('earlier petition declaration: one table over every paper, English and Hindi, ten rows', () => {
+describe('earlier petition declaration: one table over every paper, English and Hindi, twelve rows', () => {
   it('finds the papers that print the declaration', () => {
     expect(PRINTS.map((one) => one.id)).toContain('petition');
   });

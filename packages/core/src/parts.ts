@@ -640,6 +640,11 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
       const spec = t.parts.earlierProceedings;
       const choice = earlierPetitionInForce(ctx.matter);
       if (choice === 'filed') {
+        // A new draft prints the recorded cases alone where the written answer is a bare no.
+        if (isNewPaperLayout(ctx.matter) && !earlierPetitionAnswerPrinted(ctx.matter)) {
+          return done(block(spec, (ctx.matter.earlierProceedingRefs ?? []).filter((ref) => hasVisibleText(ref))
+            .map((ref) => paragraph(ref, spec.align))));
+        }
         return done(block(spec, answers('earlier_proceedings', spec.align, ctx.matter.earlierProceedingRefs)));
       }
       const noneFiled = t.parts.noEarlierPetition;

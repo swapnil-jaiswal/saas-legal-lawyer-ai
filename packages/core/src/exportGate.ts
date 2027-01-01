@@ -36,6 +36,7 @@ import { paragraphPrints, printsAfterCleanup } from './paragraphPrints';
 import { deponentEntry, deponentOnRegister, deponentOnRegisterFor, earlierPetitionNoneConflictDetail, earlierPetitionNothingStated, earlierPetitionQuestion, earlierPetitionStatement } from './filingChoices';
 import { counterAffidavitVerificationWarnings } from './counterAffidavitCheck';
 import { requiredDateKind } from './doctypes';
+import { chequeSumMismatch, partPaymentConfirmed } from './chequeSum';
 import { amountText, demandAmountBlank, demandFigures, demandState, DEMAND_AMOUNT_BLANK, isBlankAppDemand, markedFigures, toAsciiDigits } from './noticeDemand';
 import { chequeDemand as typedChequeDemand, readAmount, readAmountLegacy } from './amountWords';
 import { UI_CATALOGUE } from './i18n';
@@ -101,6 +102,12 @@ const newBodyChequeDemand = (m: MatterBodyV1, paragraphs: readonly string[]): { 
   // An empty cheque amount is stopped once by the required answer, naming the amount of the cheque; the amount
   // check then says nothing was entered, never Pass. An old draft never reaches this check.
   if (chequeRaw === '') return { status: 'empty', detail: [] };
+  // Another sum in the demand than the cheque amount holds the download, unless the advocate confirmed for these
+  // very sums that a part payment is endorsed on the cheque and the balance is demanded: then it is a warning.
+  const mismatch = chequeSumMismatch(m, paragraphs)
+  if (mismatch !== null) {
+    return { status: partPaymentConfirmed(m, mismatch) ? 'warn' : 'block', detail: [mismatch.cheque, mismatch.demanded] };
+  }
   const figures = demandFigures(paragraphs)
   const figure = figures.length === 1 ? figures[0] : undefined
   if (figure !== undefined && figure.value !== null) {
@@ -108,7 +115,8 @@ const newBodyChequeDemand = (m: MatterBodyV1, paragraphs: readonly string[]): { 
     const demanded = demandRaw === '' ? cheque : readAmount(toAsciiDigits(demandRaw))
     if (cheque.complete && cheque.value !== null && demanded.complete && demanded.value !== null) {
       const sum = Math.round(cheque.value * 100)
-      if (figure.value !== sum) return { status: 'warn', detail: [amountText(chequeRaw), amountText(figure.text)] };
+      // Only the exact cheque amount passes: another figure beside a sum in words is for the advocate to check.
+      if (figure.value !== sum) return { status: 'warn', detail: [AMOUNT_DEMAND_NOTE()] };
       if (Math.round(demanded.value * 100) !== sum) {
         return { status: 'warn', detail: [amountText(chequeRaw), amountText(demandRaw)] };
       }

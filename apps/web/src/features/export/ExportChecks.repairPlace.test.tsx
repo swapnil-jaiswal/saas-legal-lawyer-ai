@@ -85,10 +85,27 @@ describe('the section 138 amount warning links to the two boxes it names', () =>
     const gate: ExportGate = { canExport: false, blockedBy: ['cheque_demand_amount'], items: [{ id: 'cheque_demand_amount',
       status: 'block', detail: ['Cheque amount: 5000', 'Amount demanded: 5500'] }] }
     render(<ExportVerdict gate={gate} onRepair={onRepair} />)
-    await userEvent.click(screen.getByRole('button', { name: /^Repair in/ }))
+    const [questions, draft] = screen.getAllByRole('button', { name: /^Repair in/ })
+    await userEvent.click(questions!)
     expect(onRepair.mock.calls[0]).toEqual(['entry', undefined, 'q1-cheque_amount'])
     expect(document.activeElement).toBe(document.getElementById('q1-cheque_amount'))
+    // The second place is the demand in the notice text.
+    await userEvent.click(draft!)
+    expect(onRepair.mock.calls[1]).toEqual(['sections', undefined, undefined, 'section:notice_body'])
     pane.remove()
+  })
+})
+
+describe('filed against a bare no in the Brief names both places', () => {
+  it('says so and opens Case details, then the questions', async () => {
+    const onRepair = vi.fn()
+    const gate: ExportGate = { canExport: false, blockedBy: ['earlier_petition'],
+      items: [{ id: 'earlier_petition', status: 'block', detail: ['conflict_filed_no'] }] }
+    render(<ExportVerdict gate={gate} onRepair={onRepair} onChecks={() => undefined} gateText={() => 'Invented line.'} />)
+    expect(screen.getByText(/you chose that one was filed, but the answer in the Brief says no/)).toBeTruthy()
+    for (const button of screen.getAllByRole('button', { name: /^Repair in/ })) await userEvent.click(button)
+    expect(onRepair.mock.calls).toEqual([['entry', 'case', undefined, undefined], ['entry', 'questions', undefined, undefined]]
+      .map((call) => call.slice(0, 2)))
   })
 })
 

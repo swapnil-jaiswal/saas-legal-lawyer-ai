@@ -25,6 +25,7 @@
 import { UiLangProvider, showInLang, useMessage, useT, useUiLang } from '../i18n/language';
 import { noticeOpeningChoices, withNoticeOpeningChoice, NOTICE_OPENING_PARTS } from '@arzi/core/noticeParties';
 import type { NoticeOpeningPart } from '@arzi/core/noticeParties';
+import { chequeSumMismatch, partPaymentConfirmed, withPartPayment } from '@arzi/core/chequeSum';
 import { indiaDateText } from '../i18n/indiaDate';
 // N5: a failed relay call, in the advocate's words, with Try again only where a press can help.
 import { RelayFaultNotice } from '../ui/RelayFaultNotice';
@@ -3760,6 +3761,16 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         });
       }
     }
+    // A demand below the cheque amount: the one reason that lets it stand is asked here, under the notice text.
+    const mismatch = sectionId === 'notice_body' ? chequeSumMismatch(matter) : null;
+    if (mismatch !== null && mismatch.lower) {
+      notices.push({
+        text: t('sections.part_payment.question', { cheque: mismatch.cheque, other: mismatch.demanded }),
+        choices: [{ part: 'part_payment', label: t('sections.part_payment.label'),
+          keepLabel: t('sections.part_payment.no'), printLabel: t('sections.part_payment.yes'),
+          choice: partPaymentConfirmed(matter, mismatch) ? 'print' : 'keep' }],
+      });
+    }
     if (matter.docTypeId !== 'writ_rejoinder_affidavit') return notices;
     if (sectionId === 'rejoinder_para_wise') {
       for (const n of unansweredCounterParas(matter)) {
@@ -3785,6 +3796,10 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   };
   // One choice under the notice text: stored per part, the typed text itself is never changed.
   const onNoticeChoice = useCallback((part: string, choice: 'keep' | 'print'): void => {
+    if (part === 'part_payment') {
+      autosave.editWith((current) => withPartPayment(current, choice === 'print'));
+      return;
+    }
     const known = NOTICE_OPENING_PARTS.find((one) => one === part);
     if (known === undefined) return;
     autosave.editWith((current) => withNoticeOpeningChoice(current, known, choice));

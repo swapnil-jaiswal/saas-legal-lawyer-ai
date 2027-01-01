@@ -264,6 +264,19 @@ describe('exportGate', () => {
     expect(g.canExport).toBe(false)
   })
 
+  it.each(['No', 'None', 'नहीं'])('stops when filed is stored, no case is recorded and the Brief answer is %s', (typed) => {
+    const filed = { ...matter(requiredSections()), paperLayout: 2, caseDetails: { earlierPetition: 'filed' as const },
+      interview: [{ key: 'earlier_proceedings' as const, answer: typed, notApplicable: false, answeredAt: AT }] }
+    const of = (m: MatterBodyV1) => exportGate(input({ matter: m })).items.find((one) => (one.id as string) === 'earlier_petition')
+    expect(of(filed)).toMatchObject({ status: 'block', detail: ['conflict_filed_no'] })
+    // Either correction releases it: the case is recorded, or the choice becomes none filed.
+    expect(of({ ...filed, earlierProceedingRefs: ['Invented case one'] })?.status).toBe('pass')
+    expect(of({ ...filed, caseDetails: { earlierPetition: 'none_filed' } })?.status).toBe('pass')
+    // An old draft keeps the list of checks it had.
+    const { paperLayout: _layout, ...old } = filed
+    expect(of(old)).toBeUndefined()
+  })
+
   it('names the Brief answer first when none_filed disagrees with both the answer and a recorded earlier case', () => {
     const g = exportGate(input({ matter: { ...matter(requiredSections()), paperLayout: 2,
       caseDetails: { earlierPetition: 'none_filed' }, earlierProceedingRefs: ['Invented case one'],

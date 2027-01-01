@@ -8,6 +8,10 @@ const KEYS = [
   'parties.case.earlier_print_no',
   'export_panel.earlier.conflict_none_answer',
   'export_panel.earlier.conflict_none_recorded',
+  'export_panel.earlier.conflict_filed_no',
+  'export_panel.message.cheque_demand_stop',
+  'export_panel.message.cheque_demand_stop_lower',
+  'export_panel.message.cheque_demand_part',
   'export_panel.earlier.question_note',
   'export_panel.action.open_question_on_brief',
 ] as const;

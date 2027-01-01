@@ -77,10 +77,13 @@ export const earlierPetitionNothingStated = (m: MatterBodyV1): boolean => {
 // plain no: the declaration and the record disagree, so the download stops instead of printing nothing in silence.
 // The detail names the cause so the panel can say which place disagrees: a fuller typed answer in the Brief comes
 // first when both are there, else an earlier case recorded in the case details.
-export type EarlierPetitionNoneConflictDetail = 'conflict_none' | 'conflict_none_record';
+// The other way round, filed stored and a bare no written in the Brief, stops too, naming both places.
+export type EarlierPetitionNoneConflictDetail = 'conflict_none' | 'conflict_none_record' | 'conflict_filed_no';
 export const earlierPetitionNoneConflictDetail = (m: MatterBodyV1): EarlierPetitionNoneConflictDetail | null => {
-  if (!isNewPaperLayout(m) || earlierPetitionChoice(m) !== 'none_filed') return null;
+  const stored = earlierPetitionChoice(m);
+  if (!isNewPaperLayout(m) || stored === null) return null;
   if (earlierPetitionStatement(m) !== 'conflict') return null;
+  if (stored === 'filed') return earlierPetitionPlainNoAnswer(m.interview) === null ? null : 'conflict_filed_no';
   const answered = m.interview.some((given) => given.key === 'earlier_proceedings' && !given.notApplicable
     && hasVisibleText(given.answer));
   const plainNoAnswer = earlierPetitionChoiceFromInterview(m.interview) === 'none_filed';
@@ -184,7 +187,7 @@ export const earlierPetitionStatement = (m: MatterBodyV1): EarlierPetitionStatem
   // no from the fixed list that produced the choice; any other answer contradicts the declaration.
   const plainNoAnswer = earlierPetitionChoiceFromInterview(m.interview) === 'none_filed';
   const recorded = (m.earlierProceedingRefs ?? []).some((ref) => hasVisibleText(ref))
-    || (isNewPaperLayout(m) ? answered && (choice === 'filed' || !plainNoAnswer) : answered);
+    || (isNewPaperLayout(m) ? answered && !plainNoAnswer : answered);
   return (choice === 'filed') === recorded ? choice : 'conflict';
 };
 
@@ -205,7 +208,7 @@ export const earlierPetitionRefsPrinted = (m: MatterBodyV1): readonly string[] =
 export const earlierPetitionAnswerPrinted = (m: MatterBodyV1): boolean => {
   const statement = earlierPetitionStatement(m);
   if (!isNewPaperLayout(m)) return statement === 'filed';
-  if ((statement === 'none_filed' || statement === 'unset')
-    && earlierPetitionPlainNoAnswer(m.interview) !== null) return false;
+  // Also beside a recorded case: the case prints, a bare no never does.
+  if (earlierPetitionPlainNoAnswer(m.interview) !== null) return false;
   return statement !== 'conflict';
 };

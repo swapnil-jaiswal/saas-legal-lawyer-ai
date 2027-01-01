@@ -2,6 +2,7 @@
 // paragraph labels, the annexure report, the gate, the file name preview and the one call to runExport.
 // Every step of the export is the real function bound in exportDeps.ts. Nothing here calls the relay, and no court
 // value is written here: the paper list, the index note and the wording all come from the template data or messages.ts.
+import { chequeSumMismatch, partPaymentConfirmed } from '@arzi/core/chequeSum';
 import { isNewPaperLayout } from '@arzi/core/paperLayout';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ExportOutcome, ExportWarningLine, RunExport } from '../contract45';
@@ -347,6 +348,13 @@ export const useExport = (o: ExportOptions): ExportState => {
     if (id === 'cheque_demand_amount' && item.status === 'block' && item.detail[0] === 'demand_amount_blank') {
       return t('export_panel.message.demand_amount_blank');
     }
+    if (id === 'cheque_demand_amount' && item.status === 'block' && item.detail.length === 2) {
+      return t(chequeSumMismatch(matter)?.lower === true ? 'export_panel.message.cheque_demand_stop_lower'
+        : 'export_panel.message.cheque_demand_stop', { cheque: String(item.detail[0]), other: String(item.detail[1]) });
+    }
+    if (id === 'cheque_demand_amount' && item.status === 'warn' && partPaymentConfirmed(matter, chequeSumMismatch(matter))) {
+      return t('export_panel.message.cheque_demand_part', { cheque: String(item.detail[0]), other: String(item.detail[1]) });
+    }
     if (id === 'cheque_demand_amount' && item.status === 'warn' && item.detail.length === 2
       && !(item.detail[0] ?? '').startsWith('Cheque amount:')) {
       return t('export_panel.message.cheque_demand_other', { cheque: String(item.detail[0] ?? ''),
@@ -356,7 +364,7 @@ export const useExport = (o: ExportOptions): ExportState => {
       return t('export_panel.detail.amount_check_demand');
     }
     return message(id);
-  }, [gate, message, t, importWaiting, matter.questions, citationGate, documentId]);
+  }, [gate, message, t, importWaiting, matter, citationGate, documentId]);
 
   // A page field is printed only where this file really carries an index with a page column, and only a field index
   // leaves that column for the advocate to fill in Word. Any other file prints no note at all: there is no column to

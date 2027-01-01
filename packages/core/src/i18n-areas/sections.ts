@@ -482,6 +482,16 @@ export const sectionsWords: UiCatalogue = {
     hi: 'हर खंड में पहले से शब्द हैं।',
   },
 
+  'sections.part_payment.question': {
+    en: 'This notice demands Rs. {other}, but the cheque amount is Rs. {cheque}. Is a part payment endorsed on the cheque?',
+    hi: 'इस नोटिस में रु. {other} की माँग है, जबकि चेक की राशि रु. {cheque} है। क्या चेक पर आंशिक भुगतान दर्ज है?', // translator: check
+  },
+  'sections.part_payment.label': { en: 'Part payment', hi: 'आंशिक भुगतान', // translator: check
+  },
+  'sections.part_payment.no': { en: 'No', hi: 'नहीं', // translator: check
+  },
+  'sections.part_payment.yes': { en: 'Yes, a part payment is endorsed on this cheque and I demand the balance', hi: 'हाँ, इस चेक पर आंशिक भुगतान दर्ज है और मैं शेष राशि माँगता/माँगती हूँ', // translator: check
+  },
   'sections.notice_opening.question': {
     en: "Your text already has {parts}. Print Arzi's own lines too?",
     hi: 'आपके पाठ में पहले से {parts} है। क्या अर्ज़ी की अपनी पंक्तियाँ भी छापें?', // translator: check

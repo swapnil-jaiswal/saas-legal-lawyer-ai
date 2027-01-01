@@ -516,10 +516,16 @@ const partyDetailOf = (item: ExportGateItem, repair: Repair, blocks?: DetailBloc
   return pick === undefined ? undefined : partyDetailField(pick);
 };
 
+/** The sentence of an earlier-petition stop, or null when the row is no stop. */
+const earlierStopWords = (detail: string | undefined): string | null =>
+  detail === 'conflict_none' ? 'export_panel.earlier.conflict_none_answer'
+    : detail === 'conflict_none_record' ? 'export_panel.earlier.conflict_none_recorded'
+      : detail === 'conflict_filed_no' ? 'export_panel.earlier.conflict_filed_no' : null;
+
 const repairOfOther = ({ id, detail }: Pick<ExportGateItem, 'id' | 'detail'>): Repair | undefined => {
   // An earlier-petition stop opens the choice in Case details; its open question and warning open the Brief answer.
   if (id === 'earlier_petition') {
-    return detail[0] === 'conflict_none' || detail[0] === 'conflict_none_record' ? { target: 'entry', fold: 'case' } : undefined;
+    return earlierStopWords(detail[0]) !== null ? { target: 'entry', fold: 'case' } : undefined;
   }
   if (id === 'placeholder_left' || id === 'token_unknown') {
     const place = detail[0] ?? '';
@@ -548,6 +554,13 @@ export const repairsOf = ({ id, detail }: ExportGateItem, blocks?: DetailBlocker
     }
     return out;
   }
+  // A demand of another sum than the cheque, and filed against a bare no: both places can be wrong, so both are named.
+  if (id === 'cheque_demand_amount' && detail.length === 2) {
+    return [{ target: 'entry', fold: 'questions' }, { target: 'sections' }];
+  }
+  if (id === 'earlier_petition' && detail[0] === 'conflict_filed_no') {
+    return [{ target: 'entry', fold: 'case' }, { target: 'entry', fold: 'questions' }];
+  }
   const only = repairOfOther({ id, detail });
   return only === undefined ? [] : [only];
 };
@@ -560,6 +573,7 @@ export const repairOf = (item: ExportGateItem, blocks?: DetailBlocker): Repair |
 const STEP_LABEL: Partial<Record<string, string>> = {
   case: 'stagesix_brief.step.court',
   parties: 'stagesix_brief.step.parties',
+  questions: 'stagesix_brief.step.questions',
 };
 
 /** The words a repair button names for its destination: the stage alone for one step, the stage and its Brief step for two. */
@@ -665,7 +679,7 @@ const runRepair = (item: ExportGateItem, repair: Repair, onRepair: RepairCallbac
             ? impugnedBox
             // The section 138 amounts: when the notice's own cheque amount box is empty, the Questions step's box for it;
             // otherwise the cheque amount box and the demanded amount box of the Questions step, the first one found.
-            : item.id === 'cheque_demand_amount'
+            : item.id === 'cheque_demand_amount' && repair.target !== 'sections'
               ? (pane: HTMLElement) => (item.detail[0] === 'enter_cheque_amount'
                 ? pane.querySelector<HTMLElement>('[data-question-key="cheque_amount"]') : chequeAmountBox(pane))
               : null;
@@ -678,7 +692,7 @@ const runRepair = (item: ExportGateItem, repair: Repair, onRepair: RepairCallbac
   const field = pane === null || find === null ? null : find(pane);
   // A party box named by a party detail of the case details check: the workspace opens that party's sheet.
   const fieldId = field !== null && field.id !== '' ? field.id : partyDetailOf(item, repair, blocksDetail);
-  const anchor = repairAnchorOf(item);
+  const anchor = item.id === 'cheque_demand_amount' && repair.target === 'sections' ? 'section:notice_body' : repairAnchorOf(item);
   const fold = repair.fold ?? (isDate ? 'case' : undefined);
   if (fieldId !== undefined) {
     // A named box wins over the fold: the repair lands the keyboard in the box itself (the Questions fold has its
@@ -818,10 +832,7 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; defi
   // A long list of blank case details folds behind its count, so the panel stays readable before the file is written.
   const longDetails = item.id === 'details_missing' && item.detail.length > LONG_DETAILS;
   const earlierQuestion = item.id === 'earlier_petition' && item.status === 'warn' && item.detail.includes('question');
-  const earlierStopKey = item.id !== 'earlier_petition' ? null
-    : item.detail[0] === 'conflict_none' ? 'export_panel.earlier.conflict_none_answer'
-      : item.detail[0] === 'conflict_none_record' ? 'export_panel.earlier.conflict_none_recorded' : null;
-  const earlierStop = earlierStopKey;
+  const earlierStop = item.id !== 'earlier_petition' ? null : earlierStopWords(item.detail[0]);
   return (
     <li className={tone === '' ? undefined : tone} style={{ ...itemStyle, ...(tone === '' ? passRowStyle : needRowStyle) }}>
       <div style={headStyle}>
@@ -1231,6 +1242,7 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
           const rich = onChecks !== undefined;
           const sentence = rich && gateText !== undefined ? gateText(item.id) : '';
           const placesKey = PLACES[item.id];
+          const earlierStop = item.id !== 'earlier_petition' ? null : earlierStopWords(item.detail[0]);
           const repairButtons = item.id === 'cheque_demand_missing' && onAddDemand !== undefined ? (
             <button type="button" style={repairButtonStyle} onClick={onAddDemand}>
               {t('export_panel.action.add_demand')}
@@ -1270,9 +1282,7 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
               </div>
               {sentence === '' ? null : (
                 <p style={lineStyle}>
-                  {item.id === 'earlier_petition' && (item.detail[0] === 'conflict_none' || item.detail[0] === 'conflict_none_record')
-                    ? t(item.detail[0] === 'conflict_none' ? 'export_panel.earlier.conflict_none_answer'
-                      : 'export_panel.earlier.conflict_none_recorded') : sentence}
+                  {earlierStop === null ? sentence : t(earlierStop)}
                 </p>
               )}
               {placesKey === undefined || item.detail.length === 0 ? null : (

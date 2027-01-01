@@ -191,6 +191,34 @@ for (const width of WIDTHS) {
       await expect(page.getByText(/Your text already has/)).toHaveCount(0);
     });
 
+    test('a demand below the cheque amount stops the download until a part payment is confirmed', async ({ page }) => {
+      const title = `Invented balance notice ${String(width)}`;
+      await setupNotice(page, title, [BODY_LINE,
+        'You are hereby called upon to pay Rs. 1,00,000 within 15 days of receipt of this notice.']);
+      await openTab(page, 'Export');
+      const stop = en('export_panel.message.cheque_demand_stop_lower', { other: '1,00,000', cheque: '125000' });
+      await expect(page.getByText(stop, { exact: true }).first()).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Download Word file', exact: true })).toBeDisabled();
+      // The second button of the stop leads to the demand in the notice text, where the question stands.
+      await page.getByRole('button', { name: /^Repair in Draft/ }).first().click();
+      await expect(page.getByRole('tab', { name: 'Draft', exact: true })).toHaveAttribute('aria-selected', 'true');
+      const question = (await openNoticeCard(page)).locator('#part-payment-question');
+      await expect(question).toBeVisible();
+      await expect(question.getByRole('radio', { name: 'No', exact: true })).toBeChecked();
+      await question.getByRole('radio', { name: en('sections.part_payment.yes') }).click();
+      await expectNoHorizontalScroll(page, width, 'part payment question on Draft');
+      await openTab(page, 'Export');
+      await expect(page.getByText(stop, { exact: true })).toHaveCount(0);
+      expect(await downloadText(page)).toContain('1,00,000');
+      // Another cheque amount: the confirmation no longer counts.
+      await openTab(page, 'Brief');
+      await openStep(page, 'Questions about the case');
+      await page.getByLabel('The amount of the cheque', { exact: true }).fill('150000');
+      await openTab(page, 'Export');
+      await expect(page.getByText(en('export_panel.message.cheque_demand_stop_lower',
+        { other: '1,00,000', cheque: '150000' }), { exact: true }).first()).toBeVisible();
+    });
+
     test('a typed date line asks once, keeps mine only, prints both when chosen and keeps the choice after a reload',
       async ({ page }) => {
         const title = `Invented dated notice ${String(width)}`;
