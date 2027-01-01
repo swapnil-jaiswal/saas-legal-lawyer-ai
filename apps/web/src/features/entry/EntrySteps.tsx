@@ -196,16 +196,28 @@ export function EntrySteps({ steps, step, onStep, wide, revealNonce = 0,
   const lastProp = useRef(step);
   const lastOpenNonce = useRef(openNonce);
   const skipSave = useRef(false);
+  const reopenHeld = useRef<EntryStep | null>(null);
   if (lastOpenNonce.current !== openNonce) {
     lastOpenNonce.current = openNonce;
-    // A draft opened again from a list starts on Overview as before; that reset is not the advocate's choice.
+    // A draft opened again from a list starts on its stored step; without one it resets to the parent's step as
+    // before, and that reset is not the advocate's choice.
     skipSave.current = true;
+    const kept = draftId === null ? null : readLastPlace(draftId);
+    const valid = kept !== null && steps.some((pane) => pane.id === kept) ? kept : null;
+    reopenHeld.current = valid;
+    if (valid !== null && valid !== shownStep) setShownStep(valid);
   }
   if (lastProp.current !== step) {
     lastProp.current = step;
-    if (step !== shownStep) {
-      setShownStep(step);
-      if (draftId !== null && !skipSave.current) saveLastPlace(draftId, step);
+    if (reopenHeld.current !== null && step === 'overview' && shownStep === reopenHeld.current) {
+      // The parent's reset on opening from a list leaves the stored step in view.
+      reopenHeld.current = null;
+    } else {
+      reopenHeld.current = null;
+      if (step !== shownStep) {
+        setShownStep(step);
+        if (draftId !== null && !skipSave.current) saveLastPlace(draftId, step);
+      }
     }
     skipSave.current = false;
   }
