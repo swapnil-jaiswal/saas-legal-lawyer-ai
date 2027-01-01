@@ -6,7 +6,7 @@ import type { ExportGate, ExportGateItem, ExportGateItemId } from '@arzi/core/ex
 import { messageIn } from '@arzi/core/messages';
 import { translate } from '@arzi/core/i18n';
 import { renderHindi } from '../../i18n/testing';
-import { ExportChecks } from './ExportChecks';
+import { ExportChecks, shownLabel } from './ExportChecks';
 
 afterEach(cleanup);
 
@@ -43,9 +43,10 @@ describe('an earlier-petition stop in the checks panel', () => {
   });
 
   it('reads the Hindi detail label for an earlier petition in Hindi words', () => {
-    const shown = translate('hi', 'export_panel.place.case_details',
-      { detail: translate('hi', 'export_panel.check.earlier_petition') });
-    expect(shown).toContain(translate('hi', 'export_panel.check.earlier_petition'));
+    const hi = (key: string, params?: Readonly<Record<string, string | number>>): string => translate('hi', key, params);
+    const word = translate('hi', 'export_panel.check.earlier_petition');
+    const shown = shownLabel('hi', hi, 'Case details, earlier petition');
+    expect(shown).toContain(word);
     expect(shown).not.toContain('earlier petition');
   });
 });
