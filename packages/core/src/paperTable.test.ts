@@ -11,6 +11,7 @@ import { resolveExportRefs } from './exportRefs';
 import { languageSettingsFor } from './draftLanguage';
 import { COURT_TEMPLATE_DATA } from './templateData';
 import { hindiPartyLabel, hindiSideLabel } from './hindiPrint';
+import { hindiFixedLine } from './hindiFixedLines';
 import { causeTitleContextFor } from './causeTitleContext';
 import { isNewPaperLayout } from './paperLayout';
 import { buildDocxParts } from '../../../apps/web/src/export/docxXml';
@@ -273,6 +274,27 @@ const built: Built[] = [];
 const keyOf = (row: Row): string =>
   `${row.id} ${row.lang} ${row.advocate} ${row.answers} template${row.template}`;
 
+// The label words the template prints before a value: a printed line that is only one of these labels has nothing
+// after it. A typed sentence that happens to end in a colon is not a template label.
+const templateLabelPrefixes = (template: CourtTemplateV1): Set<string> => {
+  const out = new Set<string>();
+  const add = (text: string): void => {
+    const match = /^([^:]{1,60}):/.exec(text.trim());
+    if (match === null) return;
+    const prefix = (match[1] as string).trim();
+    out.add(prefix.toLowerCase());
+    const hi = hindiFixedLine(`${prefix}:`, { language: 'hi', hindiLines: true });
+    out.add(hi.replace(/:\s*$/, '').trim().toLowerCase());
+  };
+  const visit = (value: unknown): void => {
+    if (typeof value === 'string') { add(value); return; }
+    if (Array.isArray(value)) { value.forEach(visit); return; }
+    if (value !== null && typeof value === 'object') Object.values(value).forEach(visit);
+  };
+  visit(template);
+  return out;
+};
+
 const faultsOf = (one: Built): string[] => {
   const faults: string[] = [];
   const key = keyOf(one.row);
@@ -310,11 +332,13 @@ const faultsOf = (one: Built): string[] => {
 
   // Printed lines: no blank label, no double line, no empty heading, no wrong side word.
   const BLANK_FILL = /^_{3,}$/;
+  const labelPrefixes = templateLabelPrefixes(one.template);
   const printed = one.lines.map((line) => line.trim()).filter((line) => line !== '');
   for (let at = 0; at < printed.length; at += 1) {
     const line = printed[at] as string;
     if (BLANK_FILL.test(line)) continue;
-    if (/^[^:]{1,60}:\s*$/.test(line)) {
+    const labelMatch = /^([^:]{1,60}):\s*$/.exec(line);
+    if (labelMatch !== null && labelPrefixes.has((labelMatch[1] as string).trim().toLowerCase())) {
       const next = printed[at + 1];
       const nextIsValue = next !== undefined && !BLANK_FILL.test(next) && !/^[^:]{1,60}:\s*$/.test(next)
         && !UNIVERSE.has(normalizeSide(next));
