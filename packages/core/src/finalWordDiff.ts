@@ -271,9 +271,13 @@ const COMMON_HI_WORDS = new Set([
   'निरस्त', 'प्रत्याख्यात', 'निदेश', 'निर्देशित', 'घोषित', 'उद्घोषित', 'निषिद्ध',
 ])
 
-const isNameWord = (token: string): boolean =>
-  /^\p{Lu}/u.test(token) ||
-  (/[\u0900-\u097F]/u.test(token) && !COMMON_HI_WORDS.has(token.toLowerCase()))
+const isLatinName = (token: string): boolean => /^\p{Lu}/u.test(token)
+
+// A Devanagari word is taken for a name only when the change carries at least two unknown
+// Devanagari words (a name in these papers is a name and a surname); a single changed word is
+// ordinary vocabulary and stays folded as other.
+const isHindiNameWord = (token: string): boolean =>
+  /[\u0900-\u097F]/u.test(token) && !COMMON_HI_WORDS.has(token.toLowerCase())
 
 const NUMBER_WORDS = new Set([
   'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve',
@@ -321,14 +325,25 @@ const classify = (
   if (lowTokens.some((token) => NOT_WORDS.has(token))) return { reason: 'not', group: 'check' }
   if (lowTokens.some((token) => SIDE_WORDS.has(token))) return { reason: 'side', group: 'check' }
   if (lowTokens.some((token) => RELIEF_WORDS.has(token))) return { reason: 'relief', group: 'check' }
-  if (rawTokens.some(isNameWord)) return { reason: 'name', group: 'check' }
+  if (rawTokens.some(isLatinName)) return { reason: 'name', group: 'check' }
+  const goneHi = gone.map((token) => cleanToken(token.text)).filter(isHindiNameWord).length
+  const addedHi = added.map((token) => cleanToken(token.text)).filter(isHindiNameWord).length
+  if (goneHi >= 2 || addedHi >= 2) return { reason: 'name', group: 'check' }
   if (numberToken) return { reason: 'number', group: 'check' }
   return { reason: 'other', group: 'other' }
 }
 
 const factToken = (token: string): string => {
-  const clean = cleanToken(token)
-  if (/^\d[\d,]*$/.test(clean)) return clean.replace(/,/g, '')
+  // An amount is compared by its value: a currency mark joined to the figure, a closing dash and
+  // thousands separators do not make a different number, and paise keep their places.
+  const clean = cleanToken(token).replace(/^(?:₹|rs\.?|रु\.?|rupees?|inr)/iu, '')
+  if (/^\d[\d,]*(?:\.\d+)?$/.test(clean)) {
+    const [whole = '', frac] = clean.replace(/,/g, '').split('.')
+    const digits = whole.replace(/^0+(?=\d)/, '')
+    if (frac === undefined) return digits
+    const paise = frac.replace(/0+$/, '')
+    return paise === '' ? digits : `${digits}.${paise}`
+  }
   return clean
 }
 
@@ -416,19 +431,23 @@ export const compareFinalWord = (produced: string, word: string, facts: Confirme
     const key = lineKey(line)
     wordCounts.set(key, (wordCounts.get(key) ?? 0) + 1)
   }
-  const headerKey = producedLines.length > 0 ? lineKey(producedLines[0]!) : ''
   const seen = new Map<string, number>()
   const wordLines: string[] = []
   let lastKeptKey = ''
-  for (const line of wordRaw) {
+  for (let index = 0; index < wordRaw.length; index += 1) {
+    const line = wordRaw[index]!
     const key = lineKey(line)
     const total = wordCounts.get(key) ?? 0
     const allowed = producedCounts.get(key) ?? 0
     const already = seen.get(key) ?? 0
     seen.set(key, already + 1)
-    // A running header repeats the first line the app printed: drop the non-adjacent repeats.
-    const headerRepeat = key !== '' && key === headerKey && lastKeptKey !== key
-    if (headerRepeat && total >= 2 && total > allowed && already >= allowed) continue
+    // A running header sits at the start of a page and repeats across pages: its extra copies are
+    // dropped. A copy at the very end or next to itself is new words and is listed.
+    const next = index + 1 < wordRaw.length ? wordRaw[index + 1]! : null
+    const startsPage = next !== null && lineKey(next) !== key
+    const headerRepeat = key !== '' && key !== lastKeptKey && startsPage
+      && total >= 2 && total > allowed && already >= allowed
+    if (headerRepeat) continue
     wordLines.push(line)
     lastKeptKey = key
   }
