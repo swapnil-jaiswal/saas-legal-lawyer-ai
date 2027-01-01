@@ -63,7 +63,6 @@ export const NO_RESULT_TOOLS: readonly NoResultTool[] = [
     ways: [
       'final_word.not_docx', 'final_word.not_read', 'final_word.too_long', 'final_word.too_large',
       'final_word.locked', 'final_word.old_doc', 'final_word.no_template', 'final_word.no_draft',
-      'final_word.none', 'final_word.references_unchecked', 'final_word.unlike',
     ],
   },
   {
