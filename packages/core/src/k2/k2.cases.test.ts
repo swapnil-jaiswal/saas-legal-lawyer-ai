@@ -144,6 +144,13 @@ describe('K2 cases (1.62.0)', () => {
     }
   });
 
+  it('takes every key from sentence as a complete source sentence', () => {
+    for (const { item, entry } of allEntries()) {
+      expect(entry.from, `${item.id}/${entry.id}`).toMatch(/[.।]$/);
+      expect(entry.from, `${item.id}/${entry.id}`).not.toMatch(/^(To|From|Date|Email|Reference No|Subject):/);
+    }
+  });
+
   it('proves every key from sentence is a substring of its source', () => {
     for (const { item, entry } of allEntries()) {
       expect(entry.from.length, `${item.id}/${entry.id}`).toBeGreaterThan(10);
