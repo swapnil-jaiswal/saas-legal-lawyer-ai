@@ -1,4 +1,5 @@
 // A page chosen black and white by hand while the safe rule keeps it grey: one line and the grey picture beside it.
+import { readFileSync } from 'node:fs';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { translate } from '@arzi/core/i18n';
@@ -85,6 +86,20 @@ describe('a page chosen black and white by hand while kept grey', () => {
   it('shows no such line for a grey page', () => {
     render(card('grey'));
     expect(screen.queryByTestId('scan-kept-grey')).toBeNull();
+  });
+
+  it('shows the line and the grey picture beside it on one line', () => {
+    render(card('black_white'));
+    const line = screen.getByTestId('scan-kept-grey');
+    expect(line.tagName).toBe('DIV');
+    expect(line.className).toContain('scans__kept-grey');
+    const pic = line.querySelector('img');
+    expect(pic?.className).toContain('scans__kept-grey-pic');
+    // The stylesheet is read because the test page does not lay out: one flex line, with a small picture beside the words.
+    const css = readFileSync(new URL('./scans.css', import.meta.url), 'utf8');
+    expect(/\.scans__kept-grey\s*\{[^}]*display:\s*flex/.test(css)).toBe(true);
+    expect(/\.scans__kept-grey-pic\s*\{[^}]*width:\s*auto/.test(css)).toBe(true);
+    expect(/\.scans__kept-grey-pic\s*\{[^}]*max-width:\s*\d+px/.test(css)).toBe(true);
   });
 
   it('shows no line for a page the rule turned black and white, though both previews are the same picture', () => {
