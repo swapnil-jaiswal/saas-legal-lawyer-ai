@@ -57,7 +57,9 @@ export type DocSlot =
 export type DocAnswersRow =
   | { kind: 'heading'; label: string; labelHi: string; newLayoutOnly?: boolean }
   | { kind: 'answer'; question: string; label: string; labelHi: string; newLayoutOnly?: boolean }
-  | { kind: 'date'; field: string; label: string; labelHi: string; newLayoutOnly?: boolean }
+  | { kind: 'date'; field: string; label: string; labelHi: string; newLayoutOnly?: boolean;
+    /** A date row has no question; the optional never keeps an existing heading-or-answer reader compiling. */
+    question?: never }
 /** The table of particulars a paper prints from the advocate's own answers. An answer left empty prints a blank to fill in; in a new draft (paperLayout 2) an unanswered optional row marked newLayoutOnly prints no row and no blank. */
 export interface DocAnswersTable { rows: readonly DocAnswersRow[] }
 
