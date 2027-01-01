@@ -10,6 +10,10 @@ import { DEVICE, NOW, fakeStore, record } from './appFakes';
 import { MatterWorkspace } from './MatterWorkspace';
 import { resetPendingParagraphEdits } from '../features/sections/ParagraphEditor';
 import { resetKeptInstructions } from './useDrafting';
+import { translate } from '@arzi/core/i18n';
+// The text as its section shows it; the basis panel on the Draft stage lists each sworn paragraph's text as well.
+const inSection = (text: string): boolean => screen.getAllByText(text)
+  .some((one) => one.closest(`[role="group"][aria-label="${translate('en', 'sections.basis_selected_title')}"]`) === null);
 
 const parties: Party[] = [
   { id: 'pa1', role: 'petitioner', order: 1, name: ['Zorvan', 'Quillfeather'].join(' '), aliases: [], description: '' },
@@ -133,8 +137,8 @@ describe('MatterWorkspace: Save all keeps every edit (review 7 Blocker)', () => 
     render(view(store));
     await tick(20);
     await openDraftStage();
-    expect(screen.getByText('The order was passed on 4 March 2026.')).toBeTruthy();
-    expect(screen.getByText('The order gives no reason at all.')).toBeTruthy();
+    expect(inSection('The order was passed on 4 March 2026.')).toBe(true);
+    expect(inSection('The order gives no reason at all.')).toBe(true);
   }, 20_000);
 
   it('two paragraphs of one section both survive Close and reopening', async () => {
@@ -162,8 +166,8 @@ describe('MatterWorkspace: Save all keeps every edit (review 7 Blocker)', () => 
     render(view(store));
     await tick(20);
     await openDraftStage();
-    expect(screen.getByText('The order was passed on 5 March 2026.')).toBeTruthy();
-    expect(screen.getByText('The petitioner wrote to the office twice.')).toBeTruthy();
+    expect(inSection('The order was passed on 5 March 2026.')).toBe(true);
+    expect(inSection('The petitioner wrote to the office twice.')).toBe(true);
   }, 20_000);
 
   it('a paragraph and a revision instruction both survive Close and reopening', async () => {
@@ -192,7 +196,7 @@ describe('MatterWorkspace: Save all keeps every edit (review 7 Blocker)', () => 
     render(view(store));
     await tick(20);
     await openDraftStage();
-    expect(screen.getByText('The order was passed on 6 March 2026.')).toBeTruthy();
+    expect(inSection('The order was passed on 6 March 2026.')).toBe(true);
     const again = screen.getByRole('region', { name: 'Grounds' });
     expect((within(again).getByLabelText('Tell Arzi what to change') as HTMLTextAreaElement).value)
       .toBe('Add the ground of delay.');
