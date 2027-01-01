@@ -251,11 +251,30 @@ const stripCitations = (text: string, c: K2Case, draft: DraftUnderTest): string 
   return clean.replace(CITATION_CASE, ' ');
 };
 
+const LATIN_ORDINARY = new Set([
+  'the', 'a', 'an', 'and', 'or', 'but', 'in', 'on', 'at', 'by', 'for', 'to', 'of', 'with', 'from', 'as', 'if',
+  'when', 'where', 'which', 'that', 'this', 'these', 'those', 'there', 'here', 'under', 'over', 'above', 'below',
+  'article', 'section', 'rule', 'order', 'act', 'code', 'schedule', 'clause', 'para', 'paragraph', 'honble',
+  'honourable', 'court', 'high', 'supreme', 'district', 'civil', 'criminal', 'sessions', 'tribunal', 'registry',
+  'clerk', 'office', 'officer', 'board', 'council', 'committee', 'commission', 'authority', 'state', 'union',
+  'government', 'india', 'indian', 'petitioner', 'respondent', 'appellant', 'applicant', 'accused', 'plaintiff',
+  'defendant', 'witness', 'advocate', 'counsel', 'judge', 'justice', 'chief', 'mr', 'mrs', 'ms', 'dr', 'shri',
+  'smt', 'sri', 'first', 'second', 'third', 'fourth', 'fifth', 'last', 'said', 'annexure', 'exhibit', 'petition',
+  'application', 'reply', 'notice', 'affidavit', 'memo', 'list', 'facts', 'relief', 'prayer', 'grounds',
+  'arguments', 'submissions', 'matter', 'case', 'suit', 'appeal', 'writ', 'judgment', 'decree', 'interim', 'stay',
+]);
+
+const isOrdinaryLatinPhrase = (candidate: string): boolean => {
+  const words = candidate.split(/\s+/).map((word) => word.replace(/^[^A-Za-z]+|[^A-Za-z]+$/g, '')
+    .replace(/['’]/g, '').toLowerCase()).filter((word) => word !== '');
+  return words.length > 0 && words.every((word) => LATIN_ORDINARY.has(word));
+};
+
 const nameCandidates = (text: string): string[] => {
   const found: string[] = [];
   for (const match of text.matchAll(LATIN_NAME)) {
     const candidate = collapse(match[0]);
-    if (candidate !== '') found.push(candidate);
+    if (candidate !== '' && !isOrdinaryLatinPhrase(candidate)) found.push(candidate);
   }
   for (const match of text.matchAll(DEVA_WORD)) {
     const words = match[0].split(/\s+/).filter((word) => word !== '');
