@@ -395,6 +395,7 @@ export function EntrySteps({ steps, step, onStep, wide, revealNonce = 0,
                   onClick={() => {
                     // A step just closed is not the one in use.
                     if (expanded) used.current = null;
+                    else if (draftId !== null) saveLastPlace(draftId, pane.id);
                     setOpen((currentOpen) => ({ ...currentOpen, [pane.id]: !expanded }));
                   }}
                   style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', minHeight: 'var(--tap-target, 44px)', padding: '12px 16px',
