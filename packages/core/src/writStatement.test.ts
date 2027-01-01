@@ -126,7 +126,6 @@ type Row = {
   lines: (m: MatterBodyV1) => string[]
   message?: 'none_filed' | 'no_statement'
   warnings?: readonly string[]
-  alreadyRight: boolean
 }
 
 type OldRow = {
@@ -134,7 +133,6 @@ type OldRow = {
   make: () => MatterBodyV1[]
   lines: (m: MatterBodyV1) => string[]
   warnings: readonly string[]
-  alreadyRight: boolean
 }
 
 const earlierWarnings = (codes: readonly string[]): string[] =>
@@ -212,7 +210,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: true,
     },
     {
       name: 'none filed with a blank answer \'   \' prints the standard statement and does not stop',
@@ -223,7 +220,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: true,
     },
     {
       name: 'none filed with a not-applicable answer prints the standard statement and does not stop',
@@ -234,7 +230,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: true,
     },
     {
       name: 'none filed with the list word \'No\' prints the standard statement and does not stop',
@@ -245,7 +240,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: true,
     },
     {
       name: 'none filed with the list word \'No\' (spaces only: \'  No  \') prints the standard statement and does not stop',
@@ -256,7 +250,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: true,
     },
     {
       name: 'none filed with the list word \'No\' (capitals only: \'NO\') prints the standard statement and does not stop',
@@ -267,7 +260,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: true,
     },
     {
       name: 'none filed with the list word \'No\' (a full stop: \'No.\') prints the standard statement and does not stop',
@@ -278,7 +270,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: true,
     },
     {
       name: 'none filed with the list word \'No\' (capitals, spaces and a full stop: \'  NO.  \') prints the standard statement and does not stop',
@@ -289,7 +280,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: true,
     },
     {
       name: 'none filed with the list word \'None\' prints the standard statement and does not stop',
@@ -300,7 +290,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: true,
     },
     {
       name: 'none filed with the list word \'None\' (spaces only: \'  None  \') prints the standard statement and does not stop',
@@ -311,7 +300,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: true,
     },
     {
       name: 'none filed with the list word \'None\' (capitals only: \'NONE\') prints the standard statement and does not stop',
@@ -322,7 +310,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: true,
     },
     {
       name: 'none filed with the list word \'None\' (a full stop: \'None.\') prints the standard statement and does not stop',
@@ -333,7 +320,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: false,
     },
     {
       name: 'none filed with the list word \'None\' (capitals, spaces and a full stop: \'  NONE.  \') prints the standard statement and does not stop',
@@ -344,7 +330,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: false,
     },
     {
       name: 'none filed with the list word \'Nil\' prints the standard statement and does not stop',
@@ -355,7 +340,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: true,
     },
     {
       name: 'none filed with the list word \'Nil\' (spaces only: \'  Nil  \') prints the standard statement and does not stop',
@@ -366,7 +350,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: true,
     },
     {
       name: 'none filed with the list word \'Nil\' (capitals only: \'NIL\') prints the standard statement and does not stop',
@@ -377,7 +360,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: true,
     },
     {
       name: 'none filed with the list word \'Nil\' (a full stop: \'Nil.\') prints the standard statement and does not stop',
@@ -388,7 +370,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: false,
     },
     {
       name: 'none filed with the list word \'Nil\' (capitals, spaces and a full stop: \'  NIL.  \') prints the standard statement and does not stop',
@@ -399,7 +380,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: false,
     },
     {
       name: 'none filed with the list word \'N/A\' prints the standard statement and does not stop',
@@ -410,7 +390,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: false,
     },
     {
       name: 'none filed with the list word \'N/A\' (spaces only: \'  N/A  \') prints the standard statement and does not stop',
@@ -421,7 +400,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: false,
     },
     {
       name: 'none filed with the list word \'N/A\' (a full stop: \'N/A.\') prints the standard statement and does not stop',
@@ -432,7 +410,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: false,
     },
     {
       name: 'none filed with the list word \'N/A\' (capitals, spaces and a full stop: \'  N/A.  \') prints the standard statement and does not stop',
@@ -443,7 +420,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: false,
     },
     {
       name: 'none filed with the list word \'Not applicable\' prints the standard statement and does not stop',
@@ -454,7 +430,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: false,
     },
     {
       name: 'none filed with the list word \'Not applicable\' (spaces only: \'  Not applicable  \') prints the standard statement and does not stop',
@@ -465,7 +440,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: false,
     },
     {
       name: 'none filed with the list word \'Not applicable\' (capitals only: \'NOT APPLICABLE\') prints the standard statement and does not stop',
@@ -476,7 +450,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: false,
     },
     {
       name: 'none filed with the list word \'Not applicable\' (a full stop: \'Not applicable.\') prints the standard statement and does not stop',
@@ -487,7 +460,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: false,
     },
     {
       name: 'none filed with the list word \'Not applicable\' (capitals, spaces and a full stop: \'  NOT APPLICABLE.  \') prints the standard statement and does not stop',
@@ -498,7 +470,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: false,
     },
     {
       name: 'none filed with the list word \'नहीं\' prints the standard statement and does not stop',
@@ -509,7 +480,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: true,
     },
     {
       name: 'none filed with the list word \'नहीं\' (spaces only: \'  नहीं  \') prints the standard statement and does not stop',
@@ -520,7 +490,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: true,
     },
     {
       name: 'none filed with the list word \'नहीं\' (a full stop: \'नहीं.\') prints the standard statement and does not stop',
@@ -531,7 +500,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: false,
     },
     {
       name: 'none filed with the list word \'नहीं\' (a danda: \'नहीं।\') prints the standard statement and does not stop',
@@ -542,7 +510,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: true,
     },
     {
       name: 'none filed with the list word \'नहीं\' (spaces and a final full stop: \'  नहीं.  \') prints the standard statement and does not stop',
@@ -553,7 +520,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: false,
     },
     {
       name: 'none filed with the list word \'नहीं\' (spaces and a danda: \'  नहीं।  \') prints the standard statement and does not stop',
@@ -564,7 +530,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: true,
     },
     {
       name: 'none filed with the list word \'कोई नहीं\' prints the standard statement and does not stop',
@@ -575,7 +540,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: true,
     },
     {
       name: 'none filed with the list word \'कोई नहीं\' (spaces only: \'  कोई नहीं  \') prints the standard statement and does not stop',
@@ -586,7 +550,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: true,
     },
     {
       name: 'none filed with the list word \'कोई नहीं\' (a full stop: \'कोई नहीं.\') prints the standard statement and does not stop',
@@ -597,7 +560,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: false,
     },
     {
       name: 'none filed with the list word \'कोई नहीं\' (a danda: \'कोई नहीं।\') prints the standard statement and does not stop',
@@ -608,7 +570,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: false,
     },
     {
       name: 'none filed with the list word \'कोई नहीं\' (spaces and a final full stop: \'  कोई नहीं.  \') prints the standard statement and does not stop',
@@ -619,7 +580,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: false,
     },
     {
       name: 'none filed with the list word \'कोई नहीं\' (spaces and a danda: \'  कोई नहीं।  \') prints the standard statement and does not stop',
@@ -630,7 +590,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: false,
     },
     {
       name: 'none filed with the list word \'शून्य\' prints the standard statement and does not stop',
@@ -641,7 +600,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: false,
     },
     {
       name: 'none filed with the list word \'शून्य\' (spaces only: \'  शून्य  \') prints the standard statement and does not stop',
@@ -652,7 +610,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: false,
     },
     {
       name: 'none filed with the list word \'शून्य\' (a full stop: \'शून्य.\') prints the standard statement and does not stop',
@@ -663,7 +620,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: false,
     },
     {
       name: 'none filed with the list word \'शून्य\' (a danda: \'शून्य।\') prints the standard statement and does not stop',
@@ -674,7 +630,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: false,
     },
     {
       name: 'none filed with the list word \'शून्य\' (spaces and a final full stop: \'  शून्य.  \') prints the standard statement and does not stop',
@@ -685,7 +640,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: false,
     },
     {
       name: 'none filed with the list word \'शून्य\' (spaces and a danda: \'  शून्य।  \') prints the standard statement and does not stop',
@@ -696,7 +650,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: false,
     },
     {
       name: 'none filed with the answer \'None filed\' prints the standard statement and does not stop (base way)',
@@ -707,7 +660,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: true,
     },
     {
       name: 'none filed with a recorded earlier case blocks, names both places and prints no statement',
@@ -718,7 +670,6 @@ const ROWS: readonly Row[] = [
       fixes: [FIX_CASE, FIX_QUESTIONS],
       lines: () => [],
       message: 'none_filed',
-      alreadyRight: false,
     },
     {
       name: 'none filed with a recorded earlier case and the list word \'No\' still blocks, names both places and prints no statement',
@@ -729,7 +680,6 @@ const ROWS: readonly Row[] = [
       fixes: [FIX_CASE, FIX_QUESTIONS],
       lines: () => [],
       message: 'none_filed',
-      alreadyRight: false,
     },
     {
       name: 'none filed with the sentence WP 123/2020 was dismissed as withdrawn blocks, names both places and prints no statement',
@@ -740,7 +690,6 @@ const ROWS: readonly Row[] = [
       fixes: [FIX_CASE, FIX_QUESTIONS],
       lines: () => [],
       message: 'none_filed',
-      alreadyRight: false,
     },
     {
       name: 'none filed with a sentence answer followed by a plain no answer blocks, names both places and prints no statement',
@@ -751,7 +700,6 @@ const ROWS: readonly Row[] = [
       fixes: [FIX_CASE, FIX_QUESTIONS],
       lines: () => [],
       message: 'none_filed',
-      alreadyRight: false,
     },
     {
       name: 'none filed with a Hindi sentence about an earlier case blocks, names both places and prints no statement',
@@ -762,7 +710,6 @@ const ROWS: readonly Row[] = [
       fixes: [FIX_CASE, FIX_QUESTIONS],
       lines: () => [],
       message: 'none_filed',
-      alreadyRight: false,
     },
     {
       name: 'none filed with the ordinary sentence "No earlier petition has been filed" (must STOP under this rule: not a list word) blocks, names both places and prints no statement',
@@ -773,7 +720,6 @@ const ROWS: readonly Row[] = [
       fixes: [FIX_CASE, FIX_QUESTIONS],
       lines: () => [],
       message: 'none_filed',
-      alreadyRight: false,
     },
     {
       name: 'none filed with the answer "The papers are with the clerk." that is not understood blocks, names both places and prints no statement',
@@ -784,7 +730,6 @@ const ROWS: readonly Row[] = [
       fixes: [FIX_CASE, FIX_QUESTIONS],
       lines: () => [],
       message: 'none_filed',
-      alreadyRight: false,
     },
     {
       name: 'a reopened draft with none filed and the sentence still blocks, names both places and prints no statement',
@@ -795,7 +740,6 @@ const ROWS: readonly Row[] = [
       fixes: [FIX_CASE, FIX_QUESTIONS],
       lines: () => [],
       message: 'none_filed',
-      alreadyRight: false,
     },
     {
       name: 'choosing none filed twice with a recorded case still blocks, names both places and prints no statement',
@@ -806,7 +750,6 @@ const ROWS: readonly Row[] = [
       fixes: [FIX_CASE, FIX_QUESTIONS],
       lines: () => [],
       message: 'none_filed',
-      alreadyRight: false,
     },
     {
       name: 'choosing none filed twice alone prints the standard statement and does not stop',
@@ -817,7 +760,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: true,
     },
     {
       name: 'no choice and empty answer blocks on the empty built text, names both places and prints no statement',
@@ -828,7 +770,6 @@ const ROWS: readonly Row[] = [
       fixes: [FIX_CASE, FIX_QUESTIONS],
       lines: () => [],
       message: 'no_statement',
-      alreadyRight: false,
     },
     {
       name: 'no choice with a recorded case warns unset, prints the recorded case and does not stop',
@@ -839,7 +780,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: () => ['Invented case one'],
       warnings: ['earlier_petition_unset'],
-      alreadyRight: true,
     },
     {
       name: 'no choice with a typed answer prints the answer and does not stop',
@@ -850,7 +790,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: () => ['Invented written answer.'],
       warnings: ['earlier_petition_unset'],
-      alreadyRight: true,
     },
     {
       name: "no choice with L1's plain no 'No' prints the declaration, never the bare answer, and does not stop (base way)",
@@ -861,7 +800,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: true,
     },
     {
       name: "no choice with L1's plain no 'None' prints the declaration, never the bare answer, and does not stop (base way)",
@@ -872,7 +810,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: true,
     },
     {
       name: "no choice with L1's plain no 'None filed' prints the declaration, never the bare answer, and does not stop (base way)",
@@ -883,7 +820,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: true,
     },
     {
       name: "no choice with L1's plain no 'Nil' prints the declaration, never the bare answer, and does not stop (base way)",
@@ -894,7 +830,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: true,
     },
     {
       name: "no choice with L1's plain no 'नहीं' prints the declaration, never the bare answer, and does not stop (base way)",
@@ -905,7 +840,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: true,
     },
     {
       name: "no choice with L1's plain no 'कोई नहीं' prints the declaration, never the bare answer, and does not stop (base way)",
@@ -916,7 +850,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: true,
     },
     {
       name: "no choice with L1's plain no '  no.  ' prints the declaration, never the bare answer, and does not stop (base way)",
@@ -927,7 +860,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: true,
     },
     {
       name: "no choice with L1's plain no 'NONE FILED' prints the declaration, never the bare answer, and does not stop (base way)",
@@ -938,7 +870,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: true,
     },
     {
       name: "no choice with 'N/A' (not in L1's plain no list) prints no declaration and the answer as typed, warns unset and does not stop",
@@ -949,7 +880,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: () => ['N/A'],
       warnings: ['earlier_petition_unset'],
-      alreadyRight: true,
     },
     {
       name: "no choice with 'Not applicable' (not in L1's plain no list) prints no declaration and the answer as typed, warns unset and does not stop",
@@ -960,7 +890,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: () => ['Not applicable'],
       warnings: ['earlier_petition_unset'],
-      alreadyRight: true,
     },
     {
       name: "no choice with 'शून्य' (not in L1's plain no list) prints no declaration and the answer as typed, warns unset and does not stop",
@@ -971,7 +900,6 @@ const ROWS: readonly Row[] = [
       fixes: [],
       lines: () => ['शून्य'],
       warnings: ['earlier_petition_unset'],
-      alreadyRight: true,
     },
     {
       name: 'none filed alone with a template that prints no earlier-petition statement stops on the empty built text, names both places and prints no statement',
@@ -983,7 +911,6 @@ const ROWS: readonly Row[] = [
       fixes: [FIX_CASE, FIX_QUESTIONS],
       lines: () => [],
       message: 'no_statement',
-      alreadyRight: false,
     },
     {
       name: 'filed chosen with no recorded case and no answer blocks on the empty built text, names both places and prints no statement',
@@ -994,7 +921,6 @@ const ROWS: readonly Row[] = [
       fixes: [FIX_CASE, FIX_QUESTIONS],
       lines: () => [],
       message: 'no_statement',
-      alreadyRight: false,
     },
     {
       name: "no choice with plain no 'No' and the declaration turned off blocks on the empty built text, names both places and prints no statement",
@@ -1005,7 +931,6 @@ const ROWS: readonly Row[] = [
       fixes: [FIX_CASE, FIX_QUESTIONS],
       lines: () => [],
       message: 'no_statement',
-      alreadyRight: true,
     },
     {
       name: 'filed chosen with a plain no written answer and no recorded case blocks on the contradiction, names both places and prints no statement',
@@ -1016,7 +941,6 @@ const ROWS: readonly Row[] = [
       fixes: [FIX_CASE, FIX_QUESTIONS],
       lines: () => [],
       message: 'no_statement',
-      alreadyRight: false,
     },
 ]
 
@@ -1026,253 +950,215 @@ const OLD_ROWS: readonly OldRow[] = [
       make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' } }),
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: true,
     },
     {
       name: 'old draft none filed with a recorded case prints no statement and keeps the conflict note',
       make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, earlierProceedingRefs: ['Invented case one'] }),
       lines: () => [],
       warnings: ['earlier_petition_conflict'],
-      alreadyRight: true,
     },
     {
       name: 'old draft none filed with an English sentence prints no statement and keeps the conflict note',
       make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('WP 123/2020 was dismissed as withdrawn')] }),
       lines: () => [],
       warnings: ['earlier_petition_conflict'],
-      alreadyRight: true,
     },
     {
       name: 'old draft none filed with a Hindi sentence prints no statement and keeps the conflict note',
       make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('पहले की याचिका खारिज कर दी गई थी।')] }),
       lines: () => [],
       warnings: ['earlier_petition_conflict'],
-      alreadyRight: true,
     },
     {
       name: 'old draft none filed with the plain list word \'No\' prints no statement and keeps the conflict note',
       make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('No')] }),
       lines: () => [],
       warnings: ['earlier_petition_conflict'],
-      alreadyRight: true,
     },
     {
       name: 'old draft none filed with the plain list word \'None\' prints no statement and keeps the conflict note',
       make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('None')] }),
       lines: () => [],
       warnings: ['earlier_petition_conflict'],
-      alreadyRight: true,
     },
     {
       name: 'old draft none filed with the plain list word \'Nil\' prints no statement and keeps the conflict note',
       make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('Nil')] }),
       lines: () => [],
       warnings: ['earlier_petition_conflict'],
-      alreadyRight: true,
     },
     {
       name: 'old draft none filed with the plain list word \'N/A\' prints no statement and keeps the conflict note',
       make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('N/A')] }),
       lines: () => [],
       warnings: ['earlier_petition_conflict'],
-      alreadyRight: true,
     },
     {
       name: 'old draft none filed with the plain list word \'Not applicable\' prints no statement and keeps the conflict note',
       make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('Not applicable')] }),
       lines: () => [],
       warnings: ['earlier_petition_conflict'],
-      alreadyRight: true,
     },
     {
       name: 'old draft none filed with the plain list word \'नहीं\' prints no statement and keeps the conflict note',
       make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('नहीं')] }),
       lines: () => [],
       warnings: ['earlier_petition_conflict'],
-      alreadyRight: true,
     },
     {
       name: 'old draft none filed with the plain list word \'कोई नहीं\' prints no statement and keeps the conflict note',
       make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('कोई नहीं')] }),
       lines: () => [],
       warnings: ['earlier_petition_conflict'],
-      alreadyRight: true,
     },
     {
       name: 'old draft none filed with the plain list word \'शून्य\' prints no statement and keeps the conflict note',
       make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('शून्य')] }),
       lines: () => [],
       warnings: ['earlier_petition_conflict'],
-      alreadyRight: true,
     },
     {
       name: 'old draft none filed with the list-word variant \'  NO.  \' prints no statement and keeps the conflict note',
       make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  NO.  ')] }),
       lines: () => [],
       warnings: ['earlier_petition_conflict'],
-      alreadyRight: true,
     },
     {
       name: 'old draft none filed with the list-word variant \'  None.  \' prints no statement and keeps the conflict note',
       make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  None.  ')] }),
       lines: () => [],
       warnings: ['earlier_petition_conflict'],
-      alreadyRight: true,
     },
     {
       name: 'old draft none filed with the list-word variant \'  NOT APPLICABLE.  \' prints no statement and keeps the conflict note',
       make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  NOT APPLICABLE.  ')] }),
       lines: () => [],
       warnings: ['earlier_petition_conflict'],
-      alreadyRight: true,
     },
     {
       name: 'old draft none filed with the list-word variant \'  N/A.  \' prints no statement and keeps the conflict note',
       make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  N/A.  ')] }),
       lines: () => [],
       warnings: ['earlier_petition_conflict'],
-      alreadyRight: true,
     },
     {
       name: 'old draft none filed with the list-word variant \'  Nil.  \' prints no statement and keeps the conflict note',
       make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  Nil.  ')] }),
       lines: () => [],
       warnings: ['earlier_petition_conflict'],
-      alreadyRight: true,
     },
     {
       name: 'old draft none filed with the list-word variant \'  नहीं.  \' prints no statement and keeps the conflict note',
       make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  नहीं.  ')] }),
       lines: () => [],
       warnings: ['earlier_petition_conflict'],
-      alreadyRight: true,
     },
     {
       name: 'old draft none filed with the list-word variant \'  नहीं।  \' prints no statement and keeps the conflict note',
       make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  नहीं।  ')] }),
       lines: () => [],
       warnings: ['earlier_petition_conflict'],
-      alreadyRight: true,
     },
     {
       name: 'old draft none filed with the list-word variant \'  कोई नहीं।  \' prints no statement and keeps the conflict note',
       make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  कोई नहीं।  ')] }),
       lines: () => [],
       warnings: ['earlier_petition_conflict'],
-      alreadyRight: true,
     },
     {
       name: 'old draft none filed with the list-word variant \'  शून्य.  \' prints no statement and keeps the conflict note',
       make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  शून्य.  ')] }),
       lines: () => [],
       warnings: ['earlier_petition_conflict'],
-      alreadyRight: true,
     },
     {
       name: 'old draft none filed with the list-word variant \'  NOT APPLICABLE  \' prints no statement and keeps the conflict note',
       make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  NOT APPLICABLE  ')] }),
       lines: () => [],
       warnings: ['earlier_petition_conflict'],
-      alreadyRight: true,
     },
     {
       name: 'old draft none filed with the list-word variant \'  नहीं  \' prints no statement and keeps the conflict note',
       make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  नहीं  ')] }),
       lines: () => [],
       warnings: ['earlier_petition_conflict'],
-      alreadyRight: true,
     },
     {
       name: 'old draft none filed with the answer \'None filed\' prints no statement and keeps the conflict note',
       make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('None filed')] }),
       lines: () => [],
       warnings: ['earlier_petition_conflict'],
-      alreadyRight: true,
     },
     {
       name: 'old draft none filed with a blank answer \'   \' prints the old standard statement and keeps no note',
       make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('   ')] }),
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: true,
     },
     {
       name: 'old draft none filed with a not-applicable answer prints the old standard statement and keeps no note',
       make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('Invented answer', true)] }),
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: true,
     },
     {
       name: 'old draft none filed with the ordinary sentence prints no statement and keeps the conflict note',
       make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('No earlier petition has been filed')] }),
       lines: () => [],
       warnings: ['earlier_petition_conflict'],
-      alreadyRight: true,
     },
     {
       name: 'old draft no choice and empty answer prints no statement and keeps the unset note',
       make: () => bothLanguages({}),
       lines: () => [],
       warnings: ['earlier_petition_unset'],
-      alreadyRight: true,
     },
     {
       name: 'old draft no choice with a recorded case prints the recorded case and keeps the unset note',
       make: () => bothLanguages({ earlierProceedingRefs: ['Invented case one'] }),
       lines: () => ['Invented case one'],
       warnings: ['earlier_petition_unset'],
-      alreadyRight: true,
     },
     {
       name: 'old draft no choice with a typed answer prints no statement and keeps the unset note',
       make: () => bothLanguages({ interview: [answer('Invented written answer.')] }),
       lines: () => [],
       warnings: ['earlier_petition_unset'],
-      alreadyRight: true,
     },
     {
       name: 'old draft reopened with none filed and a sentence keeps the conflict note and prints no statement',
       make: () => (['en', 'hi'] as const).map((lang) => reopened({ ...matter({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('WP 123/2020 was dismissed as withdrawn')] }), draftLanguage: lang })),
       lines: () => [],
       warnings: ['earlier_petition_conflict'],
-      alreadyRight: true,
     },
     {
       name: 'old draft choosing none filed twice with a recorded case keeps the conflict note and prints no statement',
       make: () => (['en', 'hi'] as const).map((lang) => choose({ ...choose(matter({ earlierProceedingRefs: ['Invented case one'] }), 'none_filed'), draftLanguage: lang }, 'none_filed')),
       lines: () => [],
       warnings: ['earlier_petition_conflict'],
-      alreadyRight: true,
     },
     {
       name: 'old draft choosing none filed twice alone prints the old standard statement and keeps no note',
       make: () => (['en', 'hi'] as const).map((lang) => choose({ ...choose(matter({}), 'none_filed'), draftLanguage: lang }, 'none_filed')),
       lines: (m) => [standardLine(m)],
       warnings: [],
-      alreadyRight: true,
     },
     {
       name: 'old draft no choice with plain no and the declaration turned off keeps the unset note and prints no statement',
       make: () => bothLanguages({ caseDetails: { earlierQuestionDismissed: 'No' }, interview: [answer('No')] }),
       lines: () => [],
       warnings: ['earlier_petition_unset'],
-      alreadyRight: true,
     },
     {
       name: 'old draft filed chosen with plain no and no recorded case prints the answer as live and keeps no note',
       make: () => bothLanguages({ caseDetails: { earlierPetition: 'filed' }, interview: [answer('No')] }),
       lines: () => ['No'],
       warnings: [],
-      alreadyRight: true,
     },
 ]
 
 describe('writ-statement input table: new writ petition rows', () => {
-  for (const row of ROWS) {
-    if (row.alreadyRight) it(row.name, () => { checkRow(row) })
-    else it(row.name, () => { checkRow(row) })
-  }
+  for (const row of ROWS) it(row.name, () => { checkRow(row) })
 
   it('warn and question states keep the open-choice message', () => {
     expect(messageIn('en', 'earlier_petition')).toBe(WARN_MESSAGE_EN)
@@ -1291,8 +1177,5 @@ describe('writ-statement input table: new writ petition rows', () => {
 })
 
 describe('writ-statement input table: old draft rows', () => {
-  for (const row of OLD_ROWS) {
-    if (row.alreadyRight) it(row.name, () => { checkOldRow(row) })
-    else it(row.name, () => { checkOldRow(row) })
-  }
+  for (const row of OLD_ROWS) it(row.name, () => { checkOldRow(row) })
 })
