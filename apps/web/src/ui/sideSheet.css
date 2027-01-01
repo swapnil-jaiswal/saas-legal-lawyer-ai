@@ -15,15 +15,13 @@
   max-width: 100vw;
   background: var(--card);
   border-inline-start: 1px solid var(--line);
-  /* It is uncovered from the edge where it stands. Sliding in moved its buttons under the pointer: a press in the first moments began
-     on one button and ended on the next, and was lost. */
-  animation: side-sheet-uncover 140ms ease-out backwards;
+  /* It stands complete from its first frame and only its shadow grows in. A sheet that slid moved its buttons under the
+     pointer; one that was uncovered let a press fall through to the page beneath. */
+  animation: side-sheet-shadow-in 140ms ease-out backwards;
 }
 
-/* The last step leaves room on the left for the sheet's shadow. */
-@keyframes side-sheet-uncover {
-  from { clip-path: inset(0 0 0 100%); }
-  to { clip-path: inset(0 0 0 -40px); }
+@keyframes side-sheet-shadow-in {
+  from { box-shadow: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -327,9 +327,9 @@ describe('sideSheet.css', () => {
     expect(css).toMatch(/\.side-sheet\s*\{[^}]*inset-inline-end:\s*0/);
     expect(css).toMatch(/\.side-sheet\s*\{[^}]*background:\s*var\(--card\)/);
     expect(css).toMatch(/\.side-sheet\s*\{[^}]*border-inline-start:\s*1px solid var\(--line\)/);
-    expect(css).toMatch(/animation:\s*side-sheet-uncover 140ms/);
+    expect(css).toMatch(/animation:\s*side-sheet-shadow-in 140ms/);
     // Nothing of the sheet moves while it opens, so a press in the first moments stays on its button.
-    expect(css.replace(/\/\*[\s\S]*?\*\//g, '')).not.toMatch(/translate|transform/);
+    expect(css.replace(/\/\*[\s\S]*?\*\//g, '')).not.toMatch(/translate|transform|clip-path|opacity/);
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*?\.side-sheet\s*\{\s*animation:\s*none;/);
     expect(css).toMatch(/@media \(max-width: 1023\.98px\)\s*\{[\s\S]*?\.side-sheet/);
     // The Close button keeps a 44 px target.
