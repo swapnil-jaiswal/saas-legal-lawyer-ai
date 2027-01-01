@@ -1,5 +1,17 @@
 # L2 ready pieces
 
+## 1 Jan 8:10 AM IST: l2/ready-next-1590a 903b4268 (on main 36a673a4), WAITS FOR T8 AND T9
+Joined by script, each head's own commits only, pins restored from main (identical), privacy 0 findings over 68 commits.
+Joined (17): t7-failed-saves, g7-drive-two-devices, g8-safe-content, k4-revise-keeps-marks, fl3-hooks, a5-word-names, h8-formats-check,
+k3-reading-too-large, release-check-heap-fix, a7-copy-case, a4-number-run, b6-walk-phone, j12-start-keyboard, dates-table, r-appeal-bench,
+j3-judgments-search (and t6-buttons-land is already in main).
+Whole unit suite in 60 batches of 40 (release-check left out): 32,069 passed, 0 failed; one timing retry in App.scrollPlace.test.tsx.
+Main 36a673a4 itself: no failures either in the 19 earlier base failures.
+Coming onto this branch (DeepSeek, one piece each): jn-e1, jn-b7-return-visit, jn-b7-after-download, jn-c4, jn-n3, jn-b1 (conflicts),
+jn-a1-tests (tests only), jn-t5-on-main (paper table: 920 layout faults on main, sorted into out-of-date vs real).
+Left out (1.60.0): speed-core, e6, e7, e8, b9 (guide last), a3-1908, b2, b12, the two rp-fv3 upgrade heads, d1 and e9 (if main reads the answers itself).
+Repairs building on main: fx1590a-n106, fx1590a-hia, fx1590a-parties, fx1590a-writ, fx1590a-batch. Checks first: T8 empty-each, T9 no-result-says-why.
+
 **L2 workers running: 0, waiting: 0 (at 31 Dec 06:11 AM IST).** 
 
 ## 31 Dec 6:00 PM IST: TOUCHES L1 FILES (1.59.0)
