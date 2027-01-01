@@ -8,7 +8,7 @@ import { paragraphLabels } from './paragraphLabels';
 import { buildPart } from './parts';
 import { buildIndexPlan } from './indexPlan';
 import { resolveExportRefs } from './exportRefs';
-import { languageSettingsFor } from './draftLanguage';
+import { HINDI_SETTINGS_DATA, languageSettingsFor, parseLanguageSettings } from './draftLanguage';
 import { COURT_TEMPLATE_DATA } from './templateData';
 import { hindiPartyLabel, hindiSideLabel } from './hindiPrint';
 import { hindiFixedLine } from './hindiFixedLines';
@@ -473,6 +473,19 @@ describe('the paper table: every type, both languages, with and without an advoc
       template: oldEnglish.template, lang: 'en' });
     expect(xmlFaults.some((fault) => fault.includes('styles complex-script font'))).toBe(true);
   }, 120000);
+
+  it('reads the shipped complex-script font from the language settings data', async () => {
+    const parsed = parseLanguageSettings(HINDI_SETTINGS_DATA);
+    expect(parsed.ok).toBe(true);
+    const shipped = parsed.ok ? parsed.settings.complexScriptFont : '';
+    const helper = await import('../test-support/docxXmlCheck') as {
+      complexScriptFontFor?: (lang: 'en' | 'hi', newPaper: boolean, templateFont: string) => string;
+    };
+    expect(typeof helper.complexScriptFontFor).toBe('function');
+    expect(helper.complexScriptFontFor?.('hi', true, 'Invented Template Font')).toBe(shipped);
+    expect(helper.complexScriptFontFor?.('en', false, 'Invented Template Font')).toBe(shipped);
+    expect(helper.complexScriptFontFor?.('en', true, 'Invented Template Font')).toBe('Invented Template Font');
+  });
 
   it('decodes each escaped attribute text once', () => {
     expect(attrsOf('<x a="A &amp;lt; B"/>').a).toBe('A &lt; B');
