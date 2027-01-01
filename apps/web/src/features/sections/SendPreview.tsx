@@ -8,6 +8,9 @@ import { MAX_POSSIBLE_NAME_MARKS } from '@arzi/core/possibleNames';
 import { previewMask } from '@arzi/core/masking';
 import type { PrintedLabelSource } from '@arzi/core/contextRefs';
 import { screenDateBy } from '@arzi/core/screenDate';
+import type { DocTypeDefinition } from '@arzi/core/doctype';
+import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
+import { V1_DEFINITIONS } from '@arzi/core/doctypes/v1';
 import { CheckedTick, useChecked } from '../matter/CheckedTick';
 import { HiddenWordsNotice, VisibleNameNotice, problemKeys, warningKeys, type HideNamePartProps } from '../matter/MaskPreview';
 import { textOfBody } from '../../drafting/bodyText';
@@ -75,20 +78,53 @@ const todayInBody = (json: string): string | null => {
   }
 };
 
-/** True when the request body carries the drafted text of another section as its context: the preview is then for
- *  the second section of a draft or a later one, never the first. Read from the body itself, so the sheet needs no
- *  section list of its own. */
+/** The definition a request body belongs to: its docType when it carries one, else the version 1 definition
+ *  that holds its section. Null when the body names no section this build has a definition for. */
+const definitionOfBody = (parsed: Record<string, unknown>): DocTypeDefinition | null => {
+  const sectionId = parsed.sectionId;
+  if (typeof sectionId !== 'string' || sectionId.trim() === '') return null;
+  const docType = parsed.docType;
+  const pool = typeof docType === 'string' && docType.trim() !== ''
+    ? ALL_DEFINITIONS.filter((one) => one.id === docType)
+    : V1_DEFINITIONS;
+  return pool.find((one) => one.sections.some((section) => section.key === sectionId)) ?? null;
+};
+
+/** The model sections of one definition in the order a draft takes them: each after the model sections it
+ *  reads as context, earlier definition row first among those ready together (the order Draft all follows). */
+const modelSectionOrder = (definition: DocTypeDefinition): string[] => {
+  const model = definition.sections.filter((section) => section.source === 'model');
+  const keys = new Set(model.map((section) => section.key));
+  const remaining = model.map((section, index) => ({
+    key: section.key, index, weight: section.contextFrom.length,
+    deps: section.contextFrom.filter((dep) => keys.has(dep) && dep !== section.key),
+  }));
+  const out: string[] = [];
+  while (remaining.length > 0) {
+    const ready = remaining.filter((one) => one.deps.every((dep) => out.includes(dep)));
+    if (ready.length === 0) break;
+    ready.sort((a, b) => a.weight - b.weight || a.index - b.index);
+    const next = ready[0]!;
+    out.push(next.key);
+    remaining.splice(remaining.indexOf(next), 1);
+  }
+  for (const section of remaining) out.push(section.key);
+  return out;
+};
+
+/** True when the request body asks for a section after the first section of its draft: the second section or
+ *  a later one. The section's place in its document decides it, read from the body's own docType and sectionId,
+ *  never whether its context happens to hold text. Read from the body itself, so the sheet needs no section list
+ *  of its own. */
 const carriesEarlierSection = (json: string): boolean => {
   try {
     const parsed: unknown = JSON.parse(json);
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return false;
-    const context = (parsed as Record<string, unknown>).context;
-    if (!Array.isArray(context)) return false;
-    return context.some((one) => typeof one === 'object' && one !== null
-      && Array.isArray((one as Record<string, unknown>).paragraphs)
-      && ((one as Record<string, unknown>).paragraphs as unknown[]).some((p) => typeof p === 'object' && p !== null
-        && typeof (p as Record<string, unknown>).text === 'string'
-        && ((p as Record<string, unknown>).text as string).trim() !== ''));
+    const record = parsed as Record<string, unknown>;
+    const definition = definitionOfBody(record);
+    if (definition === null) return false;
+    const order = modelSectionOrder(definition);
+    return order.indexOf(record.sectionId as string) > 0;
   } catch {
     return false;
   }

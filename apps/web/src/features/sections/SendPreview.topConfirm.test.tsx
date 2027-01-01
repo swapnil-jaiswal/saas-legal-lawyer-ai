@@ -36,7 +36,7 @@ const FIRST_SECTION = bodyOf('facts');
 // The second section: its request carries the drafted Facts as its context.
 const SECOND_SECTION = bodyOf('grounds');
 const withContext = (context: unknown): string => JSON.stringify({
-  task: 'draft_section', matterId: 'd-1', requestId: 'r-1', sectionId: 'grounds', context,
+  task: 'draft_section', matterId: 'd-1', requestId: 'r-1', sectionId: 'facts', context,
 });
 
 const confirmButtons = (): HTMLButtonElement[] => Array.from(document.querySelectorAll<HTMLButtonElement>('button'))
