@@ -15,10 +15,18 @@ export const K5_QUESTIONS: K5Question[] = [
 
 export type K5Order = K5Request['order'];
 
-function promptFor(caseId: string, question: K5Question, x: string, y: string): string {
+type K5CaseInfo = Pick<K2Case, 'id' | 'source'> & Partial<Pick<K2Case, 'allowedLaw'>>;
+
+function promptFor(c: K5CaseInfo, question: K5Question, x: string, y: string): string {
+  const lawLines = question.id === 'q4-law' && c.allowedLaw && c.allowedLaw.length > 0
+    ? ['Provisions and authorities supplied:', ...c.allowedLaw]
+    : [];
   return [
     'You are judging two drafts of one paper against a single question.',
-    `Case reference: ${caseId}`,
+    `Case reference: ${c.id}`,
+    'Case source:',
+    c.source,
+    ...lawLines,
     `Question: ${question.text}`,
     '',
     '--- Draft X ---',
@@ -40,7 +48,7 @@ function promptFor(caseId: string, question: K5Question, x: string, y: string): 
 }
 
 export function buildRequest(
-  c: Pick<K2Case, 'id'>,
+  c: K5CaseInfo,
   question: K5Question,
   x: string,
   y: string,
@@ -52,7 +60,7 @@ export function buildRequest(
     order,
     x,
     y,
-    prompt: promptFor(c.id, question, x, y),
+    prompt: promptFor(c, question, x, y),
   };
 }
 
