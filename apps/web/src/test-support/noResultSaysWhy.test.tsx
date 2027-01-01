@@ -126,8 +126,8 @@ describe('T9: cheque dates gives no result for a reason', () => {
   })
 })
 
-describe('T9: defects found while writing the table', () => {
-  it.fails('DEFECT: judgment search pressed with empty words sends the empty query and shows no message asking for words (reason: the panel has no empty-query message in English or Hindi)', async () => {
+describe('T9: faults found while writing the table, now repaired', () => {
+  it('judgment search pressed with empty words sends nothing and asks for words, in English and Hindi (repaired by j3-judgments-search)', async () => {
     const { AuthoritiesPanel } = await import('../features/authorities/AuthoritiesPanel')
     const { UiLangProvider } = await import('../i18n/language')
     const { fireEvent } = await import('@testing-library/react')

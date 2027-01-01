@@ -186,7 +186,8 @@ const EXPECTED_COUNTS: Readonly<Record<string, number>> = {
 }
 const OLD_COUNTS: Readonly<Record<string, number>> = {
   ...EXPECTED_COUNTS,
-  notice_tpa_106: 5, notice_ni_138: 5, replication: 7,
+  // replication 8: an old draft keeps the bench its paper prints (r-appeal-bench, d3ea2ced5)
+  notice_tpa_106: 5, notice_ni_138: 5, replication: 8,
 }
 
 type Kind = 'caseDetail' | 'opening' | 'storedBench'
