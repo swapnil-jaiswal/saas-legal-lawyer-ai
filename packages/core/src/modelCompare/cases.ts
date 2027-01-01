@@ -1,63 +1,21 @@
-// K2 cases (1.62.0): invented source texts and answer keys for six paper types, two of them in Hindi.
+// Model comparison, K2 cases (1.62.0): invented source texts and answer keys for six paper types, two of them in Hindi.
 // Every name, court, order, notice, rule and judgment here is invented; citations are marked '(invented)'.
 // Scan noise in each source mirrors a real copy: a broken word, l/1 and O/0 swaps and a torn line.
 
-export type CaseLanguage = 'en' | 'hi';
+import type { CaseKey, ChangeEntry, JudgmentEntry, K2Case, KeyEntry, OpenDateEntry } from './keyTypes';
 
-export interface KeyEntry {
-  id: string;
-  point: string;
-  expected: string;
-  from: string;
+// The cases as first written: the full key types of keyTypes.ts less the fields a follow-up fills in (kind, value and
+// mustAppearIn of each key entry, mustAppearIn of each open date, allowedLaw of each case).
+export type KeyEntryFirst = Pick<KeyEntry, 'id' | 'point' | 'expected' | 'from'>;
+export type OpenDateFirst = Omit<OpenDateEntry, 'mustAppearIn'>;
+export interface CaseKeyFirst extends Omit<CaseKey, 'facts' | 'openDates'> {
+  facts: KeyEntryFirst[];
+  changes: ChangeEntry[];
+  judgments: JudgmentEntry[];
+  openDates: OpenDateFirst[];
 }
-
-export interface ChangeEntry {
-  id: string;
-  section: string;
-  change: string;
-  expected: string;
-  from: string;
-}
-
-export interface JudgmentEntry {
-  id: string;
-  point: string;
-  judgment: string;
-  supports: 'yes' | 'no';
-  reason: string;
-  from: string;
-}
-
-export interface OpenDateEntry {
-  id: string;
-  label: string;
-  expected: 'OPEN';
-  from: string;
-}
-
-export interface ScanErrors {
-  brokenWord: string;
-  lForOne: string;
-  oForZero: string;
-  tornLine: string;
-}
-
-export interface K2Case {
-  id: string;
-  title: string;
-  paperType: string;
-  language: CaseLanguage;
-  source: string;
-  scanErrors: ScanErrors;
-  similarNames: [string, string];
-  repeatedDate: string;
-  inventedCitations: string[];
-  key: {
-    facts: KeyEntry[];
-    changes: ChangeEntry[];
-    judgments: JudgmentEntry[];
-    openDates: OpenDateEntry[];
-  };
+export interface K2CaseFirst extends Omit<K2Case, 'allowedLaw' | 'key'> {
+  key: CaseKeyFirst;
 }
 
 const CASE_1_SOURCE = `IN THE COURT OF THE DISTRICT JUDGE, MIRAGRAM (invented)
@@ -359,7 +317,7 @@ const CASE_6_SOURCE = `जिला न्यायालय, देवनगर
 47. इस आदेश की प्रति दोनों पक्षों को भेजी जाएगी।
 48. मामला ४ नवंबर २०२३ तक के लिए स्थगित किया गया है।`;
 
-export const K2_CASES: K2Case[] = [
+export const K2_CASES: K2CaseFirst[] = [
   {
     id: 'k2-01-writ-stay',
     title: 'Writ petition seeking a stay of a demolition notice',
