@@ -201,7 +201,7 @@ export const JudgmentViewer: FC<JudgmentViewerProps & { backTo?: JudgmentBack }>
   const t = useT();
   const [reportOrder] = useReportOrder();
   const petition = usePetitionJudgments();
-  const outsidePetition = petition.outside.find((one) => one.authorityId === authority.id);
+  const outsidePetition = petition.outside.filter((one) => one.authorityId === authority.id);
   const headingId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const textRef = useRef<HTMLDivElement | null>(null);
@@ -302,18 +302,18 @@ export const JudgmentViewer: FC<JudgmentViewerProps & { backTo?: JudgmentBack }>
                 <button type="button" onClick={() => { textRef.current?.focus({ preventScroll: true }); onRemovePassage(passage.id); }}>
                   {t('authorities.viewer.remove')}
                 </button>
+                {outsidePetition.some((one) => one.passageId === passage.id) ? (
+                  <div style={{ marginTop: 8 }}>
+                    <p role="status" style={noticeStyle}>{t('authorities.petition.marked_not_in_petition')}</p>
+                    <button type="button" className="btn-primary"
+                      onClick={() => { requestReviseGrounds(authority.title); goToDraftTab(); }}>
+                      {t('authorities.petition.revise_grounds')}
+                    </button>
+                  </div>
+                ) : null}
               </li>
             ))}
           </ul>
-          {outsidePetition === undefined ? null : (
-            <div style={{ marginTop: 12 }}>
-              <p role="status" style={noticeStyle}>{t('authorities.petition.marked_not_in_petition')}</p>
-              <button type="button" className="btn-primary"
-                onClick={() => { requestReviseGrounds(authority.title); goToDraftTab(); }}>
-                {t('authorities.petition.revise_grounds')}
-              </button>
-            </div>
-          )}
           {passages.length >= MAX_MARKED_PASSAGES ? (
             <p className="muted" style={hintStyle}>{t(limitKey(passages.length), { max: MAX_MARKED_PASSAGES })}</p>
           ) : null}
