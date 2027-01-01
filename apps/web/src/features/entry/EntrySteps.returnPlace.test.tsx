@@ -112,6 +112,52 @@ describe('a draft reopened on this device', () => {
     }
   });
 
+  it('shows the stored step when the draft is opened again from a list, not the parent reset to Overview', () => {
+    window.localStorage.setItem(KEY, 'facts');
+    function ListReopenHarness() {
+      const [step, setStep] = useState<EntryStep>('facts');
+      const [openNonce, setOpenNonce] = useState(0);
+      return (
+        <>
+          <button type="button" onClick={() => { setStep('overview'); setOpenNonce((n) => n + 1); }}>
+            Open from list
+          </button>
+          <EntrySteps steps={STEPS} step={step} onStep={setStep} wide openNonce={openNonce} />
+        </>
+      );
+    }
+    render(<ListReopenHarness />);
+    expect(pane('facts')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Open from list' }));
+    expect(pane('facts')).toBeVisible();
+    expect(pane('overview')).not.toBeVisible();
+    expect(window.localStorage.getItem(KEY)).toBe('facts');
+  });
+
+  it('writes the step when the advocate opens its fold on a phone', () => {
+    render(<Harness wide={false} />);
+    expect(window.localStorage.getItem(KEY)).toBeNull();
+    fireEvent.click(document.getElementById('step-facts-fold-button')!);
+    expect(document.getElementById('step-facts-fold-button')).toHaveAttribute('aria-expanded', 'true');
+    expect(window.localStorage.getItem(KEY)).toBe('facts');
+  });
+
+  it('does not write the stored place when the parent moves the step', () => {
+    function ParentMoveHarness() {
+      const [step, setStep] = useState<EntryStep>('overview');
+      return (
+        <>
+          <button type="button" onClick={() => setStep('parties')}>Move from parent</button>
+          <EntrySteps steps={STEPS} step={step} onStep={setStep} wide />
+        </>
+      );
+    }
+    render(<ParentMoveHarness />);
+    fireEvent.click(screen.getByRole('button', { name: 'Move from parent' }));
+    expect(pane('parties')).toBeVisible();
+    expect(window.localStorage.getItem(KEY)).toBeNull();
+  });
+
   it('keeps the step unchanged after one second with fake timers', () => {
     vi.useFakeTimers();
     window.localStorage.setItem(KEY, 'facts');
