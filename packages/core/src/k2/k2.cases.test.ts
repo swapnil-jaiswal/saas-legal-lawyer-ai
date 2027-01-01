@@ -14,6 +14,18 @@ const allEntries = () => K2_CASES.flatMap((item) => [
   ...item.key.judgments.map((entry) => ({ item, entry })),
   ...item.key.openDates.map((entry) => ({ item, entry })),
 ]);
+const MONTH_INDEX: Record<string, number> = {
+  january: 0, february: 1, march: 2, april: 3, may: 4, june: 5, july: 6, august: 7, september: 8, october: 9, november: 10, december: 11,
+  जनवरी: 0, फ़रवरी: 1, फरवरी: 1, मार्च: 2, अप्रैल: 3, मई: 4, जून: 5, जुलाई: 6, अगस्त: 7, सितंबर: 8, अक्टूबर: 9, नवंबर: 10, दिसंबर: 11,
+};
+const toAsciiDigits = (text: string): string => text.replace(/[०-९]/g, (digit) => String(digit.charCodeAt(0) - 0x0966));
+const dateValue = (line: string): number => {
+  const found = toAsciiDigits(line).match(/(\d{1,2})\s+([^\s\d]+)\s+(\d{4})/);
+  if (!found) return -1;
+  const month = MONTH_INDEX[found[2]!.toLowerCase()];
+  if (month === undefined) return -1;
+  return Number(found[3]) * 10000 + month * 100 + Number(found[1]);
+};
 
 describe('K2 cases (1.62.0)', () => {
   it('has six cases with unique ids and the expected paper types', () => {
@@ -93,6 +105,20 @@ describe('K2 cases (1.62.0)', () => {
     const item = K2_CASES.find((entry) => entry.id === 'k2-05-writ-stay-hi')!;
     const missing = item.source.split('\n').filter((line) => line.includes('तारीख') && /(उल्लेख नहीं|दर्ज नहीं|तारीख नहीं है|नहीं दिया|अस्पष्ट)/.test(line));
     expect(missing).toEqual(item.key.openDates.map((entry) => entry.from));
+  });
+
+  it('keeps the notice date before the receipt and representation dates in the Hindi stay case', () => {
+    const item = K2_CASES.find((entry) => entry.id === 'k2-05-writ-stay-hi')!;
+    const lines = item.source.split('\n');
+    const lineWith = (part: string) => lines.find((line) => line.includes(part)) ?? '';
+    const notice = dateValue(lineWith('के तहत जारी'));
+    const receipt = dateValue(lineWith('नोटिस की रसीद'));
+    const representation = dateValue(lineWith('एक अभ्यावेदन दायर'));
+    expect(notice, 'notice date').toBeGreaterThan(0);
+    expect(receipt, 'receipt date').toBeGreaterThan(0);
+    expect(representation, 'representation date').toBeGreaterThan(0);
+    expect(notice, 'notice before receipt').toBeLessThan(receipt);
+    expect(receipt, 'receipt before representation').toBeLessThan(representation);
   });
 
   it('proves every key from sentence is a substring of its source', () => {
