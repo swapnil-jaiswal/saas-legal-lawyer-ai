@@ -160,6 +160,13 @@ describe('K2 cases (1.62.0)', () => {
     }
   });
 
+  it('labels the appeal source as the order it is and not a judgment', () => {
+    const item = K2_CASES.find((entry) => entry.id === 'k2-03-appeal')!;
+    const lines = item.source.split('\n').map((line) => line.trim());
+    expect(lines).toContain('ORDER');
+    expect(lines).not.toContain('JUDGMENT');
+  });
+
   it('proves every key from sentence is a substring of its source', () => {
     for (const { item, entry } of allEntries()) {
       expect(entry.from.length, `${item.id}/${entry.id}`).toBeGreaterThan(10);
