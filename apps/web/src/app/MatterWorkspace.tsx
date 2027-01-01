@@ -26,6 +26,8 @@ import { UiLangProvider, showInLang, useMessage, useT, useUiLang } from '../i18n
 import { noticeOpeningChoices, withNoticeOpeningChoice, NOTICE_OPENING_PARTS } from '@arzi/core/noticeParties';
 import type { NoticeOpeningPart } from '@arzi/core/noticeParties';
 import { chequeSumMismatch, chequeSumConfirmed, withChequeSumConfirmed } from '@arzi/core/chequeSum';
+import { partyRowPersonsQuestion, withPartyRowChoice } from '@arzi/core/partyRowPersons';
+import { readHindiLinesSetting } from './hindiLinesSetting';
 import { indiaDateText } from '../i18n/indiaDate';
 // N5: a failed relay call, in the advocate's words, with Try again only where a press can help.
 import { RelayFaultNotice } from '../ui/RelayFaultNotice';
@@ -4074,6 +4076,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       content: <PartyRegister parties={[...realParties(matter.parties)]} onChange={writeRegister} paper={docType}
         newDraft={isNewPaperLayout(matter)}
         printsDeponentParticulars={printsDeponentParticulars(matter, docType, exporter.template)}
+        rowPersonsQuestion={partyRowPersonsQuestion(matter, {
+          printsEarlierStatement: isNewPaperLayout(matter) && definition !== null
+            && definition.layout.some((slot) => slot.kind === 'earlier_proceedings')
+            && template.parts.noEarlierPetition !== undefined,
+          hindiLines: readHindiLinesSetting().enabled,
+        })}
+        onRowPersons={(name, choice) => editAnswer((current) => withPartyRowChoice(current, name, choice))}
         applicationSides={hasApplicantSideLabels(matter) || initial.meta.applicationSides === 'applicant'}
         addRoleRequest={partyAddRequest}
         suggestedNames={suggestedNotInRegister} foundText={`${orderText}\n${matter.bareFacts}`} onAddNameRole={onAddName}

@@ -16,6 +16,7 @@ import { definitionFor, printsDeponentSignature } from '@arzi/core/buildDocument
 import { causeSideLabelsFor, hasApplicantSideLabels } from '@arzi/core/causeLabels';
 import { sameEnglishLabel } from '@arzi/core/hindiPrint';
 import type { DocTypeDefinition } from '@arzi/core/doctype';
+import type { RowPersons } from '@arzi/core/partyRowPersons';
 import './parties.css';
 
 // The role's value is what a matter stores and never changes with the language; labelKey is what the option shows.
@@ -264,6 +265,10 @@ export interface PartySheetProps {
   adding?: boolean;
   /** A repair or note named an empty detail: unfold the details if needed and put the keyboard in that box. */
   focusField?: { field: string; nonce: number } | null;
+  /** The one-person-or-several question under the name, when the caller says it stands for this party: today's count
+   *  (preselected where nothing is stored) and the stored choice for this exact name. Absent, no question stands. */
+  rowPersons?: { today: RowPersons; chosen: RowPersons | null } | null;
+  onRowPersons?(choice: RowPersons): void;
 }
 
 const DETAIL_FIELDS: readonly string[] = ['description', 'aliases', 'spelling', 'age', 'parentage', 'address'];
@@ -274,11 +279,12 @@ const sheetActionsStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', ga
 
 export const PartySheet = ({ paper, newNames, newDraft = false, printsDeponentParticulars = false, open, party, roleChosen,
   onPatch, onClose, maskCode, canMoveUp = false, canMoveDown = false, onMove, onRemove, adding = false,
-  focusField = null }: PartySheetProps) => {
+  focusField = null, rowPersons = null, onRowPersons }: PartySheetProps) => {
   const t = useT();
   const nameVisibleId = useId();
   const nameLabelId = useId();
   const roleId = useId();
+  const rowPersonsId = useId();
   const applicantHintId = useId();
   const nameRef = useRef<HTMLInputElement>(null);
   const cancelRemoveRef = useRef<HTMLButtonElement>(null);
@@ -456,6 +462,26 @@ export const PartySheet = ({ paper, newNames, newDraft = false, printsDeponentPa
             onChange={(event) => onPatch({ name: event.target.value })}
           />
         </div>
+
+        {rowPersons === null || onRowPersons === undefined ? null : (
+          <div style={fieldStyle} role="radiogroup" aria-labelledby={rowPersonsId}>
+            <span id={rowPersonsId} style={labelStyle}>{t('parties.register.row_persons_question')}</span>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16 }}>
+              {(['one', 'several'] as const).map((value) => (
+                <label key={value} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <input
+                    type="radio"
+                    name={`${roleId}-row-persons`}
+                    value={value}
+                    checked={(rowPersons.chosen ?? rowPersons.today) === value}
+                    onChange={() => onRowPersons(value)}
+                  />
+                  {t(`parties.register.row_persons_${value}`)}
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div style={fieldStyle}>
           <label style={labelStyle} htmlFor={roleId}>

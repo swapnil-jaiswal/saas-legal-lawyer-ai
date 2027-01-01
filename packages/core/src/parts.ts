@@ -24,6 +24,7 @@ import { ALL_DEFINITIONS } from './doctypes';
 import { noticeClosingBlocks } from './noticeParties';
 import { isNewPaperLayout } from './paperLayout';
 import { dropsBenchLine } from './benchLine';
+import { countInRow, partyRowChoiceOf } from './partyRowPersons';
 
 // A line that holds nothing but a party list prints the parties, in register order: {{parties}} is both sides, the two
 // others one side.
@@ -59,22 +60,8 @@ export const partyLabel = (label: string, count: number): string => {
 // What an empty detail prints as: a blank the advocate fills in by hand. A run of underscores, never a token.
 export const BLANK_DETAIL = '__________';
 
-// A register row that names more than one party: "and others", "& Ors.", "and another", "A and B", "व अन्य",
-// "एवं अन्य". A firm or a ministry whose own name carries "and" ("Quill and Sons", "Ministry of ...") is one party.
-const NAMES_SEVERAL = /(?:\b(?:and\s+(?:others?|another)|and\s+ors?\.?)|&\s*ors?\.?)\s*$/iu;
-const NAMES_SEVERAL_HINDI = /(?:^|\s)(?:व|एवं)\s*अन्य\s*$/u;
-const FIRM_OR_BODY = /\b(?:Sons|Brothers|Bros?\.?|Co\.?|Company|Pvt\.?|Private|Ltd\.?|Limited|LLP|Associates|Enterprises|Industries|Traders|Agencies|Agency)\b/i;
-const BODY_HEAD = /^(?:Ministry|Department|Government|State|Union|Board|Council|Commission|Corporation|Bank|University|Institute)\b/i;
-const countInRow = (name: string): number => {
-  const text = name.trim();
-  if (!hasVisibleText(name)) return 0;
-  if (NAMES_SEVERAL.test(text) || NAMES_SEVERAL_HINDI.test(text)) return 2;
-  const joined = /\s+and\s+/i.exec(text);
-  if (joined === null || BODY_HEAD.test(text) || FIRM_OR_BODY.test(text)) return 1;
-  const left = text.slice(0, joined.index).trim();
-  const right = text.slice(joined.index + joined[0].length).trim();
-  return /^\p{Lu}/u.test(left) && /^\p{Lu}/u.test(right) ? 2 : 1;
-};
+// How many persons one party row names from its own name (countInRow) lives in partyRowPersons.ts, shared with the
+// one-person-or-several question the party sheet asks. A stored choice for the exact row name replaces the count.
 
 // Decided: the evidence affidavit always prints its heading; a bench line prints in every paper only when the bench
 // is filled in AND the court is a High Court or a tribunal with benches. No exception for old drafts: a bench line
@@ -408,7 +395,12 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
   // court format prints today.
   const byCount = labelsByCount(paperChoicesOf(ctx.matter));
   const register = registerOrder(ctx.matter);
-  const petitionerCount = register.petitioners.filter((p) => p.name.trim() !== '').length;
+  // One petitioner row's word in the earlier-petition sentence: a stored one-or-several choice replaces the row's
+  // own count; with no choice the row counts as one beside another row, exactly as today.
+  const petitionerSentenceCount = register.petitioners.reduce((count, p) => {
+    if (p.name.trim() === '') return count;
+    return count + (partyRowChoiceOf(ctx.matter, p.name) === 'several' ? 2 : 1);
+  }, 0);
   const values = placeholderValues(ctx, register);
   const missing: string[] = [];
 
@@ -498,7 +490,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
         : [...register.petitioners, ...onTheOtherSide(register)];
       return flat.filter((p) => hasDraftText(ctx.matter, p.name)).map((p) => paragraph(p.name, align, use));
     }
-    const text = fillLine(fixed(raw, { petitioners: petitionerCount }), values, missing);
+    const text = fillLine(fixed(raw, { petitioners: petitionerSentenceCount }), values, missing);
     return hasVisibleText(text) ? [paragraph(text, align, use)] : [];
   };
 
@@ -655,7 +647,10 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
         // template line is the court's wording and is not edited: the word is put right as it prints.
         const said = noneFiled === undefined ? [] : lines(noneFiled);
         const sole = isNewPaperLayout(ctx.matter)
-          && register.petitioners.reduce((count, p) => count + countInRow(p.name), 0) === 1;
+          && register.petitioners.reduce((count, p) => {
+            const chosen = partyRowChoiceOf(ctx.matter, p.name);
+            return count + (chosen === 'one' ? 1 : chosen === 'several' ? 2 : countInRow(p.name));
+          }, 0) === 1;
         const fixed = sole ? said.map((p) => ({ ...p, runs: p.runs.map((run) =>
           ({ ...run, text: run.text.replace(/\bpetitioners\b/g, 'petitioner') })) })) : said;
         // An answer that produced the none_filed choice is not printed again as its own paragraph.
