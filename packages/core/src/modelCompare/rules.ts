@@ -430,26 +430,29 @@ const bracketIssues = (text: string): number => {
   return broken + stack.length;
 };
 
-const numberingIssues = (text: string): number => {
+const numberingIssues = (text: string, start: number): { broken: number; next: number } => {
   let broken = 0;
-  let expected = 1;
-  let seen = false;
+  let expected = start;
+  let seenInSection = false;
+  let any = false;
   for (const line of text.split(/\r?\n/)) {
-    const match = /^\s*(?:\((\d+)\)|(\d+)[.)])\s+/.exec(line);
+    const match = /^\s*(?:\((\d{1,3})\)|(\d{1,3})[.)])\s+/.exec(line);
     if (match === null) continue;
     const value = Number(match[1] ?? match[2]);
-    if (!seen) {
-      seen = true;
-      if (value !== expected) broken += 1;
+    if (!seenInSection) {
+      seenInSection = true;
+      if (value !== 1 && value !== expected) broken += 1;
     } else if (value !== expected) {
       broken += 1;
     }
     expected = value + 1;
+    any = true;
   }
-  return broken;
+  return { broken, next: any ? expected : start };
 };
 
 const countFormat = (out: K4Count, draft: DraftUnderTest): void => {
+  let expectedNumber = 1;
   for (const [, text] of sectionsOf(draft)) {
     let clean = text;
     const tokens = text.match(/\[\[[A-Za-z0-9_]+\]\]/g);
@@ -458,7 +461,9 @@ const countFormat = (out: K4Count, draft: DraftUnderTest): void => {
       clean = tokens.reduce((rest, token) => rest.split(token).join(' '), text);
     }
     out.brokenFormat += bracketIssues(clean);
-    out.brokenFormat += numberingIssues(text);
+    const numbering = numberingIssues(text, expectedNumber);
+    out.brokenFormat += numbering.broken;
+    expectedNumber = numbering.next;
   }
 };
 
