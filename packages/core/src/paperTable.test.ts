@@ -8,10 +8,12 @@ import { paragraphLabels } from './paragraphLabels';
 import { buildPart } from './parts';
 import { buildIndexPlan } from './indexPlan';
 import { resolveExportRefs } from './exportRefs';
-import { languageSettingsFor } from './draftLanguage';
+import { HINDI_SETTINGS_DATA, languageSettingsFor, parseLanguageSettings } from './draftLanguage';
 import { COURT_TEMPLATE_DATA } from './templateData';
 import { hindiPartyLabel, hindiSideLabel } from './hindiPrint';
+import { hindiFixedLine } from './hindiFixedLines';
 import { causeTitleContextFor } from './causeTitleContext';
+import { isNewPaperLayout } from './paperLayout';
 import { buildDocxParts } from '../../../apps/web/src/export/docxXml';
 import { validate, attrsOf } from '../test-support/docxXmlCheck';
 import type { CourtTemplateV1 } from './courtFormat';
@@ -232,11 +234,14 @@ const sideFormsFor = (one: Built): { allowed: Set<string>; required: Map<string,
     : { petitioner: defaults[0] as string, respondent: defaults[1] as string, proforma: defaults[2] as string };
   const allowed = new Set<string>();
   const required = new Map<string, string[]>();
+  const oldDraft = !isNewPaperLayout(one.matter);
   const pairHindi = one.row.lang === 'hi' && Object.values(english).every((word) => hindiPartyLabel(word) !== null);
   for (const [role, label] of Object.entries(english)) {
     const englishForm = normalizeSide(label);
     const hindi = hindiPartyLabel(label);
-    if (one.row.lang === 'hi') {
+    const word = label.replace(/^[\s.\u2026]+/, '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+    const oldSuitSide = oldDraft && /^(?:Plaintiff|Defendant)$/i.test(word);
+    if (one.row.lang === 'hi' && !oldSuitSide) {
       const expected = pairHindi ? normalizeSide(hindi as string)
         : given !== undefined ? englishForm : normalizeSide(hindi ?? label);
       const list = new Set([expected]);
@@ -268,6 +273,27 @@ const built: Built[] = [];
 
 const keyOf = (row: Row): string =>
   `${row.id} ${row.lang} ${row.advocate} ${row.answers} template${row.template}`;
+
+// The label words the template prints before a value: a printed line that is only one of these labels has nothing
+// after it. A typed sentence that happens to end in a colon is not a template label.
+const templateLabelPrefixes = (template: CourtTemplateV1): Set<string> => {
+  const out = new Set<string>();
+  const add = (text: string): void => {
+    const match = /^([^:]{1,60}):/.exec(text.trim());
+    if (match === null) return;
+    const prefix = (match[1] as string).trim();
+    out.add(prefix.toLowerCase());
+    const hi = hindiFixedLine(`${prefix}:`, { language: 'hi', hindiLines: true });
+    out.add(hi.replace(/:\s*$/, '').trim().toLowerCase());
+  };
+  const visit = (value: unknown): void => {
+    if (typeof value === 'string') { add(value); return; }
+    if (Array.isArray(value)) { value.forEach(visit); return; }
+    if (value !== null && typeof value === 'object') Object.values(value).forEach(visit);
+  };
+  visit(template);
+  return out;
+};
 
 const faultsOf = (one: Built): string[] => {
   const faults: string[] = [];
@@ -306,11 +332,13 @@ const faultsOf = (one: Built): string[] => {
 
   // Printed lines: no blank label, no double line, no empty heading, no wrong side word.
   const BLANK_FILL = /^_{3,}$/;
+  const labelPrefixes = templateLabelPrefixes(one.template);
   const printed = one.lines.map((line) => line.trim()).filter((line) => line !== '');
   for (let at = 0; at < printed.length; at += 1) {
     const line = printed[at] as string;
     if (BLANK_FILL.test(line)) continue;
-    if (/^[^:]{1,60}:\s*$/.test(line)) {
+    const labelMatch = /^([^:]{1,60}):\s*$/.exec(line);
+    if (labelMatch !== null && labelPrefixes.has((labelMatch[1] as string).trim().toLowerCase())) {
       const next = printed[at + 1];
       const nextIsValue = next !== undefined && !BLANK_FILL.test(next) && !/^[^:]{1,60}:\s*$/.test(next)
         && !UNIVERSE.has(normalizeSide(next));
@@ -416,6 +444,79 @@ describe('the paper table: every type, both languages, with and without an advoc
     expect(old.matter.paperLayout).toBeUndefined();
     expect(old.lines).toContain('Plaintiff');
     expect(old.lines).toContain('Defendant');
+    expect(faultsOf(old)).toEqual([]);
+  });
+
+  it('old drafts in every paper type and both languages print no fault', () => {
+    const templates = COURT_TEMPLATE_DATA.map((raw) => structuredClone(raw) as CourtTemplateV1);
+    const oldRows: Built[] = [];
+    for (const definition of ALL_DEFINITIONS) {
+      for (let templateIndex = 0; templateIndex < templates.length; templateIndex += 1) {
+        for (const lang of ['en', 'hi'] as const) {
+          const row: Row = { id: definition.id, template: templateIndex, lang,
+            advocate: 'with_advocate', answers: 'all_answers' };
+          oldRows.push(buildOne(definition, row, templates[templateIndex] as CourtTemplateV1, true));
+        }
+      }
+    }
+    expect(oldRows.length).toBe(ALL_DEFINITIONS.length * templates.length * 2);
+    for (const one of oldRows) expect(one.matter.paperLayout).toBeUndefined();
+    expect(oldRows.flatMap(faultsOf)).toEqual([]);
+    const oldEnglish = oldRows.find((one) => one.row.id === 'petition' && one.row.lang === 'en'
+      && one.row.template === 0) as Built;
+    expect(oldEnglish.lines.length).toBeGreaterThan(0);
+    const styles = oldEnglish.parts.get('word/styles.xml') ?? '';
+    const templateFont = oldEnglish.template.body.fontFamily;
+    const asTemplateFont = new Map(oldEnglish.parts).set('word/styles.xml',
+      styles.replace(/w:cs="[^"]*"/g, `w:cs="${templateFont}"`));
+    const xmlFaults = validate({ key: 'old-english', parts: asTemplateFont, doc: oldEnglish.doc,
+      template: oldEnglish.template, lang: 'en' });
+    expect(xmlFaults.some((fault) => fault.includes('styles complex-script font'))).toBe(true);
+  }, 120000);
+
+  it('new English drafts take the template body font for complex script', () => {
+    const definition = ALL_DEFINITIONS.find((item) => item.id === 'petition') as DocTypeDefinition;
+    const row: Row = { id: 'petition', template: 0, lang: 'en', advocate: 'with_advocate', answers: 'all_answers' };
+    const t = structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1;
+    t.body.fontFamily = 'Invented Template Font';
+    const one = buildOne(definition, row, t);
+    expect(faultsOf(one)).toEqual([]);
+    const styles = one.parts.get('word/styles.xml') ?? '';
+    const csValues = [...styles.matchAll(/w:cs="([^"]*)"/g)].map((match) => match[1] as string);
+    expect(csValues.length).toBeGreaterThan(0);
+    expect(csValues.every((value) => value === 'Invented Template Font')).toBe(true);
+    const asTimes = new Map(one.parts).set('word/styles.xml',
+      styles.replace(/w:cs="[^"]*"/g, 'w:cs="Times New Roman"'));
+    const xmlFaults = validate({ key: 'invented-font', parts: asTimes, doc: one.doc, template: t, lang: 'en' });
+    expect(xmlFaults.some((fault) => fault.includes('styles complex-script font'))).toBe(true);
+  });
+
+  it('reads the shipped complex-script font from the language settings data', async () => {
+    const parsed = parseLanguageSettings(HINDI_SETTINGS_DATA);
+    expect(parsed.ok).toBe(true);
+    const shipped = parsed.ok ? parsed.settings.complexScriptFont : '';
+    const helper = await import('../test-support/docxXmlCheck') as {
+      complexScriptFontFor?: (lang: 'en' | 'hi', newPaper: boolean, templateFont: string) => string;
+    };
+    expect(typeof helper.complexScriptFontFor).toBe('function');
+    expect(helper.complexScriptFontFor?.('hi', true, 'Invented Template Font')).toBe(shipped);
+    expect(helper.complexScriptFontFor?.('en', false, 'Invented Template Font')).toBe(shipped);
+    expect(helper.complexScriptFontFor?.('en', true, 'Invented Template Font')).toBe('Invented Template Font');
+  });
+
+  it('decodes each escaped attribute text once', () => {
+    expect(attrsOf('<x a="A &amp;lt; B"/>').a).toBe('A &lt; B');
+    expect(attrsOf('<x a="A &amp;amp; B"/>').a).toBe('A &amp; B');
+  });
+
+  it('does not treat a typed sentence that ends in a colon as a blank label', () => {
+    const base = built[0] as Built;
+    for (const line of ['Invented answer ends here:', 'काल्पनिक उत्तर यहाँ समाप्त:']) {
+      const faults = faultsOf({ ...base, lines: [...base.lines, line] });
+      expect(faults.filter((fault) => fault.startsWith('blank_label'))).toEqual([]);
+    }
+    const templateLabel = faultsOf({ ...base, lines: [...base.lines, 'Date:'] });
+    expect(templateLabel.some((fault) => fault.startsWith('blank_label'))).toBe(true);
   });
 
   it('flags a planted mistake for every general rule', () => {

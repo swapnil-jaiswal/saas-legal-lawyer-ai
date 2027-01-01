@@ -1,5 +1,7 @@
 // Reused XML checks from the docx-valid test (origin/l2/ready-docx-valid): checks the packed Word parts without Word.
 // This file is a test helper only; it changes no app output.
+import { isNewPaperLayout } from '../src/paperLayout';
+import { HINDI_SETTINGS_DATA, parseLanguageSettings } from '../src/draftLanguage';
 import type { CourtTemplateV1 } from '../src/courtFormat';
 import type { CaseDocument } from '../src/document';
 
@@ -11,12 +13,23 @@ export interface DocxCheckInput {
   readonly lang: 'en' | 'hi';
 }
 
+const shippedHindi = parseLanguageSettings(HINDI_SETTINGS_DATA);
+const shippedComplexFont = shippedHindi.ok ? shippedHindi.settings.complexScriptFont : null;
+
+// The complex-script font a paper's styles ask for: a Hindi draft and an old draft use the shipped font from the
+// language settings data; a new English draft with no language settings uses the template's body font.
+export const complexScriptFontFor = (lang: 'en' | 'hi', newPaper: boolean, templateFont: string): string =>
+  lang === 'hi' || !newPaper ? shippedComplexFont ?? templateFont : templateFont;
+
+const XML_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+const decodeEntities = (text: string): string =>
+  text.replace(/&(amp|lt|gt|quot|apos);/g, (_all, name: string) => XML_ENTITIES[name] as string);
+
 export const attrsOf = (source: string): Record<string, string> => {
   const out: Record<string, string> = {};
   for (const match of source.matchAll(/([\w:.-]+)="([^"]*)"/g)) {
     const key = match[1] as string;
-    out[key] = (match[2] as string).replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-      .replace(/&quot;/g, '"').replace(/&apos;/g, "'");
+    out[key] = decodeEntities(match[2] as string);
   }
   return out;
 };
@@ -305,9 +318,10 @@ export const validate = (b: DocxCheckInput): string[] => {
     }
   }
 
-  // Hindi runs resolve to the complex-script font; every font named has one.
+  // Hindi runs resolve to the complex-script font; every font named has one. A new English draft with no language
+  // settings takes the template's body font for complex script; a Hindi draft and an old draft use the shipped font.
   const styles = parts.get('word/styles.xml') ?? '';
-  const csFont = 'Mangal';
+  const csFont = complexScriptFontFor(b.lang, isNewPaperLayout(b.doc), b.template.body.fontFamily);
   for (const font of tagsOf(styles, 'w:rFonts')) {
     const cs = attrsOf(font)['w:cs'] ?? '';
     if (cs === '') faults.push(`${key}: styles font has no complex-script name`);
