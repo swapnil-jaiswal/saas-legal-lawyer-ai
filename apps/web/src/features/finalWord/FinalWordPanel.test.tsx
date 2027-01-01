@@ -196,20 +196,21 @@ describe('FinalWordPanel', () => {
     expect(document.body.textContent).toContain('14.03.2030');
     expect(readDraftA).not.toHaveBeenCalled();
   });
-  it('says in its limits that headers and footers are not read', () => {
-    show();
-    expect(screen.getByText(/Headers and footers are not read/)).toBeInTheDocument();
-  });
-  it('says in its limits what is still not found', () => {
+  it('says in its limits what is listed and what is still not read', () => {
     show();
     const limits = screen.getByText(/Finding nothing is no proof/);
-    expect(limits).toHaveTextContent('A value moved between table cells, or two values exchanged between lines that were also reworded, may not be found, because the Word reader puts each cell on its own line');
-    expect(limits).toHaveTextContent('A changed reference to a paragraph that exists is found only if the rest of its line is the same');
-    expect(limits).toHaveTextContent('A reference that still exists after renumbering');
-    expect(limits).toHaveTextContent('Signing lines and lines with only signs are not reported');
+    expect(limits).toHaveTextContent('Every change, addition or removal of words is listed word by word');
+    expect(limits).not.toHaveTextContent('Changed names, other changed words and removed paragraphs are not listed');
+    expect(limits).toHaveTextContent('The Word reader puts each table cell on its own line, so a change moved between cells is shown on its own line');
     expect(limits).toHaveTextContent('Sums written in words, such as “five thousand rupees”, are compared');
     expect(limits).toHaveTextContent('other numbers written in words may not be read');
-    expect(limits).toHaveTextContent('Headers and footers are not read');
+    expect(limits).toHaveTextContent('Headers repeated at each page start are dropped; footers are not read');
+  });
+  it('shows no check heading when only folded other changes exist', async () => {
+    show({ draft: '1. The fee was kept.', file: '1. The fee was held.' });
+    choose(docx());
+    expect(await screen.findByText('Other changes (1)')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Look at these places/ })).toBeNull();
   });
   it('announces the result and its count in a live region after reading', async () => {
     show();

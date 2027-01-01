@@ -158,8 +158,7 @@ describe('compareFinalWord: duplicated and new repeated paragraphs are listed', 
     const report = compareFinalWord(produced, word, { facts: [] })
     if ('noDraft' in report) throw new Error('unexpected noDraft')
     expect(report.differences).toHaveLength(1)
-    expect(report.differences[0]).toMatchObject({ change: 'added', group: 'check' })
-    expect(report.differences[0]!.added).toContain('fee was kept.')
+    expect(report.differences[0]).toMatchObject({ change: 'added', group: 'check', added: 'The fee was kept.' })
   })
 
   it('lists a repeated first-line word added next to itself', () => {
@@ -390,6 +389,44 @@ describe('compareFinalWord: a new paragraph equal to the first line is listed', 
     expect(report.differences.length).toBeGreaterThanOrEqual(1)
     const added = report.differences.map((one) => one.added).join(' ')
     expect(added).toContain('Prayer for costs.')
+  })
+})
+
+describe('compareFinalWord: a paragraph duplicated in the Word file is listed', () => {
+  it('lists a numbered paragraph duplicated in the middle of the Word file', () => {
+    const produced = '1. First para.\n2. Second para.\n3. Third para.'
+    const word = '1. First para.\n2. Second para.\n1. First para.\n3. Third para.'
+    const report = compareFinalWord(produced, word, { facts: [] })
+    if ('noDraft' in report) throw new Error('unexpected noDraft')
+    expect(report.differences).toHaveLength(1)
+    expect(report.differences[0]).toMatchObject({ change: 'added', added: 'First para.' })
+  })
+
+  it('lists an unnumbered preface line duplicated in the middle of the Word file', () => {
+    const produced = 'Preface line.\n1. Alpha beta.\n2. Gamma delta.'
+    const word = 'Preface line.\n1. Alpha beta.\nPreface line.\n2. Gamma delta.'
+    const report = compareFinalWord(produced, word, { facts: [] })
+    if ('noDraft' in report) throw new Error('unexpected noDraft')
+    expect(report.differences).toHaveLength(1)
+    expect(report.differences[0]).toMatchObject({ change: 'added', added: 'Preface line.' })
+  })
+})
+
+describe('compareFinalWord: a changed single Hindi name or place is a name', () => {
+  it('puts a changed one-word Hindi name in check as a name', () => {
+    const report = compareFinalWord('1. राम ने कहा।', '1. श्याम ने कहा।', { facts: [] })
+    if ('noDraft' in report) throw new Error('unexpected noDraft')
+    expect(report.differences).toHaveLength(1)
+    expect(report.differences[0]).toMatchObject({ change: 'changed', group: 'check', reason: 'name' })
+    expect(report.check).toBe(1)
+    expect(report.other).toBe(0)
+  })
+
+  it('puts a changed Hindi place name in check as a name', () => {
+    const report = compareFinalWord('1. दुकान इंदौर में है।', '1. दुकान उज्जैन में है।', { facts: [] })
+    if ('noDraft' in report) throw new Error('unexpected noDraft')
+    expect(report.differences).toHaveLength(1)
+    expect(report.differences[0]).toMatchObject({ change: 'changed', group: 'check', reason: 'name' })
   })
 })
 
