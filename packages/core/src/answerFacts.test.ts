@@ -1,7 +1,7 @@
 // Answer facts for a bail application and a substitution application: an answer the advocate typed stands as a
 // confirmed fact, hidden and masked like any other confirmed fact. Invented words only.
 import { describe, expect, it } from 'vitest'
-import type { MatterBodyV1, PromptMatter } from './matter'
+import type { Fact, MatterBodyV1, PromptMatter } from './matter'
 import { definitionFor } from './buildDocument'
 import { withDateFacts } from './dateFacts'
 import { buildMaskMapFromParties, maskDeep } from './masking'
@@ -25,7 +25,7 @@ const defOf = (id: string) => {
   return def
 }
 
-const fact = (id: string, text: string) =>
+const fact = (id: string, text: string): Fact =>
   ({ id, text, source: 'advocate', status: 'confirmed', quote: null, createdAt: '' })
 
 const NAME_CASES = [
