@@ -50,4 +50,12 @@ describe('the download receipt', () => {
     const receipt = within(container).getByRole('status')
     expect(within(receipt).queryAllByRole('button')).toEqual([])
   })
+
+  it('gives the Ctrl+A then F9 step once and asks to read the file through', () => {
+    render(<DownloadReceipt fileName="zorvan-quillfeather-petition.docx" at="2026-12-12T10:00:00.000Z" />)
+    const receipt = screen.getByRole('status')
+    expect(receipt).toHaveTextContent('In Word, press Ctrl+A, then F9 to update the page numbers.')
+    expect(receipt).not.toHaveTextContent('Open it in Word, press Ctrl+A and then F9, and read it through.')
+    expect((receipt.textContent ?? '').split('Ctrl+A')).toHaveLength(2)
+  })
 })
