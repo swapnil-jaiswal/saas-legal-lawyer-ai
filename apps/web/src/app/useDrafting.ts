@@ -81,7 +81,7 @@ import type { RelayFault } from '@arzi/core/relayFaults';
 import { parseLimitStop } from '@arzi/core/limits';
 import type { LimitStop } from '@arzi/core/limits';
 import { extractDelta, withExtractAnswer, withSectionAnswer } from '../drafting/answerDelta';
-import { publishPetitionJudgments, setReviseGroundsHandler, getPetitionJudgmentsSnapshot, answerJudgmentsOffer, askReplaceGrounds } from '../features/authorities/petitionJudgmentsStore';
+import { publishPetitionJudgments, setReviseGroundsHandler, getPetitionJudgmentsSnapshot, answerJudgmentsOffer, askReplaceGrounds, askSectionRevise } from '../features/authorities/petitionJudgmentsStore';
 import { withKeepInstruction } from '../features/sections/DetailGaps';
 
 const SECTION_FAILED = 'workspace.msg.section_failed';
@@ -972,6 +972,12 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       const standing = instructionsRef.current[groundsKey] ?? '';
       const instruction = withKeepInstruction(standing, sentence);
       setInstruction(groundsKey, instruction);
+      const groundedPending = unsaved !== null
+        && unsaved.pending().some((id) => id.startsWith(`paragraph:${groundsKey}:`));
+      if (papersHold() !== null || groundedPending) {
+        askSectionRevise(groundsKey, instruction);
+        return;
+      }
       const inForce = revisionInForce(state.sections[groundsKey]);
       if (inForce !== null && paragraphsEditedByAdvocate(inForce.paragraphs)) {
         askReplaceGrounds(groundsKey, instruction);

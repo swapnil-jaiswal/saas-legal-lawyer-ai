@@ -14,7 +14,7 @@ import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { BoxDictation } from '../dictation/BoxDictation';
 import { useDictationRevealer } from '../dictation/dictationBar';
-import { answerJudgmentsOffer, clearReplaceAsk, goToAuthoritiesTab, usePetitionJudgments } from '../authorities/petitionJudgmentsStore';
+import { answerJudgmentsOffer, clearReplaceAsk, clearSectionRevise, goToAuthoritiesTab, usePetitionJudgments } from '../authorities/petitionJudgmentsStore';
 import { offersJudgments } from '@arzi/core/petitionJudgments';
 import './paperSheet.css';
 
@@ -230,6 +230,14 @@ export const SectionCard = ({
     setAskReplace(null);
     (asked === 'revise' ? reviseRef.current : generateRef.current)?.focus();
   };
+  // A passage revise that the workspace must guard (reference papers, unsaved paragraph words) is handed here, so it
+  // goes through the same onRevise path as the card's own button.
+  useEffect(() => {
+    const asked = judgments.sectionRevise;
+    if (asked === null || asked.sectionId !== (spec.id as string)) return;
+    clearSectionRevise();
+    onRevise(asked.instruction);
+  }, [judgments.sectionRevise, onRevise, spec.id]);
   // Final polish: the revision picker waits behind an "Earlier versions" link.
   const [showVersions, setShowVersions] = useState(false);
   // Piece Q2: raised when the Dictate bar's revealer opens a paragraph's editor; a new number opens it again.

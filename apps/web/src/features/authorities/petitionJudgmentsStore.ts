@@ -18,10 +18,13 @@ export interface PetitionJudgmentsSnapshot {
   offerAnswered: boolean
   /** A revise asked from a passage that must confirm before it replaces the advocate's own words. */
   replaceAsk: { sectionId: string; instruction: string } | null
+  /** A revise asked from a passage that the section card runs through the workspace's own guard. */
+  sectionRevise: { sectionId: string; instruction: string } | null
 }
 
 const EMPTY: PetitionJudgmentsSnapshot = {
   matterId: null, groundsDrafted: false, marked: false, outside: [], offerAnswered: false, replaceAsk: null,
+  sectionRevise: null,
 }
 
 let snapshot: PetitionJudgmentsSnapshot = EMPTY
@@ -35,7 +38,9 @@ const emit = (): void => {
 const same = (a: PetitionJudgmentsSnapshot, b: PetitionJudgmentsSnapshot): boolean =>
   a.matterId === b.matterId && a.groundsDrafted === b.groundsDrafted && a.marked === b.marked
   && a.offerAnswered === b.offerAnswered && a.replaceAsk?.sectionId === b.replaceAsk?.sectionId
-  && a.replaceAsk?.instruction === b.replaceAsk?.instruction && a.outside.length === b.outside.length
+  && a.replaceAsk?.instruction === b.replaceAsk?.instruction
+  && a.sectionRevise?.sectionId === b.sectionRevise?.sectionId
+  && a.sectionRevise?.instruction === b.sectionRevise?.instruction && a.outside.length === b.outside.length
   && a.outside.every((one, index) => {
     const other = b.outside[index]
     return other !== undefined && one.authorityId === other.authorityId && one.passageId === other.passageId
@@ -52,6 +57,7 @@ export const publishPetitionJudgments = (matterId: string, matter: MatterBodyV1)
     outside: marksOutsidePetition(matter),
     offerAnswered: reset ? false : snapshot.offerAnswered,
     replaceAsk: reset ? null : snapshot.replaceAsk,
+    sectionRevise: reset ? null : snapshot.sectionRevise,
   }
   if (same(snapshot, next)) return
   snapshot = next
@@ -74,6 +80,18 @@ export const askReplaceGrounds = (sectionId: string, instruction: string): void 
 export const clearReplaceAsk = (): void => {
   if (snapshot.replaceAsk === null) return
   snapshot = { ...snapshot, replaceAsk: null }
+  emit()
+}
+
+/** Hands a passage revise to the section card, so the workspace's guard and papers gate see it. */
+export const askSectionRevise = (sectionId: string, instruction: string): void => {
+  snapshot = { ...snapshot, sectionRevise: { sectionId, instruction } }
+  emit()
+}
+
+export const clearSectionRevise = (): void => {
+  if (snapshot.sectionRevise === null) return
+  snapshot = { ...snapshot, sectionRevise: null }
   emit()
 }
 
