@@ -1,5 +1,5 @@
-// The preview of a page chosen black and white says when the safe rule kept the page grey, so the card can show the
-// warning line. A small pale stamp (the rule's doubt) keeps its page grey; plain text is turned black and white.
+// A page chosen black and white by hand is turned black and white for every kind of page, with no rule keeping it
+// grey by itself and no kept-grey fact.
 import { describe, expect, it, vi } from 'vitest'
 import { NO_EDITS } from '@arzi/core/scans/contract'
 import type { GreyPlane, ScanPage } from '@arzi/core/scans/contract'
@@ -33,7 +33,7 @@ const standIn = () => {
 }
 
 describe('a page chosen black and white by hand', () => {
-  it('says it was kept grey when a small pale stamp breaks the plain-text rule, and draws the grey page', async () => {
+  it('turns a small pale stamp black and white too, with no kept-grey fact', async () => {
     const { canvas, drawn } = standIn()
     const spy = vi.spyOn(document, 'createElement').mockReturnValue(canvas as unknown as HTMLCanvasElement)
     try {
@@ -41,17 +41,16 @@ describe('a page chosen black and white by hand', () => {
       const plane = made(600, 900, (x, y) => (stamp(x, y) ? 232 : PAPER))
       const kept = { grey: false }
       await pagePicture(pageOf(plane), NO_EDITS, 'black_white', 'legal', kept)
-      expect(kept.grey).toBe(true)
-      // The picture drawn is the grey page, not only 0 and 255.
+      expect(kept.grey).toBe(false)
       const red = (drawn[0] ?? []).filter((_, i) => i % 4 === 0)
-      expect(red.some((v) => v !== 0 && v !== 255)).toBe(true)
+      expect(red.every((v) => v === 0 || v === 255)).toBe(true)
     } finally {
       spy.mockRestore()
     }
   })
 
-  it('does not say it was kept grey when a plain text page is turned black and white', async () => {
-    const { canvas } = standIn()
+  it('turns plain text black and white, with no kept-grey fact', async () => {
+    const { canvas, drawn } = standIn()
     const spy = vi.spyOn(document, 'createElement').mockReturnValue(canvas as unknown as HTMLCanvasElement)
     try {
       const isInk = (x: number, y: number): boolean => x >= 60 && x < 540 && y >= 90 && y < 810 && x % 18 < 3 && y % 54 < 14
@@ -59,6 +58,9 @@ describe('a page chosen black and white by hand', () => {
       const kept = { grey: false }
       await pagePicture(pageOf(plane), NO_EDITS, 'black_white', 'legal', kept)
       expect(kept.grey).toBe(false)
+      const red = (drawn[0] ?? []).filter((_, i) => i % 4 === 0)
+      expect(red.some((v) => v === 0)).toBe(true)
+      expect(red.every((v) => v === 0 || v === 255)).toBe(true)
     } finally {
       spy.mockRestore()
     }

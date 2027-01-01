@@ -1,4 +1,5 @@
-// A mix of five pages keeps its count and its order in the built PDF, whatever colour each page takes.
+// A mix of five pages keeps its count and its order in the built PDF, whatever colour each page takes. Black and
+// white is made only where it was chosen, with no rule keeping a page grey by itself.
 import { deflateSync } from 'node:zlib'
 import { PDFDict, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib'
 import { describe, expect, it, vi } from 'vitest'
@@ -49,8 +50,8 @@ describe('a mix of five pages in the built PDF', () => {
     expect(order).toEqual(['p1', 'p2', 'p3', 'p4', 'p5'])
     const doc = await PDFDocument.load(built.bytes)
     expect(doc.getPages()).toHaveLength(5)
-    // p2 holds a pale stamp, so the safe rule keeps it grey; p4 is plain text, so it goes black and white.
-    expect(built.facts.pages.map((p) => p.colour)).toEqual<ScanColour[]>(['grey', 'grey', 'grey', 'black_white', 'grey'])
-    expect([0, 1, 2, 3, 4].map((i) => filterOfPage(doc, i))).toEqual(['/DCTDecode', '/DCTDecode', '/DCTDecode', '/FlateDecode', '/DCTDecode'])
+    // p2 holds a pale stamp but was chosen black and white, so it is black and white too; p4 is plain text.
+    expect(built.facts.pages.map((p) => p.colour)).toEqual<ScanColour[]>(['grey', 'black_white', 'grey', 'black_white', 'grey'])
+    expect([0, 1, 2, 3, 4].map((i) => filterOfPage(doc, i))).toEqual(['/DCTDecode', '/FlateDecode', '/DCTDecode', '/FlateDecode', '/DCTDecode'])
   })
 })

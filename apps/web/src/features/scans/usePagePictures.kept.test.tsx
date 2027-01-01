@@ -1,9 +1,9 @@
-// The pictures of a page carry the fact that the safe rule kept it grey, so the card does not guess it from the two
-// preview addresses.
+// The picture maker is asked for the picture in the chosen colour, with no kept-grey flag; both colours are drawn
+// and kept, so going back to grey shows the same original picture again.
 import { cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { NO_EDITS } from '@arzi/core/scans/contract';
-import type { PageEdits, ScanColour, ScanPage, ScanPaper } from '@arzi/core/scans/contract';
+import type { ScanPage } from '@arzi/core/scans/contract';
 import { usePagePictures } from './usePagePictures';
 import type { PaperPicture } from './usePagePictures';
 
@@ -14,15 +14,17 @@ const page: ScanPage = {
 
 afterEach(cleanup);
 
-describe('the kept-grey fact of a page picture', () => {
-  it('sets keptGrey on the black-and-white picture only when the picture maker says the page was kept grey', async () => {
-    const picture = (async (_page: ScanPage, _edits: PageEdits, colour: ScanColour, _paper: ScanPaper, kept?: { grey: boolean }) => {
-      if (colour === 'black_white' && kept !== undefined) kept.grey = true;
-      return 'data:image/png;base64,SAME';
+describe('the pictures of a page', () => {
+  it('asks the picture maker for four things only and keeps both colours ready', async () => {
+    const calls: number[] = [];
+    const picture = (async (...args: unknown[]) => {
+      calls.push(args.length);
+      return `data:image/png;base64,${String(args[2])}`;
     }) as unknown as PaperPicture;
     const { result } = renderHook(() => usePagePictures([{ page, edits: NO_EDITS }], ['grey', 'black_white'], picture, 'legal'));
     await waitFor(() => { expect(result.current.views.p1?.black_white.status).toBe('ready'); });
-    expect(result.current.views.p1?.black_white).toMatchObject({ status: 'ready', keptGrey: true });
-    expect(result.current.views.p1?.grey).not.toMatchObject({ keptGrey: true });
+    expect(calls.every((n) => n === 4)).toBe(true);
+    expect(result.current.views.p1?.grey).toEqual({ status: 'ready', address: 'data:image/png;base64,grey' });
+    expect(result.current.views.p1?.black_white).toEqual({ status: 'ready', address: 'data:image/png;base64,black_white' });
   });
 });

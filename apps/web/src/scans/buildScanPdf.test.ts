@@ -178,7 +178,7 @@ describe('every page grey unless the advocate chooses black and white', () => {
     expect('lostInk' in facts.pages[0]!).toBe(false)
     expect(bytes.length).toBeGreaterThan(10_000)
   })
-  it('keeps a page grey when ink in a dark edge patch cannot be told from a solid mark, and marks the facts', async () => {
+  it('makes a page black and white when it is chosen so, whatever is on it, with no kept-grey fact', async () => {
     const width = 200
     const height = 300
     const data = new Uint8Array(width * height)
@@ -187,9 +187,9 @@ describe('every page grey unless the advocate chooses black and white', () => {
     }
     const page = chosen({ aspect: width / height, nativeLongSide: height, render: async () => ({ width, height, data }) }, NO_EDITS)
     const { facts, bytes } = await made([{ ...page, colour: 'black_white' }])
-    expect(facts.pages[0]!.colour).toBe('grey')
-    expect(facts.pages[0]!.keptGrey).toBe(true)
-    expect(jpeg(await PDFDocument.load(bytes))).toEqual(['/DCTDecode'])
+    expect(facts.pages[0]!.colour).toBe('black_white')
+    expect('keptGrey' in facts.pages[0]!).toBe(false)
+    expect(jpeg(await PDFDocument.load(bytes))).toEqual(['/FlateDecode'])
   })
   it('lets go of the full-size page as soon as it is pressed, in either colour', async () => {
     for (const colour of ['grey', 'black_white'] as const) {
