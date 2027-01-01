@@ -70,12 +70,7 @@ const STANDARD_HI = 'इस वाद हेतुक से याची द्
 const standardLine = (m: MatterBodyV1): string =>
   m.draftLanguage === 'hi' ? STANDARD_HI : (m.paperLayout === 2 ? STANDARD_EN_NEW : STANDARD_EN_OLD)
 
-const PLACE_CHOICE = 'Case details, earlier petition'
-const PLACE_ANSWER = 'Earlier proceedings, written answer'
-const PLACE_ROW_1 = 'Earlier proceedings, row 1'
 
-const ANSWER_PLACES = [PLACE_CHOICE, PLACE_ANSWER] as const
-const CASE_PLACES = [PLACE_CHOICE, PLACE_ROW_1] as const
 
 // The Fix targets of the named places: Case details (Entry, case fold) and Earlier proceedings (Entry, questions).
 type Fix = { target: string; fold?: string }
