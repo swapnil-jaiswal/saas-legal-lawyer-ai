@@ -71,4 +71,47 @@ describe('useDrafting: revise the Grounds from a marked passage', () => {
     expect(hook.result.current.preview?.sectionId).toBe('grounds_of_appeal')
     expect(hook.result.current.preview?.instruction).toBe('Use the marked passage from Quillfeather v. Tandakar.')
   })
+
+  it('uses the section key the matter holds when no document type is set', async () => {
+    let ids = 0
+    const appealMatter = {
+      ...matter, docTypeId: undefined,
+      sections: { grounds_of_appeal: { ...matter.sections.grounds!, sectionId: 'grounds_of_appeal' } },
+    } as unknown as MatterBodyV1
+    const options = {
+      matterId: 'd3', matter: appealMatter, template: DEFAULT_TEMPLATE,
+      runSectionFn: vi.fn(), runExtractFn: vi.fn(), core, client: { call: vi.fn() },
+      deps: { build, now: () => AT, newId: () => `id-${++ids}` },
+      passageText: () => null, currentLine: () => 'line-1', editLine: async () => 'here' as const,
+    }
+    const hook = renderHook(() => useDrafting(options as never))
+    await waitFor(() => expect(getPetitionJudgmentsSnapshot().groundsDrafted).toBe(true))
+    act(() => { requestReviseGrounds('Quillfeather v. Tandakar') })
+    expect(hook.result.current.preview?.sectionId ?? null).not.toBe('grounds')
+    expect((hook.result.current.instructions as Record<string, string | undefined>).grounds_of_appeal)
+      .toBe('Use the marked passage from Quillfeather v. Tandakar.')
+  })
+
+  it('asks before the revise replaces words the advocate edited', async () => {
+    let ids = 0
+    const editedMatter = {
+      ...matter,
+      sections: { grounds: { sectionId: 'grounds', status: 'drafted', currentRev: 1, staleBecause: null,
+        revisions: [{ rev: 1, createdAt: AT, instruction: null, model: null, promptVersion: null,
+          paragraphs: [{ id: 'g1', text: 'Advocate words.', factIds: [], basis: 'legal_advice', editedBy: 'advocate' }] }] } },
+    } as unknown as MatterBodyV1
+    const options = {
+      matterId: 'd4', matter: editedMatter, template: DEFAULT_TEMPLATE,
+      runSectionFn: vi.fn(), runExtractFn: vi.fn(), core, client: { call: vi.fn() },
+      deps: { build, now: () => AT, newId: () => `id-${++ids}` },
+      passageText: () => null, currentLine: () => 'line-1', editLine: async () => 'here' as const,
+    }
+    const hook = renderHook(() => useDrafting(options as never))
+    await waitFor(() => expect(getPetitionJudgmentsSnapshot().groundsDrafted).toBe(true))
+    act(() => { requestReviseGrounds('Quillfeather v. Tandakar') })
+    expect(hook.result.current.instructions.grounds).toBe('Use the marked passage from Quillfeather v. Tandakar.')
+    expect(hook.result.current.preview).toBeNull()
+    expect(getPetitionJudgmentsSnapshot().replaceAsk)
+      .toEqual({ sectionId: 'grounds', instruction: 'Use the marked passage from Quillfeather v. Tandakar.' })
+  })
 })

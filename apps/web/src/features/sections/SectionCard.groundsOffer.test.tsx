@@ -1,14 +1,15 @@
 // Before the Grounds are drafted the card offers judgments once: go to Authorities or draft without them.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { UiLangProvider } from '../../i18n/language'
 import type { AuthorityEntry } from '@arzi/core/citations'
-import type { SectionDraft, SectionSpec } from '@arzi/core/matter'
+import type { DocumentId, SectionDraft, SectionSpec } from '@arzi/core/matter'
 import { SectionsScreen } from './SectionsScreen'
 import { resetPetitionJudgments } from '../authorities/petitionJudgmentsStore'
 
 const AT = '2026-12-30T10:00:00.000Z'
-const spec = (id: SectionSpec['id'], title: string): SectionSpec =>
-  ({ id, document: 'petition', title, source: 'model', requiresFacts: false, contextFrom: [] })
+const spec = (id: SectionSpec['id'], title: string, document: DocumentId = 'petition'): SectionSpec =>
+  ({ id, document, title, source: 'model', requiresFacts: false, contextFrom: [] })
 const marked: AuthorityEntry = {
   authority: { id: 'a1', ikDocId: '91', title: 'Invented report a1', citation: '(2031) 4 ZQX 1',
     court: 'Invented Court', date: '2001-01-01', fetchedAt: AT },
@@ -16,16 +17,19 @@ const marked: AuthorityEntry = {
   passages: [{ id: 'p1', start: 0, end: 8, sha256: 'ab'.repeat(32) }],
 }
 
-function setup(over: { sections?: Record<string, SectionDraft>; authorities?: readonly AuthorityEntry[] } = {}) {
+function setup(over: { sections?: Record<string, SectionDraft>; authorities?: readonly AuthorityEntry[];
+  lang?: 'en' | 'hi'; document?: DocumentId; catalogue?: SectionSpec[] } = {}) {
   const props = {
-    catalogue: [spec('grounds', 'Grounds'), spec('facts', 'Facts')], document: 'petition' as const,
+    catalogue: over.catalogue ?? [spec('grounds', 'Grounds'), spec('facts', 'Facts')],
+    document: over.document ?? 'petition' as const,
+    documents: [{ id: over.document ?? 'petition', label: over.document === 'first_appeal' ? 'First appeal' : 'Petition' }],
     onDocument: vi.fn(), sections: over.sections ?? {}, labels: new Map<string, string>(),
     render: (text: string) => text, baseParagraphs: () => [], busy: null, error: null,
     onGenerate: vi.fn(), onRevise: vi.fn(), onSelectRevision: vi.fn(), onApprove: vi.fn(),
     onAnalyzeContradictions: vi.fn(), onSetBasis: vi.fn(),
     authorities: over.authorities ?? [],
   }
-  render(<SectionsScreen {...props} />)
+  render(<UiLangProvider value={over.lang ?? 'en'}><SectionsScreen {...props} /></UiLangProvider>)
   return props
 }
 
@@ -67,5 +71,21 @@ describe('Grounds card: judgments offered once before drafting', () => {
     cleanup()
     setup({ authorities: [{ ...marked, passages: [] }] })
     expect(screen.getByText('Next: mark the passage you rely on in 1 judgment, then draft the Grounds.')).toBeInTheDocument()
+  })
+
+  it('says the offer in Hindi', () => {
+    setup({ lang: 'hi' })
+    const card = within(screen.getByRole('region', { name: 'आधार' }))
+    expect(card.getByText('आगे: जिन निर्णयों पर आप भरोसा करते हैं उन्हें जोड़ें, फिर आधार तैयार करें।')).toBeInTheDocument()
+    expect(card.getByRole('button', { name: 'निर्णयों के बिना तैयार करें' })).toBeInTheDocument()
+  })
+
+  it('offers the same in the appeal Grounds section', () => {
+    setup({ catalogue: [spec('grounds_of_appeal', 'Grounds of appeal', 'first_appeal'),
+      spec('facts', 'Facts', 'first_appeal')], document: 'first_appeal' })
+    const card = within(screen.getByRole('region', { name: 'Grounds of appeal' }))
+    expect(card.getByText('Next: add the judgments you rely on, then draft the Grounds.')).toBeInTheDocument()
+    fireEvent.click(card.getByRole('button', { name: 'Draft without judgments' }))
+    expect(card.queryByText('Next: add the judgments you rely on, then draft the Grounds.')).not.toBeInTheDocument()
   })
 })
