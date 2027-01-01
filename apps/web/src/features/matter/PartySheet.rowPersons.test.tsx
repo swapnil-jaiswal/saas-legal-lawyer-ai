@@ -40,21 +40,18 @@ afterEach(() => { cleanup() })
 
 describe('the one-person-or-several question in the party sheet', () => {
   it('asks in English, preselects today\'s count and stores One on click', () => {
-    let saved: MatterBodyV1 | null = null
     const view = render(<Harness start={matterOf('en')} />)
     expect(screen.getByRole('radiogroup', { name: translate('en', Q_KEY) })).toBeInTheDocument()
     expect(screen.getByRole('radio', { name: translate('en', 'parties.register.row_persons_one') })).not.toBeChecked()
     expect(screen.getByRole('radio', { name: translate('en', 'parties.register.row_persons_several') })).toBeChecked()
     fireEvent.click(screen.getByRole('radio', { name: translate('en', 'parties.register.row_persons_one') }))
     expect(screen.getByRole('radio', { name: translate('en', 'parties.register.row_persons_one') })).toBeChecked()
-    saved = null
     view.unmount()
     // Saved and reopened: the choice is kept under its key and the same option stands checked.
     const reopened = JSON.parse(JSON.stringify(withPartyRowChoice(matterOf('en'), name, 'one'))) as MatterBodyV1
-    saved = reopened
+    expect(reopened.docAnswers).toEqual({ party_row_persons: `one|${name}` })
     render(<Harness start={reopened} />)
     expect(screen.getByRole('radio', { name: translate('en', 'parties.register.row_persons_one') })).toBeChecked()
-    expect(saved.docAnswers).toEqual({ party_row_persons: `one|${name}` })
   })
 
   it('asks in Hindi, preselects today\'s result and stores Several on click', () => {

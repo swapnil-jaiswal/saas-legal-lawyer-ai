@@ -9,7 +9,6 @@ import {
   PARTY_ROW_PERSONS_KEY, partyRowChoiceOf, partyRowPersonsQuestion, withPartyRowChoice,
 } from './partyRowPersons'
 
-const NOW = '2099-01-01T00:00:00Z'
 const party = (id: string, order: number, name: string, role: Party['role'] = 'petitioner'): Party =>
   ({ id, role, order, name, aliases: [], description: '' })
 

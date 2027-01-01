@@ -4079,7 +4079,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         rowPersonsQuestion={partyRowPersonsQuestion(matter, {
           printsEarlierStatement: isNewPaperLayout(matter) && definition !== null
             && definition.layout.some((slot) => slot.kind === 'earlier_proceedings')
-            && template.parts.noEarlierPetition !== undefined,
+            && exporter.template?.parts.noEarlierPetition !== undefined,
           hindiLines: readHindiLinesSetting().enabled,
         })}
         onRowPersons={(name, choice) => editAnswer((current) => withPartyRowChoice(current, name, choice))}
