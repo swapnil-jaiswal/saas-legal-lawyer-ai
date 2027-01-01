@@ -5,6 +5,7 @@ import { translate } from '@arzi/core/i18n';
 import { NO_EDITS } from '@arzi/core/scans/contract';
 import type { ScanPage } from '@arzi/core/scans/contract';
 import { ScanPageCard } from './ScanPageCard';
+import type { ColourPictures } from './usePagePictures';
 
 const en = (key: string, params?: Record<string, string | number>) => translate('en', key, params);
 const page: ScanPage = {
@@ -12,7 +13,11 @@ const page: ScanPage = {
   nativeLongSide: 900, hasText: false, render: async () => ({ width: 1, height: 1, data: new Uint8Array(1) }),
 };
 const same = 'data:image/png;base64,KEEPGREY';
-const card = (colour: 'grey' | 'black_white') => (
+const keptPictures: ColourPictures = {
+  grey: { status: 'ready', address: same },
+  black_white: { status: 'ready', address: same, keptGrey: true },
+};
+const card = (colour: 'grey' | 'black_white', pictures: ColourPictures = keptPictures) => (
   <ScanPageCard
     t={en}
     page={page}
@@ -20,7 +25,7 @@ const card = (colour: 'grey' | 'black_white') => (
     n={1}
     first
     last
-    pictures={{ grey: { status: 'ready', address: same }, black_white: { status: 'ready', address: same } }}
+    pictures={pictures}
     colour={colour}
     colourReady
     paper="legal"
@@ -59,7 +64,7 @@ describe('a page chosen black and white by hand while kept grey', () => {
         n={1}
         first
         last
-        pictures={{ grey: { status: 'ready', address: same }, black_white: { status: 'ready', address: same } }}
+        pictures={keptPictures}
         colour="black_white"
         colourReady
         paper="legal"
@@ -79,6 +84,16 @@ describe('a page chosen black and white by hand while kept grey', () => {
 
   it('shows no such line for a grey page', () => {
     render(card('grey'));
+    expect(screen.queryByTestId('scan-kept-grey')).toBeNull();
+  });
+
+  it('shows no line for a page the rule turned black and white, though both previews are the same picture', () => {
+    // A 2x2 blank white page chosen black and white: the grey and black-and-white previews are the same data URL.
+    const white = 'data:image/png;base64,/////////////////////w==';
+    render(card('black_white', {
+      grey: { status: 'ready', address: white },
+      black_white: { status: 'ready', address: white },
+    }));
     expect(screen.queryByTestId('scan-kept-grey')).toBeNull();
   });
 });
