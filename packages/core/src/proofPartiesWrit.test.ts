@@ -21,9 +21,9 @@ const AT = '2030-01-10T10:00:00.000Z'
 const tpl = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
 const para = (id: string, text: string, basis: Paragraph['basis'] = null): Paragraph =>
   ({ id, text, factIds: [], basis })
-const sec = (sectionId: string, texts: string[]): SectionDraft => ({
+const sec = (sectionId: string, texts: string[], basis: Paragraph['basis'] = null): SectionDraft => ({
   sectionId: sectionId as SectionDraft['sectionId'], status: 'approved', currentRev: 1, staleBecause: null,
-  revisions: [{ rev: 1, createdAt: AT, paragraphs: texts.map((text, at) => para(`${sectionId}-${String(at + 1)}`, text)),
+  revisions: [{ rev: 1, createdAt: AT, paragraphs: texts.map((text, at) => para(`${sectionId}-${String(at + 1)}`, text, basis)),
     instruction: null, model: null, promptVersion: null }],
 })
 const party = (id: string, role: Party['role'], order: number, name: string, extra: Partial<Party> = {}): Party =>
@@ -297,13 +297,18 @@ const petitionMatter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
     party('p1', 'petitioner', 1, 'Zorvan Quillfeather', { address: 'Invented Address One', age: '40', parentage: 'son of Invented Father' }),
     party('r1', 'respondent', 2, 'Mirel Tandakar', { address: 'Invented Address Two' }),
   ],
+  caseDetails: {
+    court: 'Invented Court', bench: 'Invented Bench', caseNumber: 'Invented Case 1',
+    advocateName: 'Invented Advocate', advocateEnrolment: 'ENR-1', counselFor: 'petitioner',
+    deponent: 'Zorvan Quillfeather', place: 'Invented Town', date: '2030-01-10',
+  },
   sections: {
     synopsis: sec('synopsis', ['Invented synopsis.']),
-    facts: sec('facts', ['Invented fact one.', 'Invented fact two.']),
+    facts: sec('facts', ['Invented fact one.', 'Invented fact two.'], 'records'),
     grounds: sec('grounds', ['Invented ground.']),
     prayer: sec('prayer', ['Invented prayer.']),
-    affidavit: sec('affidavit', ['Invented affidavit paragraph.']),
-    verification: sec('verification', ['Invented verification paragraph.']),
+    affidavit: sec('affidavit', ['Invented affidavit paragraph.'], 'records'),
+    verification: sec('verification', ['Invented verification paragraph.'], 'records'),
     stay_application: sec('stay_application', ['Invented stay paragraph.']),
     stay_affidavit: sec('stay_affidavit', ['Invented stay affidavit paragraph.']),
   } as MatterBodyV1['sections'],
