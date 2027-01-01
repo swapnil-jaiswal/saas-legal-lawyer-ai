@@ -193,6 +193,23 @@ describe('K7 verdict table', () => {
     expect(result.cost).toBeUndefined()
   })
 
+  it('clearly better needs K4 rows on both sides for the decided cases with fewer new-side errors', () => {
+    const cases = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6']
+    const k5 = votesFor(cases, 'grounds-main', ['new side', 'new side', 'new side', 'new side', 'new side', 'old side'])
+    const oldOnly: K4Result[] = cases.flatMap((caseId) => [
+      k4(caseId, 'old side', 1, count(), count({ fact: { wrong: 5 } })),
+      k4(caseId, 'old side', 2, count(), count({ fact: { wrong: 5 } })),
+    ])
+    const missingNew = verdict(rule({ Grounds: 'grounds-main' }), oldOnly, k5, selfTest())[0]!
+    expect(missingNew.outcome).toBe('no clear difference')
+
+    const unrelated: K4Result[] = [
+      k4('cx', 'new side', 1, count(), count({ fact: { wrong: 1 } })),
+    ]
+    const noDecidedRows = verdict(rule({ Grounds: 'grounds-main' }), unrelated, k5, selfTest())[0]!
+    expect(noDecidedRows.outcome).toBe('no clear difference')
+  })
+
   it('row 3: won minus lost at least 4 of 6 and above chance is clearly better', () => {
     const cases = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6']
     const k5 = votesFor(cases, 'grounds-main', ['new side', 'new side', 'new side', 'new side', 'new side', 'old side'])
