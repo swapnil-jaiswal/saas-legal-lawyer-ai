@@ -119,9 +119,23 @@ describe('T9: cheque dates gives no result for a reason', () => {
 })
 
 describe('T9: defects found while writing the table', () => {
-  it.fails('DEFECT: judgment search has no message asking for words when the query is empty', () => {
-    expect(translate('en', 'authorities.search.empty_query')).not.toBe('authorities.search.empty_query')
-    expect(translate('hi', 'authorities.search.empty_query')).not.toBe('authorities.search.empty_query')
+  it('shows the cheque future-date defect uses a real key', () => {
+    expect(translate('en', 'cheque.no_coming_dates')).not.toBe('cheque.no_coming_dates')
+  })
+
+  it('shows a message when judgment search is pressed with empty words', async () => {
+    const { AuthoritiesPanel } = await import('../features/authorities/AuthoritiesPanel')
+    const { fireEvent } = await import('@testing-library/react')
+    const onSearch = vi.fn(async () => ({ ok: true as const, data: {
+      attribution: { text: 'Test source', url: 'https://example.com' }, costMicroUsd: 0,
+      permissions: { allowModelTransfer: true, allowSessionCache: true }, hits: [],
+    } }))
+    render(<AuthoritiesPanel entries={[]} attribution={null} onSearch={onSearch}
+      onAddHit={vi.fn(async () => {})} onAddLink={vi.fn(async () => ({ ok: true, message: '' }))}
+      onRemove={vi.fn()} onOpen={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+    expect(onSearch).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent(/\S/)
   })
 })
 
