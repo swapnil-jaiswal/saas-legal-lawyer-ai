@@ -92,6 +92,24 @@ describe('useDrafting: revise the Grounds from a marked passage', () => {
       .toBe('Use the marked passage from Quillfeather v. Tandakar.')
   })
 
+  it('keeps the instruction the advocate already typed in the box', async () => {
+    let ids = 0
+    const options = {
+      matterId: 'd5', matter, template: DEFAULT_TEMPLATE,
+      runSectionFn: vi.fn(), runExtractFn: vi.fn(), core, client: { call: vi.fn() },
+      deps: { build, now: () => AT, newId: () => `id-${++ids}` },
+      passageText: () => null, currentLine: () => 'line-1', editLine: async () => 'here' as const,
+    }
+    const hook = renderHook(() => useDrafting(options as never))
+    await waitFor(() => expect(getPetitionJudgmentsSnapshot().groundsDrafted).toBe(true))
+    act(() => { hook.result.current.setInstruction('grounds', 'Keep my typed instruction about the notice.') })
+    act(() => { requestReviseGrounds('Quillfeather v. Tandakar') })
+    expect(hook.result.current.instructions.grounds)
+      .toBe('Keep my typed instruction about the notice. Use the marked passage from Quillfeather v. Tandakar.')
+    expect(hook.result.current.preview?.instruction)
+      .toBe('Keep my typed instruction about the notice. Use the marked passage from Quillfeather v. Tandakar.')
+  })
+
   it('asks before the revise replaces words the advocate edited', async () => {
     let ids = 0
     const editedMatter = {
