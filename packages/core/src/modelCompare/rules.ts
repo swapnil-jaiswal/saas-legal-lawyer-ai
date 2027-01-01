@@ -125,8 +125,11 @@ const sumsIn = (text: string): Set<number> => {
 
 const keySumsOf = (entry: KeyEntry): Set<number> => {
   const found = new Set<number>();
-  const canonical = Number(entry.value.canonical);
-  if (Number.isFinite(canonical)) found.add(paise(canonical));
+  const raw = String(entry.value.canonical).trim();
+  if (raw !== '') {
+    const canonical = Number(raw);
+    if (Number.isFinite(canonical)) found.add(paise(canonical));
+  }
   for (const form of entry.value.accepted) {
     for (const sum of statedSums(form)) found.add(sum.value);
   }
