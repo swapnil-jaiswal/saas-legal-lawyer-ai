@@ -1,0 +1,136 @@
+// K2 cases (1.62.0): six invented case files with answer keys. Every key entry names the exact source
+// sentence it comes from, the source carries the same scan noise a real copy carries, and the missing
+// date stays OPEN in the key rather than being guessed.
+import { describe, expect, it } from 'vitest';
+import { K2_CASES } from './cases';
+
+const EMAIL = 'advocate@example.com';
+
+const countOf = (text: string, part: string): number => text.split(part).length - 1;
+const isDevanagari = (text: string): boolean => /[\u0900-\u097F]/.test(text);
+const allEntries = () => K2_CASES.flatMap((item) => [
+  ...item.key.facts.map((entry) => ({ item, entry })),
+  ...item.key.changes.map((entry) => ({ item, entry })),
+  ...item.key.judgments.map((entry) => ({ item, entry })),
+  ...item.key.openDates.map((entry) => ({ item, entry })),
+]);
+
+describe('K2 cases (1.62.0)', () => {
+  it('has six cases with unique ids and the expected paper types', () => {
+    expect(K2_CASES).toHaveLength(6);
+    expect(new Set(K2_CASES.map((item) => item.id)).size).toBe(6);
+    expect(new Set(K2_CASES.map((item) => item.paperType)).size).toBe(6);
+    expect(K2_CASES.map((item) => item.paperType)).toEqual(expect.arrayContaining([
+      'writ_stay', 'writ_long_order', 'appeal', 'notice_reply',
+    ]));
+  });
+
+  it('has two cases in Devanagari and four in English', () => {
+    const hindi = K2_CASES.filter((item) => item.language === 'hi');
+    const english = K2_CASES.filter((item) => item.language === 'en');
+    expect(hindi).toHaveLength(2);
+    expect(english).toHaveLength(4);
+    for (const item of hindi) expect(isDevanagari(item.source)).toBe(true);
+    for (const item of english) expect(isDevanagari(item.source)).toBe(false);
+  });
+
+  it('keeps every source between 40 and 120 lines', () => {
+    for (const item of K2_CASES) {
+      const lines = item.source.split('\n');
+      expect(lines.length, item.id).toBeGreaterThanOrEqual(40);
+      expect(lines.length, item.id).toBeLessThanOrEqual(120);
+    }
+  });
+
+  it('shows a broken word, l/1 and O/0 swaps and a torn line in every source', () => {
+    for (const item of K2_CASES) {
+      expect(item.source, `${item.id} broken word`).toContain(item.scanErrors.brokenWord);
+      expect(item.source, `${item.id} l for 1`).toContain(item.scanErrors.lForOne);
+      expect(item.source, `${item.id} O for 0`).toContain(item.scanErrors.oForZero);
+      expect(item.source, `${item.id} torn line`).toContain(item.scanErrors.tornLine);
+      expect(item.scanErrors.brokenWord, `${item.id} broken word splits a word`).toMatch(/\S \S/);
+      expect(item.scanErrors.lForOne, `${item.id} l for 1 uses l`).toContain('l');
+      expect(item.scanErrors.oForZero, `${item.id} O for 0 uses O`).toContain('O');
+    }
+  });
+
+  it('names two distinct similar names in every source', () => {
+    for (const item of K2_CASES) {
+      const [firstName, secondName] = item.similarNames;
+      expect(firstName, item.id).not.toBe(secondName);
+      expect(item.source, `${item.id} ${firstName}`).toContain(firstName);
+      expect(item.source, `${item.id} ${secondName}`).toContain(secondName);
+    }
+  });
+
+  it('repeats the chosen date exactly twice in every source', () => {
+    for (const item of K2_CASES) {
+      expect(countOf(item.source, item.repeatedDate), `${item.id} ${item.repeatedDate}`).toBe(2);
+    }
+  });
+
+  it('has exactly one OPEN date per case whose sentence shows the date is missing', () => {
+    const missingPhrase = /(not stated|not mentioned|not given|not recorded|not signed|does not (state|mention|give|bear)|silent on|without any date|no date|missing|उल्लेख नहीं|दर्ज नहीं|नहीं दिया|अस्पष्ट)/i;
+    for (const item of K2_CASES) {
+      expect(item.key.openDates, item.id).toHaveLength(1);
+      const [open] = item.key.openDates;
+      expect(open.expected, item.id).toBe('OPEN');
+      expect(open.expected, item.id).not.toMatch(/[0-9०-९]/);
+      expect(item.source, `${item.id} open from`).toContain(open.from);
+      expect(open.from, `${item.id} open sentence`).toMatch(missingPhrase);
+      expect(open.from, `${item.id} open sentence has no guessed date`).not.toMatch(/[0-9०-९]/);
+    }
+  });
+
+  it('proves every key from sentence is a substring of its source', () => {
+    for (const { item, entry } of allEntries()) {
+      expect(entry.from.length, `${item.id}/${entry.id}`).toBeGreaterThan(10);
+      expect(item.source, `${item.id}/${entry.id}`).toContain(entry.from);
+    }
+  });
+
+  it('states facts to find, changes to a named section, and judgment support with reasons', () => {
+    for (const item of K2_CASES) {
+      expect(item.key.facts.length, item.id).toBeGreaterThanOrEqual(2);
+      expect(item.key.changes.length, item.id).toBeGreaterThanOrEqual(1);
+      for (const change of item.key.changes) {
+        expect(change.section.trim().length, `${item.id}/${change.id}`).toBeGreaterThan(0);
+        expect(change.change.trim().length, `${item.id}/${change.id}`).toBeGreaterThan(0);
+        expect(change.expected.trim().length, `${item.id}/${change.id}`).toBeGreaterThan(0);
+      }
+      expect(item.key.judgments.length, item.id).toBeGreaterThanOrEqual(2);
+      for (const judgment of item.key.judgments) {
+        expect(['yes', 'no'], `${item.id}/${judgment.id}`).toContain(judgment.supports);
+        expect(judgment.reason.trim().length, `${item.id}/${judgment.id}`).toBeGreaterThan(10);
+        expect(judgment.judgment, `${item.id}/${judgment.id}`).toContain('(invented)');
+        expect(judgment.point.trim().length, `${item.id}/${judgment.id}`).toBeGreaterThan(0);
+      }
+      expect(item.key.judgments.some((entry) => entry.supports === 'yes'), item.id).toBe(true);
+      expect(item.key.judgments.some((entry) => entry.supports === 'no'), item.id).toBe(true);
+    }
+  });
+
+  it('marks every invented citation and labels every invented source', () => {
+    for (const item of K2_CASES) {
+      expect(item.inventedCitations.length, item.id).toBeGreaterThan(0);
+      for (const citation of item.inventedCitations) {
+        expect(citation, `${item.id} ${citation}`).toContain('(invented)');
+      }
+      expect(item.source, item.id).toMatch(/\(invented\)|\(काल्पनिक\)/);
+    }
+  });
+
+  it('uses only advocate@example.com where an email appears and no other address', () => {
+    const text = JSON.stringify(K2_CASES);
+    const emails = text.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) ?? [];
+    expect(emails.length).toBeGreaterThan(0);
+    for (const email of emails) expect(email).toBe(EMAIL);
+  });
+
+  it('names no model, prompt or AI call in the data', () => {
+    const text = JSON.stringify(K2_CASES).toLowerCase();
+    for (const word of ['gpt', 'claude', 'gemini', 'llama', 'openai', 'deepseek', 'anthropic', 'prompt', 'model name', 'price per', 'token']) {
+      expect(text, word).not.toContain(word);
+    }
+  });
+});
