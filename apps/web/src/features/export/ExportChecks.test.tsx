@@ -218,6 +218,33 @@ describe('the repair link of a blocked check', () => {
     pane.remove()
   })
 
+  it('opens the Court step at the deponent box under an unclear mark and focuses it, in English and Hindi', async () => {
+    for (const lang of ['en', 'hi'] as const) {
+      for (const mark of ['\u200B', '\u0301']) {
+        const onRepair = vi.fn()
+        const pane = document.createElement('div')
+        pane.id = 'step-court'
+        const label = lang === 'en' ? 'Deponent' : UI_CATALOGUE['parties.case.deponent']?.hi ?? ''
+        pane.innerHTML = `<div><label for="dep-1">${label}</label><input id="dep-1" type="text" value="${mark}"></div>`
+        document.body.appendChild(pane)
+        const view = lang === 'en'
+          ? render(<ExportChecks gate={gateOf([item('details_missing', 'block', ['deponent'])])}
+              blocksDetail={() => true} gateText={gateText} onRepair={onRepair} />)
+          : renderHindi(<ExportChecks gate={gateOf([item('details_missing', 'block', ['deponent'])])}
+              blocksDetail={() => true} gateText={gateText} onRepair={onRepair} />)
+        const heading = UI_CATALOGUE['export_panel.check.details_missing']?.[lang] ?? ''
+        const row = screen.getAllByText(heading).find((node) => node.closest('.check-verdict') === null)?.closest('li') as HTMLElement
+        const fixIn = UI_CATALOGUE['design_x.export.fix_in']?.[lang] ?? ''
+        const tab = UI_CATALOGUE['workspace.tab.entry']?.[lang] ?? ''
+        await userEvent.click(within(row).getByRole('button', { name: fixIn.replace('{tab}', tab) }))
+        expect(onRepair.mock.calls, `${lang} ${mark}`).toEqual([['entry', 'case', 'dep-1']])
+        await waitFor(() => expect(document.getElementById('dep-1')).toHaveFocus())
+        view.unmount()
+        pane.remove()
+      }
+    }
+  })
+
   it('finds the empty answer while the whole Brief stage is hidden, and opens the step when no box is found', async () => {
     const onRepair = vi.fn()
     const stage = document.createElement('div')

@@ -695,6 +695,10 @@ describe('T8 pressing Fix in the real Brief opens the fold that holds the emptie
         const got = visibleBox(row, lang)
         expect(got.visible, `${name} ${lang} field visible`).toBe(true)
         expect(got.foldsOpen, `${name} ${lang} fold open`).toBe(true)
+        const box = screen.queryAllByLabelText(t('parties.case.deponent'), { exact: true })
+          .find((one) => one.closest('[hidden]') === null)
+        expect(box, `${name} ${lang} deponent box`).toBeDefined()
+        expect(document.activeElement, `${name} ${lang} focus in box`).toBe(box)
       } finally {
         restore()
       }
