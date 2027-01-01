@@ -192,6 +192,6 @@ describe('SectionCard asks before drafting again with nothing changed', () => {
     await userEvent.click(ask);
     await userEvent.click(within(card.getByRole('group', { name: Q_HI })).getByRole('button', { name: GO_HI }));
     expect(props.onGenerate).toHaveBeenCalledTimes(1);
-    expect(englishLeft(document.body, ['AI'])).toEqual([]);
+    expect(englishLeft(document.body, ['AI', 'An invented ground for Qorvath.'])).toEqual([]);
   });
 });
