@@ -411,7 +411,7 @@ export const SectionCard = ({
                 ) : null}
               </p>
               {notice.choices !== undefined && notice.choices.length > 0 && onNoticeChoice !== undefined ? (
-                <div id={notice.choices.some((one) => one.part === 'part_payment') ? 'part-payment-question' : 'notice-opening-question'}>
+                <div id={notice.choices.some((one) => one.part === 'cheque_sum') ? 'cheque-sum-question' : 'notice-opening-question'}>
                   {notice.choices.map((one) => (
                     <fieldset key={one.part} style={{ border: 'none', margin: '0 0 6px', padding: 0 }}>
                       <legend style={{ fontSize: '0.875rem', padding: 0 }}>{one.label}</legend>

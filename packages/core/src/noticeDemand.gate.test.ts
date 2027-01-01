@@ -221,20 +221,20 @@ describe('the section 138 notice amount: one marked figure, the app blank paragr
     expect(item(marked, 'cheque_demand_amount')).toEqual({ id: 'cheque_demand_amount', status: 'pass', detail: [] })
   })
 
-  it('gives the soft note on two marked figures: cheque parts and costs stated apart', () => {
+  it('stops on a second marked figure until the advocate says what it is: cheque parts and costs stated apart', () => {
     const first = withAnswers(paras(['You are called upon to pay Rs. 2,50,000 (two cheques of Rs. 1,25,000 each) within 15 days of receipt of this notice.']),
       { cheque_amount: '2,50,000', demand_amount: '2,50,000', filed_under: 'Section 138 of the Negotiable Instruments Act' })
-    expect(item(first, 'cheque_demand_amount')?.detail).toEqual([SOFT])
+    expect(item(first, 'cheque_demand_amount')).toMatchObject({ status: 'block', detail: ['2,50,000', '2,50,000 + 1,25,000'] })
     const costs = withAnswers(paras(['You are hereby called upon to pay the amount of the cheque, Rs. 1,25,000, to my client within 15 days of the receipt of this notice, together with costs of Rs. 5,500.']),
       { cheque_amount: '1,25,000', filed_under: 'Section 138 of the Negotiable Instruments Act' })
-    expect(item(costs, 'cheque_demand_amount')?.detail).toEqual([SOFT])
+    expect(item(costs, 'cheque_demand_amount')).toMatchObject({ status: 'block', detail: ['1,25,000', '1,25,000 + 5,500'] })
   })
 
-  it('warns on a ₹ sign straight after a letter as a second sum', () => {
+  it('stops on a ₹ sign straight after a letter as a second sum', () => {
     const m = withAnswers(paras(['You are hereby called upon to pay the amount of the cheque, Rs. 1,25,000, to my client within 15 days of the receipt of this notice, and postage₹90,000.']),
       { cheque_amount: '1,25,000', filed_under: 'Section 138 of the Negotiable Instruments Act' })
-    expect(item(m, 'cheque_demand_amount')).toEqual({ id: 'cheque_demand_amount', status: 'warn',
-      detail: ['Check the amount in the demand yourself'] })
+    expect(item(m, 'cheque_demand_amount')).toEqual({ id: 'cheque_demand_amount', status: 'block',
+      detail: ['1,25,000', '1,25,000 + 90,000'] })
   })
 
   it('gives the soft note on an unclear demand, never comparing a figure that is not a strict demand', () => {

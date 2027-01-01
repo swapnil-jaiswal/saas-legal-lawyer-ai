@@ -240,6 +240,13 @@ const demandSegmentsOf = (paragraph: string): string[] => {
   return splitSentences(paragraph).filter((sentence) => strictMatch(sentence) !== null)
 }
 
+/** True when the demand also holds a figure written as money ("500/-", "3,000") that carries no sign of rupees. */
+export const demandHasUnmarkedSum = (texts: readonly string[]): boolean => {
+  const segments = texts.flatMap(demandSegmentsOf)
+  const money = segments.flatMap((text) => toAsciiDigits(text).match(/\d[\d,]*(?:\.\d+)?\s*\/[-\u2013\u2014=]|\d{1,3}(?:,\d{2,3})+/gu) ?? [])
+  return money.length > markedFigures(segments).length
+}
+
 /** The marked figures that stand in the demand itself, never a figure elsewhere in the body. */
 export const demandFigures = (texts: readonly string[]): { text: string; value: number | null }[] =>
   markedFigures(texts.flatMap(demandSegmentsOf))
