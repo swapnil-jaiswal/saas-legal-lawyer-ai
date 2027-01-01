@@ -74,12 +74,18 @@ const PLACE_CHOICE = 'Case details, earlier petition'
 const PLACE_ANSWER = 'Earlier proceedings, written answer'
 const PLACE_ROW_1 = 'Earlier proceedings, row 1'
 
+const ANSWER_PLACES = [PLACE_CHOICE, PLACE_ANSWER] as const
+const CASE_PLACES = [PLACE_CHOICE, PLACE_ROW_1] as const
+
 // The Fix targets of the named places: Case details (Entry, case fold) and Earlier proceedings (Entry, questions).
-const CONFLICT_ANSWER_PLACES = [PLACE_CHOICE, PLACE_ANSWER]
-const CONFLICT_CASE_PLACES = [PLACE_CHOICE, PLACE_ROW_1]
+type Fix = { target: string; fold?: string }
+const FIX_CASE: Fix = { target: 'entry', fold: 'case' }
+const FIX_QUESTIONS: Fix = { target: 'entry', fold: 'questions' }
 
 const STOP_MESSAGE_EN = "Case details says 'none filed' and Earlier proceedings has an earlier case or answer. Undo 'none filed' or empty the other."
 const STOP_MESSAGE_HI = "मुकदमे की जानकारी में 'पहले कोई याचिका दाख़िल नहीं हुई' चुना है और पूर्व कार्यवाही में पूर्व याचिका या उत्तर दर्ज है। इसे हटाएँ या दूसरे को खाली करें।"
+const STOP_MESSAGE_NO_STATEMENT_EN = "The document states nothing about earlier petitions. Case details, earlier petition and Earlier proceedings, written answer: undo 'none filed' or empty the other."
+const STOP_MESSAGE_NO_STATEMENT_HI = "दस्तावेज़ में पूर्व याचिकाओं के बारे में कोई कथन नहीं है। मुकदमे की जानकारी, पूर्व याचिका और पूर्व कार्यवाही, लिखित उत्तर: 'पहले कोई याचिका दाख़िल नहीं हुई' हटाएँ या दूसरे को खाली करें।"
 
 function gateOf(m: MatterBodyV1, template: CourtTemplateV1): ExportGate {
   return exportGate({ matter: m, template, unconfirmed: [],
@@ -113,267 +119,1010 @@ function earlierOf(m: MatterBodyV1, template: CourtTemplateV1): { lines: string[
 const bothLanguages = (over: Partial<MatterBodyV1>): MatterBodyV1[] =>
   (['en', 'hi'] as const).map((draftLanguage) => matter({ ...over, draftLanguage }))
 
-type ExpectedLine = (m: MatterBodyV1) => string
-
-function expectAllowed(m: MatterBodyV1, lines: ExpectedLine): void {
-  for (const template of templates()) {
-    const g = gateOf(m, template)
-    const item = earlierItem(g)
-    expect(item?.status).toBe('pass')
-    expect(item?.detail).toEqual([])
-    expect(g.canExport).toBe(true)
-    expect(g.blockedBy).not.toContain('earlier_petition')
-    const out = earlierOf(m, template)
-    expect(out.lines).toEqual([lines(m)])
-    expect(out.warnings).not.toContain('earlier_petition_conflict')
-  }
+type Row = {
+  name: string
+  make: () => MatterBodyV1[]
+  templates?: (all: CourtTemplateV1[]) => CourtTemplateV1[]
+  want: 'pass' | 'warn' | 'block'
+  detail: readonly string[]
+  places: readonly string[]
+  fixes: readonly Fix[]
+  lines: (m: MatterBodyV1) => string[]
+  message?: 'none_filed' | 'no_statement'
+  warnings?: readonly string[]
+  alreadyRight: boolean
 }
 
-function expectStop(m: MatterBodyV1, places: readonly string[],
-  kind: 'none_filed' | 'no_statement' = 'none_filed'): void {
-  for (const template of templates()) {
-    const g = gateOf(m, template)
-    const item = earlierItem(g)
-    expect(item?.status).toBe('block')
-    expect(item?.detail).toEqual([...places])
-    expect(g.canExport).toBe(false)
-    expect(g.blockedBy).toEqual(['earlier_petition'])
-    const out = earlierOf(m, template)
-    expect(out.lines).toEqual([])
-  }
-  if (kind === 'none_filed') {
-    expect(messageIn('en', 'earlier_petition')).toBe(STOP_MESSAGE_EN)
-    expect(messageIn('hi', 'earlier_petition')).toBe(STOP_MESSAGE_HI)
+type OldRow = {
+  name: string
+  make: () => MatterBodyV1[]
+  lines: (m: MatterBodyV1) => string[]
+  warnings: readonly string[]
+  alreadyRight: boolean
+}
+
+const earlierWarnings = (codes: readonly string[]): string[] =>
+  codes.filter((code) => code.startsWith('earlier_petition'))
+
+function checkRow(row: Row): void {
+  if (row.want === 'block') {
+    expect(row.fixes).toEqual([FIX_CASE, FIX_QUESTIONS])
+    expect(row.detail).toEqual([...row.places])
   } else {
-    expect(messageIn('en', 'earlier_petition')).toContain('Case details')
-    expect(messageIn('en', 'earlier_petition')).toContain('Earlier proceedings')
-    expect(messageIn('hi', 'earlier_petition')).toContain('मुकदमे की जानकारी')
-    expect(messageIn('hi', 'earlier_petition')).toContain('पूर्व कार्यवाही')
+    expect(row.fixes).toEqual([])
+    expect(row.places).toEqual([])
   }
-}
-
-function expectOldDraft(m: MatterBodyV1, lines: readonly string[], earlierWarnings: readonly string[]): void {
-  for (const template of templates()) {
-    const g = gateOf(m, template)
-    expect(earlierItem(g)).toBeUndefined()
-    expect(g.canExport).toBe(true)
-    expect(g.blockedBy).not.toContain('earlier_petition')
-    const out = earlierOf(m, template)
-    expect(out.lines).toEqual([...lines])
-    expect(out.warnings.filter((code) => code.startsWith('earlier_petition'))).toEqual([...earlierWarnings])
-  }
-}
-
-const LIST_WORDS = ['No', 'None', 'Nil', 'N/A', 'Not applicable', 'नहीं', 'कोई नहीं', 'शून्य'] as const
-const LIST_WORD_ALREADY_RIGHT = new Set<string>(['No', 'None', 'Nil', 'नहीं', 'कोई नहीं'])
-
-describe('none filed alone and with allowed short no answers', () => {
-  it('none filed alone prints the standard statement and does not stop', () => {
-    for (const m of bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' } })) {
-      expectAllowed(m, (one) => standardLine(one))
-    }
-  })
-
-  it('none filed with a blank answer or a not-applicable answer prints the standard statement and does not stop', () => {
-    const cases: Partial<MatterBodyV1>[] = [
-      { paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('   ')] },
-      { paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('Invented answer', true)] },
-    ]
-    for (const over of cases) {
-      for (const m of bothLanguages(over)) expectAllowed(m, (one) => standardLine(one))
-    }
-  })
-
-  for (const word of LIST_WORDS) {
-    const title = `none filed with the list word ${JSON.stringify(word)} prints the standard statement and does not stop`
-    const run = (): void => {
-      for (const m of bothLanguages({
-        paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer(word)],
-      })) expectAllowed(m, (one) => standardLine(one))
-    }
-    if (LIST_WORD_ALREADY_RIGHT.has(word)) it(title, run)
-    else it.fails(`WANTED: ${title}`, run)
-  }
-
-  for (const word of LIST_WORDS) {
-    const hindi = /[\u0900-\u097F]/u.test(word)
-    const variants = [`  ${hindi ? word : word.toUpperCase()}.  `,
-      ...(hindi ? [`  ${word}।  `] : [])]
-    const title = `none filed with list word ${JSON.stringify(word)} in capitals, spaces and a full stop does not stop`
-    const run = (): void => {
-      for (const text of variants) {
-        for (const m of bothLanguages({
-          paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer(text)],
-        })) expectAllowed(m, (one) => standardLine(one))
-      }
-    }
-    if (word === 'No') it(title, run)
-    else it.fails(`WANTED: ${title}`, run)
-  }
-})
-
-describe('none filed with an earlier case or a typed answer stops (new writ petition)', () => {
-  it.fails('WANTED: none filed with a recorded earlier case blocks, names both places and prints no statement', () => {
-    for (const m of bothLanguages({
-      paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, earlierProceedingRefs: ['Invented case one'],
-    })) expectStop(m, CONFLICT_CASE_PLACES)
-  })
-
-  it.fails('WANTED: none filed with the sentence WP 123/2020 was dismissed as withdrawn blocks, names both places and prints no statement', () => {
-    for (const m of bothLanguages({
-      paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' },
-      interview: [answer('WP 123/2020 was dismissed as withdrawn')],
-    })) expectStop(m, CONFLICT_ANSWER_PLACES)
-  })
-
-  it.fails('WANTED: none filed with a Hindi sentence about an earlier case blocks, names both places and prints no statement', () => {
-    for (const m of bothLanguages({
-      paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' },
-      interview: [answer('पहले की याचिका खारिज कर दी गई थी।')],
-    })) expectStop(m, CONFLICT_ANSWER_PLACES)
-  })
-
-  it.fails('WANTED: none filed with the ordinary sentence "No earlier petition has been filed" must STOP (not a list word)', () => {
-    for (const m of bothLanguages({
-      paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' },
-      interview: [answer('No earlier petition has been filed')],
-    })) expectStop(m, CONFLICT_ANSWER_PLACES)
-  })
-
-  it.fails('WANTED: none filed with the answer "The papers are with the clerk." that is not understood blocks, names both places and prints no statement', () => {
-    for (const m of bothLanguages({
-      paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' },
-      interview: [answer('The papers are with the clerk.')],
-    })) expectStop(m, CONFLICT_ANSWER_PLACES)
-  })
-
-  it.fails('WANTED: a reopened draft with none filed and the sentence still blocks, names both places and prints no statement', () => {
-    const base = matter({
-      paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' },
-      interview: [answer('WP 123/2020 was dismissed as withdrawn')],
-    })
-    for (const lang of ['en', 'hi'] as const) {
-      expectStop(reopened({ ...base, draftLanguage: lang }), CONFLICT_ANSWER_PLACES)
-    }
-  })
-
-  it.fails('WANTED: choosing none filed twice with a recorded case still blocks, names both places and prints no statement', () => {
-    const once = choose(matter({
-      paperLayout: 2, earlierProceedingRefs: ['Invented case one'],
-    }), 'none_filed')
-    for (const lang of ['en', 'hi'] as const) {
-      expectStop(choose({ ...once, draftLanguage: lang }, 'none_filed'), CONFLICT_CASE_PLACES)
-    }
-  })
-
-  it('choosing none filed twice alone prints the standard statement and does not stop', () => {
-    const once = choose(matter({ paperLayout: 2 }), 'none_filed')
-    for (const lang of ['en', 'hi'] as const) {
-      expectAllowed(choose({ ...once, draftLanguage: lang }, 'none_filed'), (one) => standardLine(one))
-    }
-  })
-})
-
-describe('a new writ petition stops when the built document has no earlier statement at all', () => {
-  it.fails('WANTED: no choice and empty answer blocks, names both places and prints no statement', () => {
-    for (const m of bothLanguages({ paperLayout: 2 })) expectStop(m, CONFLICT_ANSWER_PLACES, 'no_statement')
-  })
-
-  it('no choice with a recorded case warns unset, prints the recorded case and does not stop', () => {
-    for (const m of bothLanguages({ paperLayout: 2, earlierProceedingRefs: ['Invented case one'] })) {
-      for (const template of templates()) {
-        const g = gateOf(m, template)
-        const item = earlierItem(g)
+  const allTemplates = row.templates === undefined ? templates() : row.templates(templates())
+  for (const m of row.make()) {
+    for (const template of allTemplates) {
+      const g = gateOf(m, template)
+      const item = earlierItem(g)
+      if (row.want === 'block') {
+        expect(item?.status).toBe('block')
+        expect(item?.detail).toEqual([...row.places])
+        expect(g.canExport).toBe(false)
+        expect(g.blockedBy).toEqual(['earlier_petition'])
+        const out = earlierOf(m, template)
+        expect(out.lines).toEqual([])
+        const msgEn = row.message === 'no_statement' ? STOP_MESSAGE_NO_STATEMENT_EN : STOP_MESSAGE_EN
+        const msgHi = row.message === 'no_statement' ? STOP_MESSAGE_NO_STATEMENT_HI : STOP_MESSAGE_HI
+        expect(messageIn('en', 'earlier_petition')).toBe(msgEn)
+        expect(messageIn('hi', 'earlier_petition')).toBe(msgHi)
+        for (const word of ['Case details', 'Earlier proceedings']) expect(msgEn).toContain(word)
+        for (const word of ['मुकदमे की जानकारी', 'पूर्व कार्यवाही']) expect(msgHi).toContain(word)
+      } else if (row.want === 'warn') {
         expect(item?.status).toBe('warn')
-        expect(item?.detail).toEqual(['unset'])
+        expect(item?.detail).toEqual([...row.detail])
         expect(g.canExport).toBe(true)
         expect(g.blockedBy).not.toContain('earlier_petition')
         const out = earlierOf(m, template)
-        expect(out.lines).toEqual(['Invented case one'])
-        expect(out.warnings).toContain('earlier_petition_unset')
-      }
-    }
-  })
-
-  it('no choice with a typed answer prints the answer and does not stop', () => {
-    for (const m of bothLanguages({ paperLayout: 2, interview: [answer('Invented written answer.')] })) {
-      for (const template of templates()) {
-        const g = gateOf(m, template)
-        const item = earlierItem(g)
+        expect(out.lines).toEqual(row.lines(m))
+        expect(earlierWarnings(out.warnings)).toEqual([...(row.warnings ?? [])])
+      } else {
         expect(item?.status).toBe('pass')
         expect(item?.detail).toEqual([])
         expect(g.canExport).toBe(true)
         expect(g.blockedBy).not.toContain('earlier_petition')
         const out = earlierOf(m, template)
-        expect(out.lines).toEqual(['Invented written answer.'])
-        expect(out.warnings).toContain('earlier_petition_unset')
+        expect(out.lines).toEqual(row.lines(m))
+        expect(earlierWarnings(out.warnings)).toEqual([...(row.warnings ?? [])])
       }
     }
+  }
+}
+
+function checkOldRow(row: OldRow): void {
+  for (const m of row.make()) {
+    for (const template of templates()) {
+      const g = gateOf(m, template)
+      expect(earlierItem(g)).toBeUndefined()
+      expect(g.canExport).toBe(true)
+      expect(g.blockedBy).not.toContain('earlier_petition')
+      const out = earlierOf(m, template)
+      expect(out.lines).toEqual(row.lines(m))
+      expect(earlierWarnings(out.warnings)).toEqual([...row.warnings])
+    }
+  }
+}
+
+const ROWS: readonly Row[] = [
+    {
+      name: 'none filed alone prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' } }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: true,
+    },
+    {
+      name: 'none filed with a blank answer \'   \' prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('   ')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: true,
+    },
+    {
+      name: 'none filed with a not-applicable answer prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('Invented answer', true)] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: true,
+    },
+    {
+      name: 'none filed with the list word \'No\' prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('No')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: true,
+    },
+    {
+      name: 'none filed with the list word \'No\' (spaces only: \'  No  \') prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  No  ')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: true,
+    },
+    {
+      name: 'none filed with the list word \'No\' (capitals only: \'NO\') prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('NO')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: true,
+    },
+    {
+      name: 'none filed with the list word \'No\' (a full stop: \'No.\') prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('No.')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: true,
+    },
+    {
+      name: 'none filed with the list word \'No\' (capitals, spaces and a full stop: \'  NO.  \') prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  NO.  ')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: true,
+    },
+    {
+      name: 'none filed with the list word \'None\' prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('None')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: true,
+    },
+    {
+      name: 'none filed with the list word \'None\' (spaces only: \'  None  \') prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  None  ')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: true,
+    },
+    {
+      name: 'none filed with the list word \'None\' (capitals only: \'NONE\') prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('NONE')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: true,
+    },
+    {
+      name: 'none filed with the list word \'None\' (a full stop: \'None.\') prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('None.')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: false,
+    },
+    {
+      name: 'none filed with the list word \'None\' (capitals, spaces and a full stop: \'  NONE.  \') prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  NONE.  ')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: false,
+    },
+    {
+      name: 'none filed with the list word \'Nil\' prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('Nil')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: true,
+    },
+    {
+      name: 'none filed with the list word \'Nil\' (spaces only: \'  Nil  \') prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  Nil  ')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: true,
+    },
+    {
+      name: 'none filed with the list word \'Nil\' (capitals only: \'NIL\') prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('NIL')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: true,
+    },
+    {
+      name: 'none filed with the list word \'Nil\' (a full stop: \'Nil.\') prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('Nil.')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: false,
+    },
+    {
+      name: 'none filed with the list word \'Nil\' (capitals, spaces and a full stop: \'  NIL.  \') prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  NIL.  ')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: false,
+    },
+    {
+      name: 'none filed with the list word \'N/A\' prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('N/A')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: false,
+    },
+    {
+      name: 'none filed with the list word \'N/A\' (spaces only: \'  N/A  \') prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  N/A  ')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: false,
+    },
+    {
+      name: 'none filed with the list word \'N/A\' (a full stop: \'N/A.\') prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('N/A.')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: false,
+    },
+    {
+      name: 'none filed with the list word \'N/A\' (capitals, spaces and a full stop: \'  N/A.  \') prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  N/A.  ')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: false,
+    },
+    {
+      name: 'none filed with the list word \'Not applicable\' prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('Not applicable')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: false,
+    },
+    {
+      name: 'none filed with the list word \'Not applicable\' (spaces only: \'  Not applicable  \') prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  Not applicable  ')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: false,
+    },
+    {
+      name: 'none filed with the list word \'Not applicable\' (capitals only: \'NOT APPLICABLE\') prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('NOT APPLICABLE')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: false,
+    },
+    {
+      name: 'none filed with the list word \'Not applicable\' (a full stop: \'Not applicable.\') prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('Not applicable.')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: false,
+    },
+    {
+      name: 'none filed with the list word \'Not applicable\' (capitals, spaces and a full stop: \'  NOT APPLICABLE.  \') prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  NOT APPLICABLE.  ')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: false,
+    },
+    {
+      name: 'none filed with the list word \'नहीं\' prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('नहीं')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: true,
+    },
+    {
+      name: 'none filed with the list word \'नहीं\' (spaces only: \'  नहीं  \') prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  नहीं  ')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: true,
+    },
+    {
+      name: 'none filed with the list word \'नहीं\' (a full stop: \'नहीं.\') prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('नहीं.')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: false,
+    },
+    {
+      name: 'none filed with the list word \'नहीं\' (a danda: \'नहीं।\') prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('नहीं।')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: true,
+    },
+    {
+      name: 'none filed with the list word \'नहीं\' (spaces and a final full stop: \'  नहीं.  \') prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  नहीं.  ')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: false,
+    },
+    {
+      name: 'none filed with the list word \'नहीं\' (spaces and a danda: \'  नहीं।  \') prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  नहीं।  ')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: true,
+    },
+    {
+      name: 'none filed with the list word \'कोई नहीं\' prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('कोई नहीं')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: true,
+    },
+    {
+      name: 'none filed with the list word \'कोई नहीं\' (spaces only: \'  कोई नहीं  \') prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  कोई नहीं  ')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: true,
+    },
+    {
+      name: 'none filed with the list word \'कोई नहीं\' (a full stop: \'कोई नहीं.\') prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('कोई नहीं.')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: false,
+    },
+    {
+      name: 'none filed with the list word \'कोई नहीं\' (a danda: \'कोई नहीं।\') prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('कोई नहीं।')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: false,
+    },
+    {
+      name: 'none filed with the list word \'कोई नहीं\' (spaces and a final full stop: \'  कोई नहीं.  \') prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  कोई नहीं.  ')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: false,
+    },
+    {
+      name: 'none filed with the list word \'कोई नहीं\' (spaces and a danda: \'  कोई नहीं।  \') prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  कोई नहीं।  ')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: false,
+    },
+    {
+      name: 'none filed with the list word \'शून्य\' prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('शून्य')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: false,
+    },
+    {
+      name: 'none filed with the list word \'शून्य\' (spaces only: \'  शून्य  \') prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  शून्य  ')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: false,
+    },
+    {
+      name: 'none filed with the list word \'शून्य\' (a full stop: \'शून्य.\') prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('शून्य.')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: false,
+    },
+    {
+      name: 'none filed with the list word \'शून्य\' (a danda: \'शून्य।\') prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('शून्य।')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: false,
+    },
+    {
+      name: 'none filed with the list word \'शून्य\' (spaces and a final full stop: \'  शून्य.  \') prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  शून्य.  ')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: false,
+    },
+    {
+      name: 'none filed with the list word \'शून्य\' (spaces and a danda: \'  शून्य।  \') prints the standard statement and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  शून्य।  ')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: false,
+    },
+    {
+      name: 'none filed with the answer \'None filed\' (not one of the eight list words) blocks, names both places and prints no statement',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('None filed')] }),
+      want: 'block',
+      detail: ['Case details, earlier petition', 'Earlier proceedings, written answer'],
+      places: ['Case details, earlier petition', 'Earlier proceedings, written answer'],
+      fixes: [FIX_CASE, FIX_QUESTIONS],
+      lines: () => [],
+      message: 'none_filed',
+      alreadyRight: false,
+    },
+    {
+      name: 'none filed with a recorded earlier case blocks, names both places and prints no statement',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, earlierProceedingRefs: ['Invented case one'] }),
+      want: 'block',
+      detail: ['Case details, earlier petition', 'Earlier proceedings, row 1'],
+      places: ['Case details, earlier petition', 'Earlier proceedings, row 1'],
+      fixes: [FIX_CASE, FIX_QUESTIONS],
+      lines: () => [],
+      message: 'none_filed',
+      alreadyRight: false,
+    },
+    {
+      name: 'none filed with a recorded earlier case and the list word \'No\' still blocks, names both places and prints no statement',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, earlierProceedingRefs: ['Invented case one'], interview: [answer('No')] }),
+      want: 'block',
+      detail: ['Case details, earlier petition', 'Earlier proceedings, row 1'],
+      places: ['Case details, earlier petition', 'Earlier proceedings, row 1'],
+      fixes: [FIX_CASE, FIX_QUESTIONS],
+      lines: () => [],
+      message: 'none_filed',
+      alreadyRight: false,
+    },
+    {
+      name: 'none filed with the sentence WP 123/2020 was dismissed as withdrawn blocks, names both places and prints no statement',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('WP 123/2020 was dismissed as withdrawn')] }),
+      want: 'block',
+      detail: ['Case details, earlier petition', 'Earlier proceedings, written answer'],
+      places: ['Case details, earlier petition', 'Earlier proceedings, written answer'],
+      fixes: [FIX_CASE, FIX_QUESTIONS],
+      lines: () => [],
+      message: 'none_filed',
+      alreadyRight: false,
+    },
+    {
+      name: 'none filed with a Hindi sentence about an earlier case blocks, names both places and prints no statement',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('पहले की याचिका खारिज कर दी गई थी।')] }),
+      want: 'block',
+      detail: ['Case details, earlier petition', 'Earlier proceedings, written answer'],
+      places: ['Case details, earlier petition', 'Earlier proceedings, written answer'],
+      fixes: [FIX_CASE, FIX_QUESTIONS],
+      lines: () => [],
+      message: 'none_filed',
+      alreadyRight: false,
+    },
+    {
+      name: 'none filed with the ordinary sentence "No earlier petition has been filed" (must STOP under this rule: not a list word) blocks, names both places and prints no statement',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('No earlier petition has been filed')] }),
+      want: 'block',
+      detail: ['Case details, earlier petition', 'Earlier proceedings, written answer'],
+      places: ['Case details, earlier petition', 'Earlier proceedings, written answer'],
+      fixes: [FIX_CASE, FIX_QUESTIONS],
+      lines: () => [],
+      message: 'none_filed',
+      alreadyRight: false,
+    },
+    {
+      name: 'none filed with the answer "The papers are with the clerk." that is not understood blocks, names both places and prints no statement',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('The papers are with the clerk.')] }),
+      want: 'block',
+      detail: ['Case details, earlier petition', 'Earlier proceedings, written answer'],
+      places: ['Case details, earlier petition', 'Earlier proceedings, written answer'],
+      fixes: [FIX_CASE, FIX_QUESTIONS],
+      lines: () => [],
+      message: 'none_filed',
+      alreadyRight: false,
+    },
+    {
+      name: 'a reopened draft with none filed and the sentence still blocks, names both places and prints no statement',
+      make: () => (['en', 'hi'] as const).map((lang) => reopened({ ...matter({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('WP 123/2020 was dismissed as withdrawn')] }), draftLanguage: lang })),
+      want: 'block',
+      detail: ['Case details, earlier petition', 'Earlier proceedings, written answer'],
+      places: ['Case details, earlier petition', 'Earlier proceedings, written answer'],
+      fixes: [FIX_CASE, FIX_QUESTIONS],
+      lines: () => [],
+      message: 'none_filed',
+      alreadyRight: false,
+    },
+    {
+      name: 'choosing none filed twice with a recorded case still blocks, names both places and prints no statement',
+      make: () => (['en', 'hi'] as const).map((lang) => choose({ ...choose(matter({ paperLayout: 2, earlierProceedingRefs: ['Invented case one'] }), 'none_filed'), draftLanguage: lang }, 'none_filed')),
+      want: 'block',
+      detail: ['Case details, earlier petition', 'Earlier proceedings, row 1'],
+      places: ['Case details, earlier petition', 'Earlier proceedings, row 1'],
+      fixes: [FIX_CASE, FIX_QUESTIONS],
+      lines: () => [],
+      message: 'none_filed',
+      alreadyRight: false,
+    },
+    {
+      name: 'choosing none filed twice alone prints the standard statement and does not stop',
+      make: () => (['en', 'hi'] as const).map((lang) => choose({ ...choose(matter({ paperLayout: 2 }), 'none_filed'), draftLanguage: lang }, 'none_filed')),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: true,
+    },
+    {
+      name: 'no choice and empty answer blocks on the empty built text, names both places and prints no statement',
+      make: () => bothLanguages({ paperLayout: 2 }),
+      want: 'block',
+      detail: ['Case details, earlier petition', 'Earlier proceedings, written answer'],
+      places: ['Case details, earlier petition', 'Earlier proceedings, written answer'],
+      fixes: [FIX_CASE, FIX_QUESTIONS],
+      lines: () => [],
+      message: 'no_statement',
+      alreadyRight: false,
+    },
+    {
+      name: 'no choice with a recorded case warns unset, prints the recorded case and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, earlierProceedingRefs: ['Invented case one'] }),
+      want: 'warn',
+      detail: ['unset'],
+      places: [],
+      fixes: [],
+      lines: () => ['Invented case one'],
+      warnings: ['earlier_petition_unset'],
+      alreadyRight: true,
+    },
+    {
+      name: 'no choice with a typed answer prints the answer and does not stop',
+      make: () => bothLanguages({ paperLayout: 2, interview: [answer('Invented written answer.')] }),
+      want: 'pass',
+      detail: [],
+      places: [],
+      fixes: [],
+      lines: () => ['Invented written answer.'],
+      warnings: ['earlier_petition_unset'],
+      alreadyRight: true,
+    },
+    {
+      name: 'none filed alone with a template that prints no earlier-petition statement stops on the empty built text, names both places and prints no statement',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' } }),
+      templates: (all) => all.map((one) => { const copy = structuredClone(one); delete (copy.parts as Record<string, unknown>).noEarlierPetition; return copy }),
+      want: 'block',
+      detail: ['Case details, earlier petition', 'Earlier proceedings, written answer'],
+      places: ['Case details, earlier petition', 'Earlier proceedings, written answer'],
+      fixes: [FIX_CASE, FIX_QUESTIONS],
+      lines: () => [],
+      message: 'no_statement',
+      alreadyRight: false,
+    },
+    {
+      name: 'filed chosen with no recorded case and no answer blocks on the empty built text, names both places and prints no statement',
+      make: () => bothLanguages({ paperLayout: 2, caseDetails: { earlierPetition: 'filed' } }),
+      want: 'block',
+      detail: ['Case details, earlier petition', 'Earlier proceedings, written answer'],
+      places: ['Case details, earlier petition', 'Earlier proceedings, written answer'],
+      fixes: [FIX_CASE, FIX_QUESTIONS],
+      lines: () => [],
+      message: 'no_statement',
+      alreadyRight: false,
+    },
+]
+
+const OLD_ROWS: readonly OldRow[] = [
+    {
+      name: 'old draft none filed alone prints the old standard statement and the gate has no earlier petition item',
+      make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' } }),
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: true,
+    },
+    {
+      name: 'old draft none filed with a recorded case prints no statement and keeps the conflict note',
+      make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, earlierProceedingRefs: ['Invented case one'] }),
+      lines: () => [],
+      warnings: ['earlier_petition_conflict'],
+      alreadyRight: true,
+    },
+    {
+      name: 'old draft none filed with an English sentence prints no statement and keeps the conflict note',
+      make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('WP 123/2020 was dismissed as withdrawn')] }),
+      lines: () => [],
+      warnings: ['earlier_petition_conflict'],
+      alreadyRight: true,
+    },
+    {
+      name: 'old draft none filed with a Hindi sentence prints no statement and keeps the conflict note',
+      make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('पहले की याचिका खारिज कर दी गई थी।')] }),
+      lines: () => [],
+      warnings: ['earlier_petition_conflict'],
+      alreadyRight: true,
+    },
+    {
+      name: 'old draft none filed with the plain list word \'No\' prints no statement and keeps the conflict note',
+      make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('No')] }),
+      lines: () => [],
+      warnings: ['earlier_petition_conflict'],
+      alreadyRight: true,
+    },
+    {
+      name: 'old draft none filed with the plain list word \'None\' prints no statement and keeps the conflict note',
+      make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('None')] }),
+      lines: () => [],
+      warnings: ['earlier_petition_conflict'],
+      alreadyRight: true,
+    },
+    {
+      name: 'old draft none filed with the plain list word \'Nil\' prints no statement and keeps the conflict note',
+      make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('Nil')] }),
+      lines: () => [],
+      warnings: ['earlier_petition_conflict'],
+      alreadyRight: true,
+    },
+    {
+      name: 'old draft none filed with the plain list word \'N/A\' prints no statement and keeps the conflict note',
+      make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('N/A')] }),
+      lines: () => [],
+      warnings: ['earlier_petition_conflict'],
+      alreadyRight: true,
+    },
+    {
+      name: 'old draft none filed with the plain list word \'Not applicable\' prints no statement and keeps the conflict note',
+      make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('Not applicable')] }),
+      lines: () => [],
+      warnings: ['earlier_petition_conflict'],
+      alreadyRight: true,
+    },
+    {
+      name: 'old draft none filed with the plain list word \'नहीं\' prints no statement and keeps the conflict note',
+      make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('नहीं')] }),
+      lines: () => [],
+      warnings: ['earlier_petition_conflict'],
+      alreadyRight: true,
+    },
+    {
+      name: 'old draft none filed with the plain list word \'कोई नहीं\' prints no statement and keeps the conflict note',
+      make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('कोई नहीं')] }),
+      lines: () => [],
+      warnings: ['earlier_petition_conflict'],
+      alreadyRight: true,
+    },
+    {
+      name: 'old draft none filed with the plain list word \'शून्य\' prints no statement and keeps the conflict note',
+      make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('शून्य')] }),
+      lines: () => [],
+      warnings: ['earlier_petition_conflict'],
+      alreadyRight: true,
+    },
+    {
+      name: 'old draft none filed with the list-word variant \'  NO.  \' prints no statement and keeps the conflict note',
+      make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  NO.  ')] }),
+      lines: () => [],
+      warnings: ['earlier_petition_conflict'],
+      alreadyRight: true,
+    },
+    {
+      name: 'old draft none filed with the list-word variant \'  None.  \' prints no statement and keeps the conflict note',
+      make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  None.  ')] }),
+      lines: () => [],
+      warnings: ['earlier_petition_conflict'],
+      alreadyRight: true,
+    },
+    {
+      name: 'old draft none filed with the list-word variant \'  NOT APPLICABLE.  \' prints no statement and keeps the conflict note',
+      make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  NOT APPLICABLE.  ')] }),
+      lines: () => [],
+      warnings: ['earlier_petition_conflict'],
+      alreadyRight: true,
+    },
+    {
+      name: 'old draft none filed with the list-word variant \'  N/A.  \' prints no statement and keeps the conflict note',
+      make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  N/A.  ')] }),
+      lines: () => [],
+      warnings: ['earlier_petition_conflict'],
+      alreadyRight: true,
+    },
+    {
+      name: 'old draft none filed with the list-word variant \'  Nil.  \' prints no statement and keeps the conflict note',
+      make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  Nil.  ')] }),
+      lines: () => [],
+      warnings: ['earlier_petition_conflict'],
+      alreadyRight: true,
+    },
+    {
+      name: 'old draft none filed with the list-word variant \'  नहीं.  \' prints no statement and keeps the conflict note',
+      make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  नहीं.  ')] }),
+      lines: () => [],
+      warnings: ['earlier_petition_conflict'],
+      alreadyRight: true,
+    },
+    {
+      name: 'old draft none filed with the list-word variant \'  नहीं।  \' prints no statement and keeps the conflict note',
+      make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  नहीं।  ')] }),
+      lines: () => [],
+      warnings: ['earlier_petition_conflict'],
+      alreadyRight: true,
+    },
+    {
+      name: 'old draft none filed with the list-word variant \'  कोई नहीं।  \' prints no statement and keeps the conflict note',
+      make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  कोई नहीं।  ')] }),
+      lines: () => [],
+      warnings: ['earlier_petition_conflict'],
+      alreadyRight: true,
+    },
+    {
+      name: 'old draft none filed with the list-word variant \'  शून्य.  \' prints no statement and keeps the conflict note',
+      make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  शून्य.  ')] }),
+      lines: () => [],
+      warnings: ['earlier_petition_conflict'],
+      alreadyRight: true,
+    },
+    {
+      name: 'old draft none filed with the list-word variant \'  NOT APPLICABLE  \' prints no statement and keeps the conflict note',
+      make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  NOT APPLICABLE  ')] }),
+      lines: () => [],
+      warnings: ['earlier_petition_conflict'],
+      alreadyRight: true,
+    },
+    {
+      name: 'old draft none filed with the list-word variant \'  नहीं  \' prints no statement and keeps the conflict note',
+      make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('  नहीं  ')] }),
+      lines: () => [],
+      warnings: ['earlier_petition_conflict'],
+      alreadyRight: true,
+    },
+    {
+      name: 'old draft none filed with the answer \'None filed\' prints no statement and keeps the conflict note',
+      make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('None filed')] }),
+      lines: () => [],
+      warnings: ['earlier_petition_conflict'],
+      alreadyRight: true,
+    },
+    {
+      name: 'old draft none filed with a blank answer \'   \' prints the old standard statement and keeps no note',
+      make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('   ')] }),
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: true,
+    },
+    {
+      name: 'old draft none filed with a not-applicable answer prints the old standard statement and keeps no note',
+      make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('Invented answer', true)] }),
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: true,
+    },
+    {
+      name: 'old draft none filed with the ordinary sentence prints no statement and keeps the conflict note',
+      make: () => bothLanguages({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('No earlier petition has been filed')] }),
+      lines: () => [],
+      warnings: ['earlier_petition_conflict'],
+      alreadyRight: true,
+    },
+    {
+      name: 'old draft no choice and empty answer prints no statement and keeps the unset note',
+      make: () => bothLanguages({}),
+      lines: () => [],
+      warnings: ['earlier_petition_unset'],
+      alreadyRight: true,
+    },
+    {
+      name: 'old draft no choice with a recorded case prints the recorded case and keeps the unset note',
+      make: () => bothLanguages({ earlierProceedingRefs: ['Invented case one'] }),
+      lines: () => ['Invented case one'],
+      warnings: ['earlier_petition_unset'],
+      alreadyRight: true,
+    },
+    {
+      name: 'old draft no choice with a typed answer prints no statement and keeps the unset note',
+      make: () => bothLanguages({ interview: [answer('Invented written answer.')] }),
+      lines: () => [],
+      warnings: ['earlier_petition_unset'],
+      alreadyRight: true,
+    },
+    {
+      name: 'old draft reopened with none filed and a sentence keeps the conflict note and prints no statement',
+      make: () => (['en', 'hi'] as const).map((lang) => reopened({ ...matter({ caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('WP 123/2020 was dismissed as withdrawn')] }), draftLanguage: lang })),
+      lines: () => [],
+      warnings: ['earlier_petition_conflict'],
+      alreadyRight: true,
+    },
+    {
+      name: 'old draft choosing none filed twice with a recorded case keeps the conflict note and prints no statement',
+      make: () => (['en', 'hi'] as const).map((lang) => choose({ ...choose(matter({ earlierProceedingRefs: ['Invented case one'] }), 'none_filed'), draftLanguage: lang }, 'none_filed')),
+      lines: () => [],
+      warnings: ['earlier_petition_conflict'],
+      alreadyRight: true,
+    },
+    {
+      name: 'old draft choosing none filed twice alone prints the old standard statement and keeps no note',
+      make: () => (['en', 'hi'] as const).map((lang) => choose({ ...choose(matter({}), 'none_filed'), draftLanguage: lang }, 'none_filed')),
+      lines: (m) => [standardLine(m)],
+      warnings: [],
+      alreadyRight: true,
+    },
+]
+
+describe('writ-statement input table: new writ petition rows', () => {
+  for (const row of ROWS) {
+    if (row.alreadyRight) it(row.name, () => { checkRow(row) })
+    else it.fails(`WANTED: ${row.name}`, () => { checkRow(row) })
+  }
+
+  it('every stop row carries both named places and both Fix targets', () => {
+    for (const row of ROWS.filter((one) => one.want === 'block')) {
+      expect(row.places).toHaveLength(2)
+      expect(row.fixes).toEqual([FIX_CASE, FIX_QUESTIONS])
+      expect(row.message === 'none_filed' || row.message === 'no_statement').toBe(true)
+    }
+    expect(FIX_CASE).toEqual({ target: 'entry', fold: 'case' })
+    expect(FIX_QUESTIONS).toEqual({ target: 'entry', fold: 'questions' })
   })
 })
 
-describe('old drafts keep a note only and their text unchanged', () => {
-  it('old draft none filed alone prints the old standard statement and the gate has no earlier petition item', () => {
-    for (const m of bothLanguages({ caseDetails: { earlierPetition: 'none_filed' } })) {
-      expectOldDraft(m, [standardLine(m)], [])
-    }
-  })
-
-  it('old draft none filed with a recorded case prints no statement and keeps the conflict note', () => {
-    for (const m of bothLanguages({
-      caseDetails: { earlierPetition: 'none_filed' }, earlierProceedingRefs: ['Invented case one'],
-    })) expectOldDraft(m, [], ['earlier_petition_conflict'])
-  })
-
-  it('old draft none filed with a sentence prints no statement and keeps the conflict note', () => {
-    for (const m of bothLanguages({
-      caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('WP 123/2020 was dismissed as withdrawn')],
-    })) expectOldDraft(m, [], ['earlier_petition_conflict'])
-  })
-
-  it('old draft none filed with any list word prints no statement and keeps the conflict note', () => {
-    for (const word of LIST_WORDS) {
-      for (const m of bothLanguages({
-        caseDetails: { earlierPetition: 'none_filed' }, interview: [answer(word)],
-      })) expectOldDraft(m, [], ['earlier_petition_conflict'])
-    }
-  })
-
-  it('old draft none filed with the ordinary sentence prints no statement and keeps the conflict note', () => {
-    for (const m of bothLanguages({
-      caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('No earlier petition has been filed')],
-    })) expectOldDraft(m, [], ['earlier_petition_conflict'])
-  })
-
-  it('old draft no choice and empty answer prints no statement and keeps the unset note', () => {
-    for (const m of bothLanguages({})) expectOldDraft(m, [], ['earlier_petition_unset'])
-  })
-
-  it('old draft no choice with a recorded case prints the recorded case and keeps the unset note', () => {
-    for (const m of bothLanguages({ earlierProceedingRefs: ['Invented case one'] })) {
-      expectOldDraft(m, ['Invented case one'], ['earlier_petition_unset'])
-    }
-  })
-
-  it('old draft no choice with a typed answer prints no statement and keeps the unset note', () => {
-    for (const m of bothLanguages({ interview: [answer('Invented written answer.')] })) {
-      expectOldDraft(m, [], ['earlier_petition_unset'])
-    }
-  })
-
-  it('old draft reopened with none filed and a sentence keeps the conflict note and prints no statement', () => {
-    const base = matter({
-      caseDetails: { earlierPetition: 'none_filed' }, interview: [answer('WP 123/2020 was dismissed as withdrawn')],
-    })
-    for (const lang of ['en', 'hi'] as const) {
-      expectOldDraft(reopened({ ...base, draftLanguage: lang }), [], ['earlier_petition_conflict'])
-    }
-  })
-
-  it('old draft choosing none filed twice with a recorded case keeps the conflict note and prints no statement', () => {
-    const once = choose(matter({ earlierProceedingRefs: ['Invented case one'] }), 'none_filed')
-    for (const lang of ['en', 'hi'] as const) {
-      expectOldDraft(choose({ ...once, draftLanguage: lang }, 'none_filed'), [], ['earlier_petition_conflict'])
-    }
-  })
+describe('writ-statement input table: old draft rows', () => {
+  for (const row of OLD_ROWS) {
+    if (row.alreadyRight) it(row.name, () => { checkOldRow(row) })
+    else it.fails(`WANTED: ${row.name}`, () => { checkOldRow(row) })
+  }
 })
