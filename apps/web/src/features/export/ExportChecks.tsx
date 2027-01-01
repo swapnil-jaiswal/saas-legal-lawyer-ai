@@ -1685,7 +1685,8 @@ export const DownloadAction: FC<{ canExport: boolean; busy: boolean; onExport():
   // The stops this screen draws are marked by ExportChecks itself; the first one that is shown (never one inside
   // [hidden]) is what the second button finds. A caller whose stop list lives in another file gets no button.
   const [stopThere, setStopThere] = useState(false);
-  const [said, setSaid] = useState('');
+  // What the live region says, with a count so that a second press on the same stop is a new text node and is read again.
+  const [said, setSaid] = useState<{ text: string; n: number }>({ text: '', n: 0 });
   // The button is off while the file is made, and a browser then drops the keyboard focus to the page. It comes back
   // when the file is done only when it was lost because the button went off: the button itself had the keyboard, the
   // Check stage stayed in front the whole time and the advocate did not focus anything else in between.
@@ -1699,7 +1700,8 @@ export const DownloadAction: FC<{ canExport: boolean; busy: boolean; onExport():
     return null;
   };
   useLayoutEffect(() => {
-    if (canExport || busy) { setStopThere(false); return; }
+    // Whenever the second button is not drawn, what it said last is dropped, so it never comes back for another stop.
+    if (canExport || busy) { setStopThere(false); setSaid((was) => (was.text === '' ? was : { text: '', n: was.n })); return; }
     const check = (): void => {
       const has = firstShownStop() !== null;
       setStopThere((was) => (was === has ? was : has));
@@ -1712,12 +1714,12 @@ export const DownloadAction: FC<{ canExport: boolean; busy: boolean; onExport():
   }, [canExport, busy]);
   const showFirstStop = (): void => {
     const el = firstShownStop();
-    if (el === null) { setSaid(''); return; }
+    if (el === null) { setSaid((was) => ({ text: '', n: was.n + 1 })); return; }
     if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
     if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center' });
     el.focus({ preventScroll: true });
     const text = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
-    setSaid(t('export_panel.download_stops_first', { text }));
+    setSaid((was) => ({ text: t('export_panel.download_stops_first', { text }), n: was.n + 1 }));
   };
   useEffect(() => {
     if (busy) {
@@ -1799,7 +1801,7 @@ export const DownloadAction: FC<{ canExport: boolean; busy: boolean; onExport():
             {t('export_panel.download_stops_button')}
           </button>
           <div aria-live="polite" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clipPath: 'inset(50%)' }}>
-            {said}
+            <span key={said.n}>{said.text}</span>
           </div>
         </>
       )}
