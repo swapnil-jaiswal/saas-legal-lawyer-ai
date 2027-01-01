@@ -1,11 +1,11 @@
 // Before the Grounds are drafted the card offers judgments once: go to Authorities or draft without them.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { UiLangProvider } from '../../i18n/language'
 import type { AuthorityEntry } from '@arzi/core/citations'
 import type { DocumentId, SectionDraft, SectionSpec } from '@arzi/core/matter'
 import { SectionsScreen } from './SectionsScreen'
-import { resetPetitionJudgments } from '../authorities/petitionJudgmentsStore'
+import { askSectionRevise, resetPetitionJudgments } from '../authorities/petitionJudgmentsStore'
 
 const AT = '2026-12-30T10:00:00.000Z'
 const spec = (id: SectionSpec['id'], title: string, document: DocumentId = 'petition'): SectionSpec =>
@@ -78,6 +78,12 @@ describe('Grounds card: judgments offered once before drafting', () => {
     const card = within(screen.getByRole('region', { name: 'आधार' }))
     expect(card.getByText('आगे: जिन निर्णयों पर आप भरोसा करते हैं उन्हें जोड़ें, फिर आधार तैयार करें।')).toBeInTheDocument()
     expect(card.getByRole('button', { name: 'निर्णयों के बिना तैयार करें' })).toBeInTheDocument()
+  })
+
+  it('runs a passage revise handed to the card through its own revise path', () => {
+    const p = setup()
+    act(() => { askSectionRevise('grounds', 'Use the marked passage from Quillfeather v. Tandakar.') })
+    expect(p.onRevise).toHaveBeenCalledWith('grounds', 'Use the marked passage from Quillfeather v. Tandakar.')
   })
 
   it('offers the same in the appeal Grounds section', () => {
