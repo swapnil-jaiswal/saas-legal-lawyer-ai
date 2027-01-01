@@ -12,8 +12,8 @@ export const releasePlane = (plane: GreyPlane): void => {
 
 /** The full-size page, drawn once (one page at a time), edited, and in black and white when chosen. */
 export const fullPagePlane = (
-  page: ScanPage, edits: PageEdits, paper: ScanPaper, colour: ScanColour,
-): Promise<GreyPlane> => oneAtATime(() => makeFullPage(page, edits, paper, colour))
+  page: ScanPage, edits: PageEdits, paper: ScanPaper, colour: ScanColour, kept?: { grey: boolean },
+): Promise<GreyPlane> => oneAtATime(() => makeFullPage(page, edits, paper, colour, kept))
 
 /**
  * The same page, made without asking for the one-at-a-time queue. Only work already inside that queue uses this:

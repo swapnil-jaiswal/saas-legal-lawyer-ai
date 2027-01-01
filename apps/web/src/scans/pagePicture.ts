@@ -36,9 +36,9 @@ const shrinkPlane = (plane: GreyPlane, longSide: number): GreyPlane => {
  * into the PDF.
  */
 export const pagePicture = async (
-  page: ScanPage, edits: PageEdits, colour: ScanColour, paper: ScanPaper,
+  page: ScanPage, edits: PageEdits, colour: ScanColour, paper: ScanPaper, kept?: { grey: boolean },
 ): Promise<string> => {
-  const full = await fullPagePlane(page, edits, paper, colour)
+  const full = await fullPagePlane(page, edits, paper, colour, kept)
   const plane = shrinkPlane(full, PREVIEW_LONG_SIDE)
   if (plane !== full) releasePlane(full)
   const canvas = planeCanvas(plane)

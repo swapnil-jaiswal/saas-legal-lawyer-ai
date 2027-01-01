@@ -4,11 +4,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PageEdits, ScanColour, ScanPage, ScanPaper } from '@arzi/core/scans/contract';
 
-export type PictureView = { status: 'wait' } | { status: 'ready'; address: string } | { status: 'failed' };
+/** A ready picture: its address, and true when the safe rule kept the page grey though black and white was asked for. */
+export type PictureView = { status: 'wait' } | { status: 'ready'; address: string; keptGrey?: boolean } | { status: 'failed' };
 export type ColourPictures = Record<ScanColour, PictureView>;
 
 /** The picture maker as the panel uses it: the paper the PDF will use is part of the picture. */
-export type PaperPicture = (page: ScanPage, edits: PageEdits, colour: ScanColour, paper: ScanPaper) => Promise<string>;
+export type PaperPicture = (
+  page: ScanPage, edits: PageEdits, colour: ScanColour, paper: ScanPaper, kept?: { grey: boolean },
+) => Promise<string>;
 
 export interface PictureJob { page: ScanPage; edits: PageEdits }
 
@@ -86,8 +89,9 @@ export const usePagePictures = (
           const [slot, want] = next;
           let view: PictureView;
           try {
-            const address = await Promise.resolve().then(() => pictureRef.current(want.page, want.edits, want.colour, want.paper));
-            view = { status: 'ready', address };
+            const kept = { grey: false };
+            const address = await Promise.resolve().then(() => pictureRef.current(want.page, want.edits, want.colour, want.paper, kept));
+            view = { status: 'ready', address, ...(kept.grey ? { keptGrey: true } : {}) };
           } catch {
             view = { status: 'failed' };
           }

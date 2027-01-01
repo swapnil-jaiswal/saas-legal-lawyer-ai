@@ -151,9 +151,10 @@ export const ScanPageCard: FC<ScanPageCardProps> = (props) => {
     </figure>
   ));
   // The safe rule kept this page grey though black and white was chosen by hand: the grey picture is the one shown.
+  // The rule's own fact says so, not a coincidence of two equal previews (a blank white page's two previews match).
   const greyReady = pictures.grey.status === 'ready' ? pictures.grey.address : null;
-  const bwReady = pictures.black_white.status === 'ready' ? pictures.black_white.address : null;
-  const keptGrey = colour === 'black_white' && greyReady !== null && greyReady === bwReady;
+  const keptGrey = colour === 'black_white' && greyReady !== null
+    && pictures.black_white.status === 'ready' && pictures.black_white.keptGrey === true;
   const button = (action: 'turn_left' | 'turn_right' | 'earlier' | 'later' | 'remove', off: boolean, onClick: () => void) => (
     <button
       type="button"
