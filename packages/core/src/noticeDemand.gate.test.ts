@@ -118,7 +118,7 @@ describe('the section 138 notice amount: one marked figure, the app blank paragr
   it('stops once through the required answer for an empty cheque box, and blocks a blank sum in the demand', () => {
     const blankBox = withAnswers(paras([clearBody('Rs. 1,25,000')]), { cheque_amount: '',
       filed_under: 'Section 138 of the Negotiable Instruments Act' })
-    expect(item(blankBox, 'cheque_demand_amount')).toEqual({ id: 'cheque_demand_amount', status: 'empty', detail: [] })
+    expect(item(blankBox, 'cheque_demand_amount')).toEqual({ id: 'cheque_demand_amount', status: 'empty', detail: ['cheque_compare'] })
     expect(gate(blankBox).blockedBy).not.toContain('cheque_demand_amount')
     expect(item(blankBox, 'required_answer_missing')).toEqual({ id: 'required_answer_missing', status: 'block',
       detail: ['The amount of the cheque'] })

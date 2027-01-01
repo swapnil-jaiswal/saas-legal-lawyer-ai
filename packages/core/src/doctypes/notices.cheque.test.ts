@@ -67,7 +67,7 @@ describe('the section 138 notice amount', () => {
       id: 'required_answer_missing', status: 'block', detail: ['The amount of the cheque'] })
     expect(both.blockedBy).toContain('required_answer_missing')
     expect(both.items.find((one) => one.id === 'cheque_demand_amount')).toEqual({
-      id: 'cheque_demand_amount', status: 'empty', detail: [] })
+      id: 'cheque_demand_amount', status: 'empty', detail: ['cheque_compare'] })
     expect(both.blockedBy).not.toContain('cheque_demand_amount')
   })
 
@@ -77,7 +77,7 @@ describe('the section 138 notice amount', () => {
       id: 'required_answer_missing', status: 'block', detail: ['The amount of the cheque'] })
     expect(demandedOnly.blockedBy).toContain('required_answer_missing')
     expect(demandedOnly.items.find((one) => one.id === 'cheque_demand_amount')).toEqual({
-      id: 'cheque_demand_amount', status: 'empty', detail: [] })
+      id: 'cheque_demand_amount', status: 'empty', detail: ['cheque_compare'] })
     expect(demandedOnly.blockedBy).not.toContain('cheque_demand_amount')
   })
 

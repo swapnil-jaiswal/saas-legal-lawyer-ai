@@ -25,7 +25,9 @@ const item = (id: ExportGateItemId, status: ExportGateItem['status'], detail: re
   ({ id, status, detail });
 const gateOf = (items: readonly ExportGateItem[]): ExportGate =>
   ({ canExport: items.every((one) => one.status !== 'block'), items, blockedBy: [] });
-const checkName = (id: ExportGateItemId): string => UI_CATALOGUE[`export_panel.check.${id}`]?.en ?? '';
+// A stop of the cheque amount exists in new drafts only, where the row never claims that the sums are equal.
+const checkName = (id: ExportGateItemId): string =>
+  UI_CATALOGUE[`export_panel.check.${id === 'cheque_demand_amount' ? 'cheque_compare' : id}`]?.en ?? '';
 
 /** The repair arguments one press of the row's Fix this link hands to the workspace. */
 const pressFix = (id: ExportGateItemId, detail: readonly string[], blocks?: (line: string) => boolean): unknown[] => {

@@ -20,7 +20,7 @@ import { COURT_TEMPLATE_DATA } from '@arzi/core/templateData'
 import type { CourtTemplateV1 } from '@arzi/core/courtFormat'
 import type { ExportGate, ExportGateInput } from '@arzi/core/export'
 import type { Annexure, MatterBodyV1, Party, SectionDraft, SectionId } from '@arzi/core/matter'
-import { ExportChecks, ExportVerdict, checkName, lackingSentence } from './ExportChecks'
+import { ExportChecks, ExportVerdict, lackingSentence } from './ExportChecks'
 import { CaseDetails } from '../matter/CaseDetails'
 import { openPoints } from './notReady'
 import { renderHindi } from '../../i18n/testing'
@@ -485,7 +485,7 @@ describe('T8 repaired: emptied demand amount in a finished cheque notice', () =>
       try {
         const blockers = screen.getByRole('list', { name: translate(lang, 'design_m.blockers_label') })
         const rows = within(blockers).getAllByRole('listitem').map((one) => one.textContent ?? '')
-        expect(rows.join('|'), lang).toContain(translate(lang, checkName('cheque_demand_amount')))
+        expect(rows.join('|'), lang).toContain(translate(lang, 'export_panel.check.cheque_compare'))
         const open = [...document.querySelectorAll('.check-verdict__open li')].map((one) => one.textContent ?? '')
         expect(open.length, lang).toBeGreaterThan(0)
       } finally {

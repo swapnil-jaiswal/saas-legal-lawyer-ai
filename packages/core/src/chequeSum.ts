@@ -66,8 +66,13 @@ export const rupeesInHindi = (rupees: number): string | null => {
 export const chequeAmountShown = (check: ChequeDemandCheck, lang: 'en' | 'hi'): string => {
   const whole = check.rupees === null ? null : lang === 'hi' ? rupeesInHindi(check.rupees) : rupeesInWords(check.rupees);
   if (whole === null) return check.cheque;
-  if (lang === 'hi') return `${check.cheque} (${whole} रुपये${check.paise > 0 ? ` ${HINDI[check.paise] ?? ''} पैसे` : ''} मात्र)`;
-  return `${check.cheque} (Rupees ${whole}${check.paise > 0 ? ` and ${belowHundred(check.paise)} paise` : ''} only)`;
+  // One rupee and one paisa stand in the singular.
+  if (lang === 'hi') {
+    const paise = check.paise > 0 ? ` ${HINDI[check.paise] ?? ''} ${check.paise === 1 ? 'पैसा' : 'पैसे'}` : '';
+    return `${check.cheque} (${whole} ${check.rupees === 1 ? 'रुपया' : 'रुपये'}${paise} मात्र)`; // translator: check
+  }
+  const paise = check.paise > 0 ? ` and ${belowHundred(check.paise)} ${check.paise === 1 ? 'paisa' : 'paise'}` : '';
+  return `${check.cheque} (Rupees ${whole}${paise} only)`;
 };
 
 // A short mark of a text: 53 bits twice, so the stored answer repeats no word of the notice.
@@ -94,9 +99,10 @@ const typedAnswer = (m: MatterBodyV1, key: string): string => {
 const otherSum = (m: MatterBodyV1, texts: readonly string[], cheque: number | null): string | null => {
   const figures = markedFigures(texts);
   const typed = readAmountLegacy(docAnswerOf(m.docAnswers, 'cheque_amount'));
+  // An amount the released reader does not read, such as one in Hindi digits, is taken as the screen shows it.
+  const sum = typed.complete && typed.value !== null ? Math.round(typed.value * 100) : cheque;
   const figure = figures.length === 1 ? figures[0] : undefined;
-  if (figure !== undefined && figure.value !== null && typed.complete && typed.value !== null
-    && Math.round(typed.value * 100) !== figure.value) return amountText(figure.text);
+  if (figure !== undefined && figure.value !== null && sum !== null && sum !== figure.value) return amountText(figure.text);
   const box = typedAnswer(m, 'demand_amount');
   const demanded = readAmount(toAsciiDigits(box));
   if (cheque !== null && demanded.complete && demanded.value !== null && Math.round(demanded.value * 100) !== cheque) return amountText(box);

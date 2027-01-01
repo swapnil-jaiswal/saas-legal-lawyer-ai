@@ -69,8 +69,14 @@ describe('every new cheque notice waits for the advocate', () => {
       }
     }
   })
+  it('names a different sum beside a cheque amount typed in Hindi digits too', () => {
+    expect(item(notice('५,०००', pay('Rs. 4,000')))?.detail).toEqual([CHEQUE_COMPARE, '5,000', '4,000'])
+    expect(item(notice('५,०००', pay('रु. ५,०००')))?.detail).toEqual([CHEQUE_COMPARE, '5,000'])
+  })
   it('asks nothing of its own without a cheque amount, and a visible blank stops as before', () => {
-    expect(item(notice('', pay('Rs. 4,000')))).toEqual({ id: 'cheque_demand_amount', status: 'empty', detail: [] })
+    for (const m of [notice('', pay('Rs. 4,000')), notice('  ', pay('Rs. 4,000')), notice('5,000', '\u200B'), notice('5,000', '   ')]) {
+      expect(item(m)).toEqual({ id: 'cheque_demand_amount', status: 'empty', detail: [CHEQUE_COMPARE] })
+    }
     for (const blank of [pay('Rs. ____'), own('रु. ____', 'hi')]) {
       const m = notice('5,000', blank)
       expect(item(m)?.detail, blank).toEqual(['demand_amount_blank'])
@@ -140,6 +146,8 @@ describe('the cheque amount on the screen', () => {
     ['5,000.50', '5,000.50 (Rupees five thousand and fifty paise only)', '5,000.50 (पाँच हज़ार रुपये पचास पैसे मात्र)'],
     ['99,99,999', '99,99,999 (Rupees ninety nine lakh ninety nine thousand nine hundred ninety nine only)', '99,99,999 (निन्यानवे लाख निन्यानवे हज़ार नौ सौ निन्यानवे रुपये मात्र)'],
     ['about 5,000', 'about 5,000', 'about 5,000'],
+    ['1.01', '1.01 (Rupees one and one paisa only)', '1.01 (एक रुपया एक पैसा मात्र)'],
+    ['21.02', '21.02 (Rupees twenty one and two paise only)', '21.02 (इक्कीस रुपये दो पैसे मात्र)'],
   ])('%s', (typed, en, hi) => {
     expect(shown(typed, 'en')).toBe(en)
     expect(shown(typed, 'hi')).toBe(hi)

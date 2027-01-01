@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { ExportGate, ExportGateItemId } from '@arzi/core/export'
+import type { ExportGate, ExportGateItem, ExportGateItemId } from '@arzi/core/export'
 import { PLACEHOLDER_TEXT } from '@arzi/core/exportGate'
-import { ExportVerdict, repairOf } from './ExportChecks'
+import { ExportChecks, ExportVerdict, repairOf } from './ExportChecks'
 
 const gate = (id: ExportGateItemId, detail: string): ExportGate =>
   ({ canExport: false, blockedBy: [id], items: [{ id, status: 'block', detail: [detail] }] })
@@ -92,6 +92,28 @@ describe('the section 138 amount warning links to the two boxes it names', () =>
     expect(onRepair.mock.calls[1]).toEqual(['entry', undefined, 'q1-cheque_amount'])
     expect(document.activeElement).toBe(document.getElementById('q1-cheque_amount'))
     pane.remove()
+  })
+})
+
+describe('the row of a new cheque notice never says that the sums are equal', () => {
+  const claim = 'Amount demanded equals the cheque amount'
+  const rows: readonly ExportGateItem[] = [
+    { id: 'cheque_demand_amount', status: 'empty', detail: ['cheque_compare'] },
+    { id: 'cheque_demand_amount', status: 'block', detail: ['demand_amount_blank'] },
+    { id: 'cheque_demand_amount', status: 'block', detail: ['cheque_compare', '5,000'] },
+    { id: 'cheque_demand_amount', status: 'block', detail: ['cheque_compare', '5,000', '4,000'] },
+    { id: 'cheque_demand_amount', status: 'warn', detail: ['cheque_compared', '5,000'] },
+  ]
+  it.each(rows.map((row) => [`${row.status} ${row.detail.join(' ')}`, row] as const))('%s', (_name, row) => {
+    const gate: ExportGate = { canExport: row.status !== 'block', blockedBy: row.status === 'block' ? [row.id] : [], items: [row] }
+    render(<><ExportVerdict gate={gate} onRepair={vi.fn()} /><ExportChecks gate={gate} gateText={() => 'Invented line.'} onRepair={vi.fn()} /></>)
+    expect(document.body.textContent).toContain('Cheque amount and the demand')
+    expect(document.body.textContent).not.toContain(claim)
+  })
+  it('an old draft keeps its name', () => {
+    const gate: ExportGate = { canExport: true, blockedBy: [], items: [{ id: 'cheque_demand_amount', status: 'warn', detail: ['5,000', '4,000'] }] }
+    render(<ExportChecks gate={gate} gateText={() => 'Invented line.'} onRepair={vi.fn()} />)
+    expect(document.body.textContent).toContain(claim)
   })
 })
 

@@ -96,9 +96,12 @@ const newBodyChequeDemand = (m: MatterBodyV1, paragraphs: readonly string[]): { 
   // An empty cheque amount is stopped once by the required answer, naming the amount of the cheque; the amount
   // check then says nothing was entered, never Pass. An old draft never reaches this check.
   const typed = docAnswerOf(m.docAnswers, 'cheque_amount')
-  if (typeof typed !== 'string' || typed.trim() === '') return { status: 'empty', detail: [] };
+  // The first detail keeps the row's own name, which never claims that the sums are equal. A notice without visible
+  // text is nothing to compare either.
+  const nothing = { status: 'empty' as const, detail: [CHEQUE_COMPARE] }
+  if (typeof typed !== 'string' || typed.trim() === '') return nothing;
   const check = chequeDemandCheck(m, paragraphs)
-  if (check === null) return { status: 'warn', detail: [AMOUNT_DEMAND_NOTE()] };
+  if (check === null) return nothing;
   const sums = check.other === null ? [check.cheque] : [check.cheque, check.other]
   return chequeDemandConfirmed(m, check) ? { status: 'warn', detail: [CHEQUE_COMPARED, ...sums] } : { status: 'block', detail: [CHEQUE_COMPARE, ...sums] };
 };

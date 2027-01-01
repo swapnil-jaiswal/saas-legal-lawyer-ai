@@ -359,9 +359,13 @@ const STATUS_KEY: Readonly<Record<ExportGateItem['status'], string>> = {
 
 /** The name of a check, in the reader's words: every id the gate can report has one. */
 export const checkName = (id: ExportGateItemId): string => `export_panel.check.${id}`;
-/** The name of one row. A new cheque notice is compared by the advocate, so its row never claims that the sums are equal. */
-const rowName = (item: { id: ExportGateItemId; detail: readonly string[] }): string =>
-  item.detail[0] === CHEQUE_COMPARE || item.detail[0] === CHEQUE_COMPARED ? 'export_panel.check.cheque_compare' : checkName(item.id);
+/**
+ * The name of one row. A new cheque notice is compared by the advocate, so its row never claims that the sums are equal,
+ * whatever its state. Only a new draft can stop here: the gate turns this stop into a warning for an old one.
+ */
+const rowName = (item: ExportGateItem): string =>
+  item.id === 'cheque_demand_amount' && (item.status === 'block' || item.detail[0] === CHEQUE_COMPARE || item.detail[0] === CHEQUE_COMPARED)
+    ? 'export_panel.check.cheque_compare' : checkName(item.id);
 
 const pageStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0 };
 
