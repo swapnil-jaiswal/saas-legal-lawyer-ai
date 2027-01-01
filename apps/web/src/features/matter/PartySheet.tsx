@@ -57,8 +57,9 @@ const printedSideWord = (definition: DocTypeDefinition,
   if (role === 'other_person') return definition.parties.find((side) => side.role === 'other_person')?.label;
   const cause = causeSideLabelsFor(definition);
   if (cause !== undefined) return role === 'petitioner' ? cause.petitioner : cause.respondent;
-  // A type with its own cause-title questions (a suit's injunction) or a notice prints its definition's labels.
-  if (definition.causeTitleQuestions !== undefined || definition.family === 'notice') {
+  // A type with its own cause-title questions (a suit's injunction), a pleading or a notice names its own sides.
+  if (definition.causeTitleQuestions !== undefined || definition.family === 'notice'
+    || definition.family === 'pleading') {
     return definition.parties.find((side) => side.role === role)?.label;
   }
   return undefined;
@@ -117,7 +118,7 @@ const controlStyle: CSSProperties = {
   width: '100%',
   minWidth: 0,
   padding: '6px 8px',
-  fontSize: 16,
+  fontSize: '1rem',
 };
 
 const buttonStyle: CSSProperties = {
@@ -125,7 +126,7 @@ const buttonStyle: CSSProperties = {
   minHeight: 44,
   minWidth: 44,
   padding: '6px 10px',
-  fontSize: 14,
+  fontSize: '0.875rem',
   display: 'inline-flex',
   alignItems: 'center',
   justifyContent: 'center',
@@ -267,7 +268,7 @@ export interface PartySheetProps {
 
 const DETAIL_FIELDS: readonly string[] = ['description', 'aliases', 'spelling', 'age', 'parentage', 'address'];
 
-const maskCodeStyle: CSSProperties = { margin: '0 0 12px', fontSize: 14, color: 'var(--ink-soft)', overflowWrap: 'anywhere' };
+const maskCodeStyle: CSSProperties = { margin: '0 0 12px', fontSize: '0.875rem', color: 'var(--ink-soft)', overflowWrap: 'anywhere' };
 
 const sheetActionsStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 16 };
 
@@ -319,7 +320,10 @@ export const PartySheet = ({ paper, newNames, newDraft = false, printsDeponentPa
 
   // A named missing detail: the details fold opens for a box inside it, and the keyboard waits until the fold is
   // drawn open. A microtask lets the step's own reveal finish first, so the focus lands in the box, never its heading.
-  const [detailsOpen, setDetailsOpen] = useState(false);
+  // The counter affidavit's respondent starts with the details open (the deponent's particulars), unless the
+  // advocate closes them; a focus request still opens them again.
+  const defaultDetailsOpen = paper === 'counter_affidavit' && party?.role === 'respondent';
+  const [detailsOpen, setDetailsOpen] = useState(defaultDetailsOpen);
   const [focusTick, setFocusTick] = useState(0);
   const handledFocus = useRef<number | null>(null);
   const pendingFocus = useRef<string | null>(null);
@@ -340,10 +344,10 @@ export const PartySheet = ({ paper, newNames, newDraft = false, printsDeponentPa
       setDetailsOpen(false);
       setDeponentLineShown(false);
     } else if (partyId !== null) {
-      setDetailsOpen(detailsStartOpenRef.current);
+      setDetailsOpen(defaultDetailsOpen || detailsStartOpenRef.current);
       setDeponentLineShown(detailsStartOpenRef.current);
     }
-  }, [open, partyId]);
+  }, [open, partyId, defaultDetailsOpen]);
   const partyRole = party?.role ?? null;
   const lastRole = useRef(partyRole);
   useEffect(() => {
@@ -384,7 +388,20 @@ export const PartySheet = ({ paper, newNames, newDraft = false, printsDeponentPa
   const paperDefinition = paper === undefined ? undefined : definitionFor(paper);
   const signaturePaper = paperDefinition !== undefined && paperDefinition !== null
     && printsDeponentSignature(paperDefinition);
-  const shownRoles = applicantPaper ? APPLICANT_ROLES : PARTY_ROLES;
+  // A counter affidavit's cause title prints only its petitioner and respondent: the respondent who swears it is
+  // recorded as Respondent and named as the deponent in the case details.
+  // The particulars belong to the deponent. A paper that offers no deponent role of its own takes the sole applicant
+  // side party as its deponent, so that party's particulars sit on the first screen, above the fold.
+  const paperSwearsAffidavit = paperDefinition?.sections.some((section) => section.sworn) === true;
+  const paperHasDeponentRole = paperDefinition?.parties.some((side) => side.role === 'deponent') === true;
+  const particularsOutside = party.role === 'deponent'
+    || (paperDefinition?.causeTitleQuestions !== undefined && paperSwearsAffidavit && !paperHasDeponentRole
+      && party.role === 'petitioner')
+    || (paperDefinition?.id === 'other_party_application' && paperSwearsAffidavit && !paperHasDeponentRole
+      && party.role === 'other_person');
+  const shownRoles = applicantPaper ? APPLICANT_ROLES
+    : paper === 'counter_affidavit' ? PARTY_ROLES.filter((role) => role.value === 'petitioner' || role.value === 'respondent')
+      : PARTY_ROLES;
   // An older draft can hold a role the paper does not offer (proforma respondent, other person on the five
   // applications). That role is never shown as the first side: the select asks for a role and the stored role stays
   // as it is until the advocate picks one. A stored deponent on an application is offered and stays chosen.
@@ -396,6 +413,25 @@ export const PartySheet = ({ paper, newNames, newDraft = false, printsDeponentPa
     ? 'parties.register.particulars_hint_new_papers' : 'parties.register.particulars_hint';
   const descriptionLabel = t('parties.register.description');
   const descriptionBoxLabel = party.name.trim() === '' ? descriptionLabel : `${party.name}: ${descriptionLabel}`;
+  const particularsFields = (
+    <>
+      {PARTICULARS.map(({ field, labelKey }) => (
+        <div style={fieldStyle} key={field}>
+          <label style={labelStyle} htmlFor={`${roleId}-${field}`}>
+            {t(labelKey)}
+          </label>
+          <input
+            id={`${roleId}-${field}`}
+            style={controlStyle}
+            type="text"
+            value={party[field] ?? ''}
+            aria-describedby={`${roleId}-particulars-hint`}
+            onChange={(event) => onPatch({ [field]: event.target.value } as Partial<Party>)}
+          />
+        </div>
+      ))}
+    </>
+  );
 
   return (
     <SideSheet open={open} title={title} onClose={onClose} width={480} closeLabel={t('stagesix_parties.close')}>
@@ -449,6 +485,19 @@ export const PartySheet = ({ paper, newNames, newDraft = false, printsDeponentPa
           ) : null}
         </div>
 
+        {particularsOutside ? (
+          <div style={fieldStyle}>
+            <span className="muted" style={labelStyle} id={`${roleId}-particulars-hint`}>
+              {t(particularsHintKey)}
+            </span>
+            {particularsFields}
+          </div>
+        ) : (
+          <span className="muted" style={{ ...labelStyle, display: 'block', marginBottom: 8 }} id={`${roleId}-particulars-hint`}>
+            {t(particularsHintKey)}
+          </span>
+        )}
+
         <Fold title={t('stagesix_parties.address_details')} level={3} open={detailsOpen} onToggle={setDetailsOpen}
           summary={deponentLineShown && !detailsOpen ? t('stagesix_parties.deponent_prints_particulars') : undefined}>
           <div style={fieldStyle}>
@@ -475,24 +524,7 @@ export const PartySheet = ({ paper, newNames, newDraft = false, printsDeponentPa
 
           <SpellingsEditor aliases={party.aliases} onChange={(aliases) => onPatch({ aliases })} />
 
-          <span className="muted" style={labelStyle} id={`${roleId}-particulars-hint`}>
-            {t(particularsHintKey)}
-          </span>
-          {PARTICULARS.map(({ field, labelKey }) => (
-            <div style={fieldStyle} key={field}>
-              <label style={labelStyle} htmlFor={`${roleId}-${field}`}>
-                {t(labelKey)}
-              </label>
-              <input
-                id={`${roleId}-${field}`}
-                style={controlStyle}
-                type="text"
-                value={party[field] ?? ''}
-                aria-describedby={`${roleId}-particulars-hint`}
-                onChange={(event) => onPatch({ [field]: event.target.value } as Partial<Party>)}
-              />
-            </div>
-          ))}
+          {particularsOutside ? null : particularsFields}
           {/* Signs as is offered only on a deponent of a paper whose layout prints a deponent signature (an affidavit
               or a sworn verification): the built paper reads the capacity only from the deponent's own fields, and an
               appeal or a notice has no such line. On any other role or paper the control is not shown and a stored

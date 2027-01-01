@@ -19,11 +19,29 @@ const entryText = async (zip: Uint8Array, name: string): Promise<string | null> 
   return bytes === null ? null : new TextDecoder().decode(bytes);
 };
 
+const openPaperFold = async (page: Page): Promise<void> => {
+  // The paper size and the margins sit in the one closed fold of the shorter check screen: one press opens it.
+  const more = page.getByRole('button', { name: 'More checks and settings' });
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
+  await more.click();
+  await expect(more).toHaveAttribute('aria-expanded', 'true');
+};
+
 const downloadDocument = async (page: Page): Promise<string> => {
   await openTab(page, 'Check and download');
-  const button = page.getByRole('button', { name: 'Download Word file' });
+  // Case details are left blank on these papers, so they still stand open: the deliberate "Download anyway" asks once.
+  const button = page.getByRole('button', { name: 'Download anyway', exact: true });
+  await expect(page.getByRole('button', { name: 'Download Word file', exact: true })).toHaveCount(0);
   await expect(button).toBeEnabled();
-  const [file] = await Promise.all([page.waitForEvent('download'), button.click()]);
+  const [file] = await Promise.all([
+    page.waitForEvent('download'),
+    (async () => {
+      await button.click();
+      const ask = page.getByRole('region', { name: 'Download anyway?' });
+      await expect(ask).toBeVisible();
+      await ask.getByRole('button', { name: 'Yes, download anyway' }).click();
+    })(),
+  ]);
   const zip = new Uint8Array(await readFile(await file.path()));
   return (await entryText(zip, 'word/document.xml')) ?? '';
 };
@@ -49,6 +67,7 @@ test('a new writ petition defaults to Legal paper and A4 can still be chosen', a
 
   // A new writ petition starts on Legal, the standard paper of a new document, on the screen and in the file.
   await openTab(page, 'Check and download');
+  await openPaperFold(page);
   await expect(page.getByLabel('Paper size')).toHaveValue('legal');
   const legalDoc = await downloadDocument(page);
   expect(legalDoc).toContain('<w:pgSz w:w="12240" w:h="20160"/>');
@@ -74,6 +93,7 @@ test('changing margins and Reset to court default works, and the Word file carri
   await page.getByLabel('Bare facts').blur();
 
   await openTab(page, 'Check and download');
+  await openPaperFold(page);
   const margins = page.getByRole('group', { name: 'Margins (inches)' });
   await expect(margins).toBeVisible();
   await expect(margins.getByLabel('Top', { exact: true })).toHaveValue('1.5');

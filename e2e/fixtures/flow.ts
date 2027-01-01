@@ -251,6 +251,23 @@ export const openStep = async (page: Page, name: string): Promise<void> => {
   await expect(page.getByRole('heading', { name: prefix }).first()).toBeVisible();
 };
 
+/**
+ * The one fold of the shorter Check and download screen: page settings, the joined PDF and the other checks sit under
+ * "More checks and settings" (Hindi: "और जाँचें और सेटिंग"), closed at first. One press.
+ */
+export const openMore = async (page: Page, opts: { startsClosed?: boolean } = {}): Promise<void> => {
+  const more = page.getByRole('button', { name: /^(More checks and settings|और जाँचें और सेटिंग)$/ });
+  if (opts.startsClosed === true) {
+    await expect(more, 'the fold starts closed').toHaveAttribute('aria-expanded', 'false');
+  } else if ((await more.count()) === 0) {
+    // A blocked check screen shows everything open: it draws no fold at all.
+    return;
+  }
+  await expect(more).toBeVisible();
+  if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click();
+  await expect(more).toHaveAttribute('aria-expanded', 'true');
+};
+
 export type PartyRoleLabel = 'Petitioner' | 'Respondent' | 'Plaintiff' | 'Defendant' | 'Applicant' | 'Opposite party'
   | 'Person to be added';
 
@@ -411,6 +428,40 @@ export const setStoredTemplateId = async (page: Page, title: string, templateId:
     const record = records.find((r) => r.meta.title === title);
     if (record === undefined) return false;
     store.put({ ...record, body: { ...record.body, templateId } }, record.meta.id);
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+    return true;
+  })(${args})`);
+  expect(done, 'the stored draft was found').toBe(true);
+};
+
+/**
+ * Takes the paperLayout mark off one stored draft straight in the account's IndexedDB, so the reopened draft is an
+ * old draft (no paperLayout) as a draft written in an earlier build would be.
+ */
+export const removeStoredPaperLayout = async (page: Page, title: string): Promise<void> => {
+  const args = JSON.stringify({ dbName: `arzi-${ACCOUNT_SUB}`, title });
+  const done = await page.evaluate<boolean>(`(async ({ dbName, title }) => {
+    const db = await new Promise((resolve, reject) => {
+      const open = indexedDB.open(dbName);
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    const tx = db.transaction('drafts', 'readwrite');
+    const store = tx.objectStore('drafts');
+    const records = await new Promise((resolve, reject) => {
+      const all = store.getAll();
+      all.onsuccess = () => resolve(all.result);
+      all.onerror = () => reject(all.error);
+    });
+    const record = records.find((r) => r.meta.title === title);
+    if (record === undefined) return false;
+    const body = { ...record.body };
+    delete body.paperLayout;
+    store.put({ ...record, body }, record.meta.id);
     await new Promise((resolve, reject) => {
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);

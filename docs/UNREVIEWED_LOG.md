@@ -93,6 +93,11 @@ All of these matter only once `draftPeriod.rule` is on, except the last two.
 
 - PR 95, range c96f0ed6 up to the commit that adds this line: review rounds after Sol's approval of c96f0ed6 and the merge of main 0069020c (8d218f19). The test-only step count, on only when a test turns it on (6341a8bc; off in production: no Proxy, no counter change), counts: the citation-marker reads and loop steps of the right-to-left scan (c10124b5, 6341a8bc); the left-to-right span pass, the span cursor and stopInsideQuotation (c10124b5); the stops list, sentenceFor and its binary search firstStopFrom, the span reads inside draftQuotations, and the loops of quoteWordsUpTo and quoteContinuesAfter (the commit that adds this line). DeepSeek, Opus 5.5 and Opus 5.6 review this range; a full Sol review of it is due after the ChatGPT limit resets.
 
+## 1.57.1, 31 Dec 2026
+
+- `e2e/hindi-heading-font.spec.ts`: the test asks for the optional Hindi heading face with `document.fonts.load` before reading its style, instead of waiting on `document.fonts.ready`.
+- `apps/web/src/authorities/ikClient.test.ts`: the mock of `@arzi/core/masking` keeps the real module's other exports, so a test file that uses them does not break.
+
 ## 1.56.1, 31 Dec 2026
 
 - Flake, cause not found: `e2e/selfcheck.spec.ts:220` at 375 px failed once on main after 1.56.0 (the send sheet was still open 5 seconds after "Confirm and send"). About 850 repeats on two computers, some of them slowed down, and the second run on GitHub all passed. If it fails again, treat it as a real fault.

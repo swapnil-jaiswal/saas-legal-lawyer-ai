@@ -190,20 +190,28 @@ export const sectionsWords: UiCatalogue = {
     en: 'The app fills this in from the Brief when the file is made.',
     hi: 'ऐप इसे फ़ाइल बनाते समय सार से भर देता है।',
   },
+  // translator: check
   'sections.stale': { en: 'Stale', hi: 'पुराना' },
   // The reason a changed fact leaves in the record, which keeps it in English.
+  // translator: check
   'sections.stale_fact': { en: 'a fact changed', hi: 'एक तथ्य बदला' },
   // The reason a changed interview answer leaves in the record, which keeps it in English.
+  // translator: check
   'sections.stale_answer': { en: 'an answer changed', hi: 'उत्तर बदला' },
+  // translator: check
+  'sections.stale_basis': { en: 'a basis changed', hi: 'एक आधार बदला' },
+  // translator: check
   'sections.stale_party': {
     en: 'a party named here was renamed, removed or moved to the other side: correct the name, then approve',
     hi: 'यहाँ लिखे किसी पक्षकार का नाम या पक्ष बदला गया, या उसे हटाया गया: नाम सुधारें, फिर स्वीकृत करें', // translator: check
   },
+  // translator: check
   'sections.stale_while_drafted': {
     en: 'what this section was drafted from changed while it was drafted',
     hi: 'खंड तैयार होते समय वह सामग्री बदल गई जिससे वह बन रहा था',
   },
   // The reason a section goes stale when the case register words it rests on change. The record keeps the English.
+  // translator: check
   'sections.stale_words_changed': {
     en: 'case register: the words this section rests on were changed',
     hi: 'केस रजिस्टर: जिन शब्दों पर यह खंड टिका है वे बदल दिए गए', // translator: check
@@ -228,11 +236,57 @@ export const sectionsWords: UiCatalogue = {
   'sections.approved': { en: 'Approved', hi: 'स्वीकृत' },
 
   // The basis of a paragraph on oath. The stored values never change with the language.
+  // translator: check
   'sections.basis': { en: 'Basis', hi: 'आधार' },
+  // translator: check
   'sections.basis_not_set': { en: 'Not set', hi: 'तय नहीं' },
+  // One choice for the whole draft (oneBasis.ts): used by every sworn paragraph that has no basis of its own, and the
+  // verification words that choice produces stand beside it.
+  // translator: check
+  'sections.basis_draft': { en: 'Basis for the whole draft', hi: 'पूरे प्रारूप का आधार' },
+  // translator: check
+  'sections.basis_draft_hint': {
+    en: 'Used for sworn paragraphs with no basis of their own.',
+    hi: 'जिन शपथ पैराग्राफ़ों का अपना आधार नहीं है, उनके लिए।',
+  },
+  // translator: check
+  'sections.basis_draft_paragraphs': {
+    en: 'Paragraphs on the draft-wide basis',
+    // translator: check
+    hi: 'पूरे प्रारूप के आधार वाले पैराग्राफ़',
+  },
+  // translator: check
+  'sections.basis_draft_confirm': {
+    en: 'Confirm this with the deponent',
+    // translator: check
+    hi: 'शपथकर्ता से इसकी पुष्टि करें',
+  },
+  // translator: check
+  'sections.basis_verification_words': {
+    en: 'Verification will read: {words}',
+    hi: 'सत्यापन में लिखा जाएगा: {words}',
+  },
+  // The predicate words the preview above places in the sentence, in the interface language. The printed clause
+  // itself is English, so a Hindi screen shows the Hindi wording of the same predicate.
+  // translator: check
+  'sections.basis_verification.personal_knowledge': {
+    en: 'are true to my personal knowledge',
+    hi: 'मेरी निजी जानकारी के अनुसार सत्य हैं',
+  },
+  // translator: check
+  'sections.basis_verification.records': { en: 'are true as per records', hi: 'अभिलेखों के अनुसार सत्य हैं' },
+  // translator: check
+  'sections.basis_verification.legal_advice': {
+    en: 'are based on legal advice, which I believe to be true',
+    hi: 'कानूनी सलाह पर आधारित हैं, जिन्हें मैं सत्य मानता हूँ',
+  },
+  // translator: check
   'sections.basis.personal_knowledge': { en: 'Personal knowledge', hi: 'निजी जानकारी' },
+  // translator: check
   'sections.basis.records': { en: 'Records', hi: 'अभिलेख' },
+  // translator: check
   'sections.basis.legal_advice': { en: 'Legal advice', hi: 'कानूनी सलाह' },
+  // translator: check
   'sections.basis_choose': { en: 'Choose a basis', hi: 'आधार चुनें' },
   'sections.basis_set_all': { en: 'Set every paragraph that has no basis to', hi: 'जिन पैराग्राफ़ों का आधार तय नहीं है, उन सबका आधार रखें' },
   // The hint names the sworn text that reads the section (swornTextsReading), joined by the second key in the
@@ -245,6 +299,12 @@ export const sectionsWords: UiCatalogue = {
 
   // The send preview. The masked body, the reason a send waits and the omitted passages come from elsewhere.
   'sections.preview.heading': { en: 'What will be sent', hi: 'क्या भेजा जाएगा' },
+  // translator: check
+  // Facts the advocate has not confirmed are left out of the request, on What will be sent and on the Draft stage.
+  'sections.facts_left_one': { en: '1 fact is not confirmed and is left out', hi: '1 तथ्य पुष्ट नहीं है और छोड़ दिया गया है' },
+  'sections.facts_left_many': { en: '{count} facts are not confirmed and are left out', hi: '{count} तथ्य पुष्ट नहीं हैं और छोड़ दिए गए हैं' },
+  'sections.facts_left_link_one': { en: 'Review the fact', hi: 'वह तथ्य देखें' },
+  'sections.facts_left_link_many': { en: 'Review the {count} facts', hi: 'वे {count} तथ्य देखें' },
   'sections.preview.masked_note': {
     en: 'Party names from the register are masked. Nothing is sent until you press Confirm and send.',
     // translator: check
@@ -287,11 +347,108 @@ export const sectionsWords: UiCatalogue = {
     en: 'it has not been read in this session. Open the Authorities stage to read it',
     hi: 'इसे इस सत्र में पढ़ा नहीं गया। इसे पढ़ने के लिए नज़ीरें चरण खोलें',
   },
+  // translator: check
   'sections.preview.omitted_reason.not_permitted': {
     en: 'the terms of use do not allow its text to be sent to a model',
     hi: 'उपयोग की शर्तें उसका पाठ मॉडल को भेजने की अनुमति नहीं देतीं',
   },
+  // translator: check
   'sections.preview.confirm': { en: 'Confirm and send', hi: 'पुष्टि करके भेजें' },
+  // translator: check
   'sections.preview.make_again': { en: 'Make the preview again', hi: 'पूर्वावलोकन फिर बनाएँ' },
+  // translator: check
   'sections.cancel': { en: 'Cancel', hi: 'रद्द करें' },
+  // translator: check
+  'sections.draft_all.button': { en: 'Draft all', hi: 'सभी तैयार करें' },
+  // translator: check
+  'sections.draft_all.title': { en: 'Draft all sections', hi: 'सभी खंड तैयार करें' },
+  // translator: check
+  'sections.draft_all.sum': {
+    en: '{count} sections will be drafted, one request each.',
+    hi: '{count} खंड तैयार किए जाएँगे, हर एक के लिए एक अनुरोध।',
+  },
+  // translator: check
+  'sections.draft_all.note_context': {
+    en: 'Words from {sections} will be added before this section is sent.',
+    hi: 'यह खंड भेजने से पहले {sections} के शब्द जोड़े जाएँगे।',
+  },
+  // translator: check
+  'sections.draft_all.preview_note': {
+    en: 'Later sections also carry text drafted earlier in the run and marked passages, so this sheet cannot show everything in advance.',
+    hi: 'बाद के खंडों में इस चाल में पहले तैयार किया गया पाठ और चिह्नित अंश भी जुड़ते हैं, इसलिए यह पत्रक सब कुछ पहले से नहीं दिखा सकता।',
+  },
+  // translator: check
+  'sections.draft_all.confirm': { en: 'Confirm and send all', hi: 'पुष्टि करके सभी भेजें' },
+  // translator: check
+  'sections.draft_all.stop': { en: 'Stop', hi: 'रोकें' },
+  // translator: check
+  'sections.draft_all.go_on': { en: 'Go on', hi: 'आगे बढ़ें' },
+  // translator: check
+  'sections.draft_all.progress': { en: '{done} of {total} done', hi: '{total} में से {done} पूरे' },
+  // translator: check
+  'sections.draft_all.stopped': {
+    en: 'The run stopped. Finished sections are kept.',
+    hi: 'चाल रुक गई। पूरे हुए खंड सुरक्षित हैं।',
+  },
+  // translator: check
+  'sections.draft_all.failed': {
+    en: 'The run stopped after a failed call. Finished sections are kept.',
+    hi: 'एक असफल कॉल के बाद चाल रुक गई। पूरे हुए खंड सुरक्षित हैं।',
+  },
+  // translator: check
+  'sections.draft_all.changed': {
+    en: 'The request changed since the preview. Check it and press Confirm and send.',
+    hi: 'पूर्वावलोकन के बाद अनुरोध बदल गया। उसे देखें और पुष्टि करके भेजें दबाएँ।',
+  },
+  // translator: check
+  'sections.draft_all.check_note': {
+    en: 'This section has a warning that needs a check before it is sent. Open it and see the warning, hide the word or tick to confirm.',
+    hi: 'इस खंड को भेजने से पहले एक चेतावनी की जाँच चाहिए। इसे खोलें, चेतावनी देखें, शब्द छिपाएँ या पुष्टि के लिए निशान लगाएँ।',
+  },
+  // translator: check
+  'sections.draft_all.check_message': {
+    en: 'Some sections have a warning that needs a check in their own sheet. Confirm and send all is not offered until each is checked there.',
+    hi: 'कुछ खंडों में ऐसी चेतावनी है जिसकी जाँच उनकी अपनी शीट में चाहिए। जब तक हर एक वहाँ जाँचा न जाए, पुष्टि करके सभी भेजें नहीं दिया जाता।',
+  },
+  // translator: check
+  'sections.draft_all.open_section': {
+    en: 'Open {section}',
+    hi: '{section} खोलें',
+  },
+  // translator: check
+  'sections.draft_all.names': {
+    en: 'A name question or a new name came up. Answer it before going on.',
+    hi: 'नाम का प्रश्न या नया नाम आया है। आगे बढ़ने से पहले उसका उत्तर दें।',
+  },
+  // translator: check
+  'sections.draft_all.possible_name': {
+    en: 'A new possible name came up in the next request: {names}. Check it before going on.',
+    hi: 'अगले अनुरोध में एक नया संभावित नाम आया है: {names}। आगे बढ़ने से पहले उसे जाँचें।',
+  },
+  // translator: check
+  'sections.draft_all.judgments_ask': {
+    en: 'No judgment has a marked passage under Authorities yet. Only marked passages reach the Grounds request.',
+    hi: 'अभी नज़ीरों में किसी निर्णय का चिह्नित अंश नहीं है। आधार अनुरोध तक केवल चिह्नित अंश पहुँचते हैं।',
+  },
+  // translator: check
+  'sections.draft_all.add_judgments': { en: 'Add judgments', hi: 'निर्णय जोड़ें' },
+  // translator: check
+  'sections.draft_all.without_judgments': { en: 'Go on without', hi: 'बिना निर्णय आगे बढ़ें' },
+  // translator: check
+  'sections.draft_all.add_judgments_first': {
+    en: 'Add a judgment and mark a passage under Authorities, then press Go on.',
+    hi: 'नज़ीरों में एक निर्णय जोड़ें और अंश चिह्नित करें, फिर आगे बढ़ें दबाएँ।',
+  },
+  // translator: check
+  'sections.draft_all.next_section': {
+    en: 'Draft next section: {section}',
+    hi: 'अगला खंड तैयार करें: {section}',
+  },
+  // translator: check
+  'sections.draft_all.done': { en: 'All the chosen sections are drafted.', hi: 'चुने हुए सभी खंड तैयार हो गए।' },
+  // translator: check
+  'sections.draft_all.none': {
+    en: 'Every section already has words.',
+    hi: 'हर खंड में पहले से शब्द हैं।',
+  },
 }

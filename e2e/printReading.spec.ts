@@ -22,8 +22,7 @@ const enterMatter = async (page: Page, world: World): Promise<void> => {
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
   await openStep(page, 'Questions about the case');
   await expect(page.getByRole('heading', { name: 'The interview' })).toBeVisible();
-  await page.getByLabel('Not applicable').first().check();
-  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await page.getByRole('checkbox', { name: 'Not applicable' }).click();
   await expect(page.getByText(/^Topic 2 of \d+$/)).toBeVisible();
   await openStep(page, 'The order and the facts');
   await page.getByRole('button', { name: 'Check what will be sent' }).click();
@@ -268,7 +267,11 @@ test('printing a reading result on a tablet keeps the words of another open Brie
   expect(printed).toContain('Questions about the case');
   expect(printed).toContain('The interview');
   expect(printed).not.toContain('Bare facts');
-  expect(printed).not.toContain('Check what will be sent');
+  // The Facts fold's own empty-state line names the button in prose ("Use \"Check what will be sent\" to extract
+  // facts.", 6c5f6fa55) and prose prints; the button's own label does not. So the only occurrence on paper is that line.
+  const hint = 'Use "Check what will be sent" to extract facts.';
+  expect(printed).toContain(hint);
+  expect(printed.replace(hint, '')).not.toContain('Check what will be sent');
   // The open fold's own controls stay off paper, as do every other button, link or form control.
   await expect(page.locator(
     'button:visible, a[href]:visible, select:visible, input:visible, textarea:visible, [role="button"]:visible, [role="link"]:visible',

@@ -2,7 +2,7 @@
 //   - a draft opens on Overview, the first step of Brief;
 //   - a paragraph's typed text survives Draft -> Authorities -> Draft;
 //   - leaving with an unfinished edit asks first, and Close asks before closing;
-//   - a blank party (a row with no name) keeps "Check what will be sent" disabled until a name is typed;
+//   - a blank party (a row with no name) still lets the advocate check what will be sent, with the Add a party line shown until a name is typed;
 //   - "Check what will be sent" opens the sheet, and nothing is sent before "Confirm and send".
 // Everything is the real joined workspace; only the store, the clock and the relay's fetch are fakes.
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -89,13 +89,13 @@ describe('stage 6 flow: a draft opens on Overview', () => {
       expect(shown.map((el) => el.id)).toEqual(['step-overview']);
       expect(screen.getByRole('heading', { level: 2, name: 'Overview' })).toBeTruthy();
       expect(screen.getByRole('tab', { name: 'Brief' }).getAttribute('aria-selected')).toBe('true');
-      // The cause title is named by the header alone (final polish), and the Overview offers the one filled next
-      // action (the order step, not yet given) as its single button.
+      // The cause title is named by the header alone (final polish). The one filled next action is the header's
+      // next line; the Overview pane itself holds no filled button.
       const pane = document.getElementById('step-overview') as HTMLElement;
       expect(within(pane).queryByRole('heading', { name: 'Invented flow writ' })).toBeNull();
-      const next = within(pane).getByRole('button', { name: 'Add order and facts' });
-      expect(next.className).toContain('btn-primary');
-      expect(pane.querySelectorAll('.btn-primary')).toHaveLength(1);
+      expect(pane.querySelectorAll('.btn-primary')).toHaveLength(0);
+      const next = document.querySelector('.next-line .btn-primary') as HTMLElement | null;
+      expect(next?.textContent).toBe('Start your first draft');
     } finally {
       restore();
     }
@@ -159,13 +159,16 @@ describe('stage 6 flow: the unsaved choice on Close', () => {
   });
 });
 
-describe('stage 6 flow: a blank party keeps Check what will be sent disabled', () => {
-  it('keeps the button disabled for a party row with no name, and enables it once a name is typed', async () => {
+describe('stage 6 flow: a blank party offers Add a party without holding the check', () => {
+  it('keeps the check enabled for a party row with no name, shows the Add a party line, and hides it once a name is typed', async () => {
     const blank: Party = { id: 'p1', role: 'petitioner', order: 1, name: '   ', aliases: [], description: '' };
     mount({ body: matter({ parties: [blank], bareFacts: 'The order was passed on 3 March 2026.' }) });
     await screen.findByRole('heading', { level: 1, name: 'Invented flow writ' });
     const review = () => screen.getByRole('button', { name: 'Check what will be sent' }) as HTMLButtonElement;
-    expect(review().disabled).toBe(true);
+    // A missing party is a step later in the rail, so it never holds the check; the info line offers Add a party.
+    expect(review().disabled).toBe(false);
+    expect(screen.getByRole('button', { name: 'Add a party' })).toBeTruthy();
+    expect(screen.getByText(/add at least one party to the register/i)).toBeTruthy();
 
     // The register row's Edit opens the sheet with the party's Name box.
     const register = document.getElementById('party-register') as HTMLElement;
@@ -174,6 +177,7 @@ describe('stage 6 flow: a blank party keeps Check what will be sent disabled', (
     fireEvent.change(name, { target: { value: NAME_A } });
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
     expect(review().disabled).toBe(false);
+    expect(screen.queryByRole('button', { name: 'Add a party' })).toBeNull();
   });
 });
 

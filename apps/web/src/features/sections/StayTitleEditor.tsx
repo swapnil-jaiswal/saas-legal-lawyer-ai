@@ -32,9 +32,9 @@ const styles = {
   heading: { margin: '0 0 4px', fontSize: '1.05em' },
   text: { margin: '4px 0 0', maxWidth: '100%', overflowWrap: 'anywhere' },
   row: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 8 },
-  input: { boxSizing: 'border-box', flex: '1 1 240px', minWidth: 0, minHeight: 44, padding: '4px 8px', fontSize: 15 },
+  input: { boxSizing: 'border-box', flex: '1 1 240px', minWidth: 0, minHeight: 44, padding: '4px 8px', fontSize: '0.9375rem' },
   button: {
-    boxSizing: 'border-box', maxWidth: '100%', minHeight: 44, padding: '4px 12px', fontSize: 15,
+    boxSizing: 'border-box', maxWidth: '100%', minHeight: 44, padding: '4px 12px', fontSize: '0.9375rem',
     whiteSpace: 'normal', overflowWrap: 'anywhere',
   },
   list: { margin: '4px 0 0', paddingLeft: 20, maxWidth: '100%', overflowWrap: 'anywhere' },

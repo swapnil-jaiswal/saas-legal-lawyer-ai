@@ -193,14 +193,14 @@ describe('the label of a side follows the number of parties', () => {
   });
 
   it('keeps the bracketed label the court format prints today when nothing is asked', () => {
-    const lines = texts(runPart('cause_title', matter(), tpl()));
+    const lines = texts(runPart('memo_of_parties', matter(), tpl()));
     expect(lines).toContain('…Petitioner(s)');
     expect(lines).toContain('…Respondent(s)');
   });
 
   it('prints the singular side of a writ petition with one petitioner', () => {
     const m = matter({ [PAPER_CHOICES_KEY]: { partyLabelsByCount: true } } as Partial<MatterBodyV1>);
-    const lines = texts(runPart('cause_title', m, tpl()));
+    const lines = texts(runPart('memo_of_parties', m, tpl()));
     expect(lines).toContain('…Petitioner');
     expect(lines).toContain('…Respondent');
     expect(lines).not.toContain('…Petitioners');
@@ -210,7 +210,7 @@ describe('the label of a side follows the number of parties', () => {
     const m = matter({ [PAPER_CHOICES_KEY]: { partyLabelsByCount: true }, parties: [
       party('p1', 'petitioner', 1, 'Zorvan Quillfeather'),
       party('p2', 'petitioner', 2, 'Mirel Tandakar'), party('r1', 'respondent', 1, 'Invented Respondent')] } as Partial<MatterBodyV1>);
-    const lines = texts(runPart('cause_title', m, tpl()));
+    const lines = texts(runPart('memo_of_parties', m, tpl()));
     expect(lines).toContain('…Petitioners');
     expect(lines).toContain('…Respondent');
   });

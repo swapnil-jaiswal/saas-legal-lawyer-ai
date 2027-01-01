@@ -12,7 +12,7 @@ import { saveFile } from '../../export/download'
 const boxStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', margin: '0 0 12px', padding: 16, overflowWrap: 'anywhere' }
 const rowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 8 }
 const nameStyle: CSSProperties = { flex: '1 1 180px', minWidth: 0 }
-const buttonStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minHeight: 44, padding: '6px 12px', fontSize: 15 }
+const buttonStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minHeight: 44, padding: '6px 12px', fontSize: '0.9375rem' }
 
 const ID_FIELD = /^ids?$|Ids?$/
 

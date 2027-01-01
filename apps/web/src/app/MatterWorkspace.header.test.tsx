@@ -152,38 +152,47 @@ describe('MatterWorkspace: the draft header above the tabs', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 
-  it('offers Continue to the next stage at the foot of Draft and Authorities only', async () => {
+  it('keeps one next-step line under the title on every stage, with no quiet Continue foot', async () => {
     const { store } = fakeStore([record({ id: 'd1', title: TITLE }, matter())]);
     mount({ store });
     await screen.findByRole('heading', { level: 1, name: TITLE });
-    // Brief has no Continue foot: its steps end with "Next: Draft".
-    expect(screen.getByRole('tab', { name: 'Brief' }).getAttribute('aria-selected')).toBe('true');
-    expect(screen.queryByRole('button', { name: /^Continue to/ })).toBeNull();
-    const sequence: readonly (readonly [string, string, string])[] = [
-      ['Draft', 'Continue to Authorities', 'Authorities'],
-      ['Authorities', 'Continue to Check and download', 'Check and download'],
-    ];
-    for (const [from, label, to] of sequence) {
-      fireEvent.click(screen.getByRole('tab', { name: from }));
-      expect(screen.getByRole('tab', { name: from }).getAttribute('aria-selected')).toBe('true');
-      const button = screen.getByRole('button', { name: label });
-      expect(button.className).toContain('btn-quiet');
-      fireEvent.click(button);
-      expect(screen.getByRole('tab', { name: to }).getAttribute('aria-selected')).toBe('true');
+    // One main button on every stage: the next-step line. The old "Continue to" foot buttons are gone.
+    for (const tab of ['Brief', 'Draft', 'Authorities', 'Check and download']) {
+      fireEvent.click(screen.getByRole('tab', { name: tab }));
+      expect(screen.getByRole('tab', { name: tab }).getAttribute('aria-selected')).toBe('true');
+      expect(document.querySelectorAll('.next-line')).toHaveLength(1);
+      expect(screen.queryByRole('button', { name: /^Continue to/ })).toBeNull();
     }
-    // Check is the last stage; it has no next stage to continue to.
-    expect(screen.queryByRole('button', { name: /^Continue to/ })).toBeNull();
   });
 
-  it('moves the focus to the new stage tab when Continue to the next stage is pressed', async () => {
-    const { store } = fakeStore([record({ id: 'd1', title: TITLE }, matter())]);
+  it('moves the focus to the new stage tab when the next line\'s button opens another stage', async () => {
+    const approvedSection = (key: string) => ({
+      sectionId: key, status: 'approved' as const, currentRev: 1, staleBecause: null,
+      revisions: [{ rev: 1, createdAt: NOW, instruction: null, model: null, promptVersion: null,
+        paragraphs: [{ id: 'p1', text: 'Invented paragraph.', factIds: [], basis: 'personal_knowledge' }] }],
+    });
+    const ready: MatterBodyV1 = {
+      ...matter(),
+      docTypeId: 'petition',
+      parties: [
+        { id: 'p1', role: 'petitioner', order: 1, name: 'Invented One', aliases: [], description: '' },
+        { id: 'p2', role: 'respondent', order: 2, name: 'Invented Two', aliases: [], description: '' },
+      ],
+      bareFacts: 'The order was passed on 3 March 2026.',
+      facts: [{ id: 'f1', text: 'The order was passed on 3 March 2026.', source: 'bare_facts', status: 'confirmed',
+        quote: null, createdAt: NOW }],
+      sections: { synopsis: approvedSection('synopsis'), facts: approvedSection('facts') } as unknown as MatterBodyV1['sections'],
+    };
+    const { store } = fakeStore([record({ id: 'd1', title: TITLE }, ready)]);
     mount({ store });
     await screen.findByRole('heading', { level: 1, name: TITLE });
     fireEvent.click(screen.getByRole('tab', { name: 'Draft' }));
-    const button = screen.getByRole('button', { name: 'Continue to Authorities' });
+    const line = document.querySelector('.next-line') as HTMLElement;
+    const button = within(line).getByRole('button', { name: 'Go to Authorities' });
     button.focus();
     fireEvent.click(button);
     const tab = screen.getByRole('tab', { name: 'Authorities' });
+    fireEvent.click(tab);
     expect(tab.getAttribute('aria-selected')).toBe('true');
     expect(document.activeElement).toBe(tab);
   });

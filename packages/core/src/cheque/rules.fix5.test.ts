@@ -21,27 +21,30 @@ describe('a notice received in time is shown in time even when it came back late
   })
 })
 
-describe('the disputed span never runs past the 30-day cap', () => {
-  it('caps the month-end reading on 30 March 2026 at the 30-day limit', () => {
+describe('the later calendar-month day is shown even where the 30-day cap is the earlier day', () => {
+  it('shows the month-end reading on 31 March 2026 and keeps the row open until it passes', () => {
     const values = { notice_received_date: '2026-02-12' }
-    expect(stepOf(values, 'complaint_by')).toMatchObject({ day: '2026-03-28', disputedUntil: '2026-03-30',
+    expect(stepOf(values, 'complaint_by')).toMatchObject({ day: '2026-03-28', disputedUntil: '2026-03-31',
       status: 'passed' })
-    expect(stepOf(values, 'complaint_by', '2026-03-31')?.status).toBe('passed')
+    expect(stepOf(values, 'complaint_by', '2026-03-31')?.status).toBe('disputed')
+    expect(stepOf(values, 'complaint_by', '2026-04-01')?.status).toBe('passed')
     expect(stepOf(values, 'complaint_from')).toMatchObject({ day: '2026-02-28' })
-    expect(stepOf(values, 'complaint_from', '2026-03-30')?.status).toBe('ahead')
-    expect(stepOf(values, 'complaint_from', '2026-03-31')?.status).toBe('closed')
+    expect(stepOf(values, 'complaint_from', '2026-03-31')?.status).toBe('ahead')
+    expect(stepOf(values, 'complaint_from', '2026-04-01')?.status).toBe('closed')
   })
 
-  it('drops the disputed span when the cap is the last day', () => {
+  it('keeps the disputed span when the cap is the last day', () => {
     const values = { notice_received_date: '2026-04-14' }
-    expect(stepOf(values, 'complaint_by')).toMatchObject({ day: '2026-05-30', disputedUntil: null })
-    expect(stepOf(values, 'complaint_by', '2026-05-31')?.status).toBe('passed')
+    expect(stepOf(values, 'complaint_by')).toMatchObject({ day: '2026-05-30', disputedUntil: '2026-05-31' })
+    expect(stepOf(values, 'complaint_by', '2026-05-31')?.status).toBe('disputed')
+    expect(stepOf(values, 'complaint_by', '2026-06-01')?.status).toBe('passed')
   })
 
-  it('caps the 2028 leap year reading at the 30-day limit', () => {
+  it('keeps the 2028 leap year month-end reading open on 31 March', () => {
     const values = { notice_received_date: '2028-02-13' }
-    expect(stepOf(values, 'complaint_by', '2028-04-01')).toMatchObject({ day: '2028-03-29', disputedUntil: '2028-03-30' })
-    expect(stepOf(values, 'complaint_by', '2028-03-31')?.status).toBe('passed')
+    expect(stepOf(values, 'complaint_by', '2028-04-01')).toMatchObject({ day: '2028-03-29', disputedUntil: '2028-03-31' })
+    expect(stepOf(values, 'complaint_by', '2028-03-31')?.status).toBe('disputed')
+    expect(stepOf(values, 'complaint_by', '2028-04-01')?.status).toBe('passed')
   })
 })
 

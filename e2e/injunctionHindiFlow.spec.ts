@@ -127,7 +127,9 @@ const openQuestionsHi = async (page: Page) => {
 
 const answerQuestionsHi = async (
   page: Page,
-  values: { court?: string; suitNumber?: string; filedUnder?: string },
+  values: {
+    court?: string; suitNumber?: string; filedUnder?: string; subjectMatter?: string; actRestrained?: string;
+  },
 ): Promise<void> => {
   const panel = await openQuestionsHi(page);
   if (values.court !== undefined) {
@@ -141,6 +143,16 @@ const answerQuestionsHi = async (
     const suit = panel.getByLabel(questionHi('suit_number'), { exact: true });
     await suit.fill(values.suitNumber);
     await expect(suit).toHaveValue(values.suitNumber);
+  }
+  if (values.subjectMatter !== undefined) {
+    const subject = panel.getByLabel(questionHi('subject_matter'), { exact: true });
+    await subject.fill(values.subjectMatter);
+    await expect(subject).toHaveValue(values.subjectMatter);
+  }
+  if (values.actRestrained !== undefined) {
+    const act = panel.getByLabel(questionHi('act_restrained'), { exact: true });
+    await act.fill(values.actRestrained);
+    await expect(act).toHaveValue(values.actRestrained);
   }
   if (values.filedUnder !== undefined) {
     const filed = panel.getByLabel(questionHi('filed_under'), { exact: true });
@@ -231,22 +243,33 @@ const draftSectionsHi = async (page: Page, sections: readonly { title: string; b
   for (const section of sections) await draftSectionHi(page, section);
 };
 
-const downloadButton = (page: Page) =>
+// The one Download control, named for the paper's state: the plain Word-file button while the gate blocks, and the
+// deliberate "Download anyway" (asks once) while points stand open on a released paper.
+const downloadPlain = (page: Page) =>
   page.getByRole('button', { name: hi('stagesix_check.download_button'), exact: true });
+const downloadAnyway = (page: Page) =>
+  page.getByRole('button', { name: hi('export_panel.download_anyway'), exact: true });
 
 const expectDownloadBlockedHi = async (page: Page) => {
   await openTabHi(page, 'export');
-  const download = downloadButton(page);
-  await expect(download).toBeDisabled();
+  await expect(downloadPlain(page)).toBeDisabled();
+  await expect(downloadAnyway(page)).toHaveCount(0);
   await expect(page.getByText(hi('export_panel.download_off_blocked'))).toBeVisible();
   return page.getByRole('list', { name: hi('export_panel.checks_label') });
 };
 
 const downloadXmlHi = async (page: Page): Promise<string> => {
   await openTabHi(page, 'export');
-  const download = downloadButton(page);
+  // The drafted sections are unapproved, so the paper still stands open: the deliberate "Download anyway".
+  const download = downloadAnyway(page);
+  await expect(downloadPlain(page)).toHaveCount(0);
   await expect(download).toBeEnabled();
-  const [file] = await Promise.all([page.waitForEvent('download'), download.click()]);
+  const [file] = await Promise.all([page.waitForEvent('download'), (async () => {
+    await download.click();
+    const ask = page.getByRole('region', { name: hi('export_panel.download_anyway_ask') });
+    await expect(ask).toBeVisible();
+    await ask.getByRole('button', { name: hi('export_panel.download_anyway_yes') }).click();
+  })()]);
   expect(file.suggestedFilename()).toMatch(/\.docx$/);
   const bytes = new Uint8Array(await readFile(await file.path()));
   const xml = await readDocxPart(bytes, 'word/document.xml');
@@ -321,6 +344,9 @@ test('a Hindi injunction draft walks to its Word file and names every missing an
   await expect(panel.getByLabel(questionHi('suit_number'), { exact: true })).toHaveValue('');
   expect(await englishLabelsLeft(page), 'English labels left on the Hindi Questions screen').toEqual([]);
 
+  // The two new-draft questions of 1.58 are answered first, so only Court and the suit number are in play.
+  await answerQuestionsHi(page, { subjectMatter: 'काल्पनिक भूखंड सात', actRestrained: 'गली में दीवार खड़ी करना' });
+
   await enterPartiesAndFactsHi(page, world);
 
   // Every section title of the definition is on the Hindi Draft screen.
@@ -368,12 +394,13 @@ test('a Hindi injunction draft walks to its Word file and names every missing an
   expect(text, 'no mask token left').not.toMatch(/\[\[PARTY_\d+\]\]|\[\[|\]\]/);
   expect(text, 'no placeholder braces left').not.toContain('{{');
   expect(text, 'no closing placeholder braces left').not.toContain('}}');
-  // The draft chose Devanagari numerals, so every drafted paragraph number is in Devanagari digits.
-  const devanagariParagraph = new RegExp(`[०-९]{1,3}\\s+${escapeRe(HINDI_FACTS)}`, 'g');
+  // The draft chose Devanagari numerals, so every drafted paragraph number is in Devanagari digits, with the
+  // full stop the injunction definition's own numbering gives a new draft.
+  const devanagariParagraph = new RegExp(`[०-९]{1,3}\\.\\s+${escapeRe(HINDI_FACTS)}`, 'g');
   expect((text.match(devanagariParagraph) ?? []).length, 'every drafted paragraph is numbered in Devanagari')
     .toBe(SECTIONS.length);
   expect(text, 'no paragraph number in Latin digits before the drafted text')
-    .not.toMatch(new RegExp(`[0-9]{1,3}\\s+${escapeRe(HINDI_FACTS)}`));
+    .not.toMatch(new RegExp(`[0-9]{1,3}\\.\\s+${escapeRe(HINDI_FACTS)}`));
 
   // Clearing Filed under blocks the download again, with the Hindi check naming it.
   await answerQuestionsHi(page, { filedUnder: '' });
@@ -434,7 +461,10 @@ for (const condition of [
     const world = await startHindi(page, `काल्पनिक अपूर्ण ${condition.key}`);
     await enterPartiesAndFactsHi(page, world);
     await draftSectionsHi(page, SECTIONS.filter((section) => section.title !== condition.title));
-    await answerQuestionsHi(page, { court: COURT_LINE, suitNumber: SUIT_NUMBER });
+    await answerQuestionsHi(page, {
+      court: COURT_LINE, suitNumber: SUIT_NUMBER,
+      subjectMatter: 'काल्पनिक भूखंड सात', actRestrained: 'गली में दीवार खड़ी करना',
+    });
 
     const checks = await expectDownloadBlockedHi(page);
     const row = checks.getByRole('listitem').filter({ hasText: hi('export_panel.check.sections_missing') });

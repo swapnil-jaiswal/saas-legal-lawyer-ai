@@ -129,6 +129,26 @@ export function AppLayout({ email, nav, current, onNavigate, onSignOut, banner, 
     return () => document.removeEventListener('focusin', clear);
   }, []);
 
+  // The bar's measured height, kept on the root as --phone-nav-h: a draft's next-line bar stacks above the bar and
+  // the page's scroll padding clears both, however tall large text makes the bar. Crossing 640 px draws the bar at
+  // another place in the page, so the effect runs again with the new element; a detached node reports 0 and is ignored.
+  useEffect(() => {
+    const bar = navRef.current;
+    const root = document.documentElement;
+    if (bar === null) return undefined;
+    const write = (): void => {
+      if (!bar.isConnected) return;
+      root.style.setProperty('--phone-nav-h', `${Math.ceil(bar.getBoundingClientRect().height)}px`);
+    };
+    write();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(write);
+    if (observer !== null) observer.observe(bar);
+    return () => {
+      observer?.disconnect();
+      root.style.removeProperty('--phone-nav-h');
+    };
+  }, [wide]);
+
   // The landmark's name is a catalogue word: English reads "Main", so the screens that go from one page to
   // another and the tests that pin that name find it. It is not a button and not a word the advocate reads.
   const navElement = (

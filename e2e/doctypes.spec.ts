@@ -121,17 +121,38 @@ for (const width of [375, 1280]) {
     await openTab(page, 'Export');
     const exportPanel = page.locator('#panel-check');
     await expect(exportPanel.getByText(NOTICE_TITLE)).toBeVisible();
-    await expect(exportPanel.getByText(/Not yet confirmed/)).toBeVisible();
+    await expect(exportPanel.getByText(/Template not yet confirmed/)).toBeVisible();
     await expectNoHorizontalScroll(page, width, 'Export');
-    const download = page.getByRole('button', { name: 'Download Word file' });
-    // A notice is filed under a provision: the download stays disabled until Filed under is filled on Brief.
-    await expect(download).toBeDisabled();
+    // A section 106 notice pre-fills Filed under, so the gate does not block yet. The drafted section is
+    // unapproved, so the paper stands open: the screen offers the deliberate "Download anyway" and no plain button.
+    const plain = page.getByRole('button', { name: 'Download Word file', exact: true });
+    const download = page.getByRole('button', { name: 'Download anyway', exact: true });
+    await expect(plain).toHaveCount(0);
+    await expect(download).toBeEnabled();
+    // Clear the prefilled Filed under on Brief: a notice is filed under a provision, so the gate blocks again.
+    await openTab(page, 'Brief');
+    await openStep(page, 'Questions about the case');
+    const filedUnder = page.getByLabel('Filed under (section, order or rule, and the Act)');
+    await expect(filedUnder).toHaveValue(FILED_UNDER_ANSWER);
+    await filedUnder.fill('');
+    await openTab(page, 'Export');
+    // While the gate blocks, the one download control is the plain button, disabled, and nothing offers a way past it.
+    await expect(plain).toBeDisabled();
+    await expect(download).toHaveCount(0);
+    await expectNoHorizontalScroll(page, width, 'Export');
     await openTab(page, 'Brief');
     await openStep(page, 'Questions about the case');
     await page.getByLabel('Filed under (section, order or rule, and the Act)').fill(FILED_UNDER_ANSWER);
     await openTab(page, 'Export');
+    // The drafted section is unapproved, so the paper still stands open: the deliberate "Download anyway".
+    await expect(plain).toHaveCount(0);
     await expect(download).toBeEnabled();
-    const [file] = await Promise.all([page.waitForEvent('download'), download.click()]);
+    const [file] = await Promise.all([page.waitForEvent('download'), (async () => {
+      await download.click();
+      const ask = page.getByRole('region', { name: 'Download anyway?' });
+      await expect(ask).toBeVisible();
+      await ask.getByRole('button', { name: 'Yes, download anyway' }).click();
+    })()]);
     expect(file.suggestedFilename()).toMatch(/\.docx$/);
     for (const part of NAME_PARTS) expect(file.suggestedFilename()).not.toContain(part);
 

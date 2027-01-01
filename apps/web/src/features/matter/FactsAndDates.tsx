@@ -12,6 +12,8 @@ import type { ChronologyEntry, Contradiction, Fact, SectionId } from '@arzi/core
 import { contradictionIn } from '../../i18n/contradictions';
 import { readWrittenDate } from '@arzi/core/notesBeforeDownload';
 import { noSuchDate } from '@arzi/core/noSuchDate';
+import { chronologyHoldsSomething } from '@arzi/core/printedTexts';
+import { hasVisibleText } from '@arzi/core/visibleText';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { DateWords, dateBoxDescribedBy } from '../shared/DateWords';
@@ -172,17 +174,26 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
   }, [focusMark]);
 
   // The count of facts confirmed, in one line above the list. One fact is said in words, not counted; a screen with
-  // no fact at all has nothing to count, and the words that say the list is empty stand there already.
-  const confirmedFacts = facts.filter((fact) => fact.status === 'confirmed').length;
-  const countLine = facts.length === 0
+  // no fact at all has nothing to count, and the words that say the list is empty stand there already. A blank row
+  // holds nothing, so it is not counted, as the request builder does not count or send it.
+  const countedFacts = facts.filter((fact) => hasVisibleText(fact.text));
+  const confirmedFacts = countedFacts.filter((fact) => fact.status === 'confirmed').length;
+  const countLine = countedFacts.length === 0
     ? null
-    : facts.length === 1
+    : countedFacts.length === 1
       ? t(confirmedFacts === 1 ? 'facts.count_one_confirmed' : 'facts.count_one_unconfirmed')
-      : t('facts.count', { confirmed: confirmedFacts, total: facts.length });
+      : t('facts.count', { confirmed: confirmedFacts, total: countedFacts.length });
 
   /** A contradiction marks a row only when it names both the section and the row id. */
   const marksFor = (section: SectionId, id: string): Contradiction[] =>
     contradictions.filter((c) => contains(c.sectionIds, section) && contains(c.paragraphIds, id));
+
+  // A row the one press holds back: doubtful (a model row with no word it could show, a date whose written and
+  // chosen days differ) or in conflict (a contradiction marks it). One rule for the press and for a single Confirm.
+  const heldFact = (fact: Fact): boolean =>
+    marksFor('facts', fact.id).length > 0 || (fact.quote === null && fact.source !== 'advocate');
+  const heldDate = (entry: ChronologyEntry): boolean =>
+    marksFor('list_of_dates', entry.id).length > 0 || entry.proposedBy === 'model' || dateDiffers(entry);
 
   const editFact = (id: string, patch: Partial<Fact>): void => {
     onChange({ facts: facts.map((f) => (f.id === id ? { ...f, ...patch } : f)) });
@@ -192,10 +203,83 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
     onChange({ chronology: chronology.map((e) => (e.id === id ? { ...e, ...patch } : e)) });
   };
 
+  // A fact and the date that came from the same sentence (the date names the fact) are confirmed by one press;
+  // each keeps its own Confirm button, so either can still be corrected on its own afterwards. A linked date the
+  // one press would hold back is left open here too.
+  const confirmFactRow = (id: string): void => {
+    onChange({
+      facts: facts.map((f) => (f.id === id ? { ...f, status: 'confirmed' } : f)),
+      chronology: chronology.map((e) => (e.factIds.includes(id) && e.status === 'proposed' && !heldDate(e)
+        && chronologyHoldsSomething(e) ? { ...e, status: 'confirmed' } : e)),
+    });
+  };
+  // A date and the facts that came from the same sentence are confirmed by one press; a linked fact the press
+  // would hold back (doubtful or in conflict) is left open here too, as Confirm on a fact leaves a held date open.
+  const confirmDateRow = (id: string): void => {
+    const entry = chronology.find((e) => e.id === id);
+    const linked = entry === undefined ? [] : entry.factIds;
+    onChange({
+      facts: facts.map((f) => (linked.includes(f.id) && f.status === 'proposed' && !heldFact(f)
+        && hasVisibleText(f.text) ? { ...f, status: 'confirmed' } : f)),
+      chronology: chronology.map((e) => (e.id === id ? { ...e, status: 'confirmed' } : e)),
+    });
+  };
+
   // The row deleted last, and where it stood, so one press brings it back as it was. It is held until the next delete or
   // until this step is left; the draft itself holds nothing of it.
   const [deleted, setDeleted] = useState<DeletedRow | null>(null);
   const deletedNote = useRef<HTMLLIElement | null>(null);
+  // The date auto-filled into a row from its "Date as written" text, by row id: the small line and Undo show while
+  // the Date box still holds that value, and the advocate's own date is never replaced.
+  const [filledDates, setFilledDates] = useState<Record<string, string>>({});
+  // A row whose auto-filled date the advocate undid: a later edit of its written date does not fill it again.
+  const [noAuto, setNoAuto] = useState<Record<string, true>>({});
+  // A row opened again with a date that says the same day as its written words, by row id, or null for a row opened in
+  // any other way: looked at once, at the first edit of its words. Emptying those words empties that date too, so the
+  // paper never prints a day whose words the advocate took out; while words stand there the date stays.
+  const openedSame = useRef<Record<string, string | null>>({});
+  const editWritten = (entry: ChronologyEntry, next: string): void => {
+    const read = readWrittenDate(next);
+    if (openedSame.current[entry.id] === undefined) {
+      openedSame.current[entry.id] = filledDates[entry.id] === undefined && entry.date !== null && entry.date !== ''
+        && readWrittenDate(entry.dateText) === entry.date ? entry.date : null;
+    }
+    if (next.trim() === '' && entry.date !== null && openedSame.current[entry.id] === entry.date) {
+      editEntry(entry.id, { dateText: next, date: null });
+      return;
+    }
+    const auto = filledDates[entry.id] !== undefined && filledDates[entry.id] === entry.date;
+    if ((entry.date === null || entry.date === '') && read !== null && noAuto[entry.id] !== true) {
+      setFilledDates((prev) => ({ ...prev, [entry.id]: read }));
+      editEntry(entry.id, { dateText: next, date: read });
+      return;
+    }
+    if (auto) {
+      if (read !== null) {
+        setFilledDates((prev) => ({ ...prev, [entry.id]: read }));
+        editEntry(entry.id, { dateText: next, date: read });
+      } else {
+        // The words were cleared or no longer read as a date: the auto-filled date goes with them.
+        setFilledDates((prev) => {
+          if (prev[entry.id] === undefined) return prev;
+          const { [entry.id]: _dropped, ...rest } = prev;
+          return rest;
+        });
+        editEntry(entry.id, { dateText: next, date: null });
+      }
+      return;
+    }
+    editEntry(entry.id, { dateText: next });
+  };
+  const undoFill = (id: string): void => {
+    setNoAuto((prev) => ({ ...prev, [id]: true }));
+    setFilledDates((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+    editEntry(id, { date: null });
+  };
   const focusNote = useRef(false);
   const focusRestored = useRef<{ list: Element; at: number } | null>(null);
   useEffect(() => {
@@ -246,8 +330,125 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
     onChange({ chronology: [...chronology, entry] });
   };
 
+  // One press confirms every open fact, and the date of a fact it confirms (a date held back, or one that belongs to
+  // no fact, keeps its own Confirm). A fact is left out when it is doubtful (a model fact with no word it could show)
+  // or in conflict (a contradiction marks it), and the count of facts left is named beside the button. A blank fact
+  // holds nothing, so it is neither counted nor confirmed. The whole press is undone in one press: only the rows it
+  // confirmed go back.
+  const openFacts = facts.filter((fact) => fact.status === 'proposed' && hasVisibleText(fact.text));
+  const bulkFactIds = openFacts.filter((fact) => !heldFact(fact)).map((fact) => fact.id);
+  const bulkCount = bulkFactIds.length;
+  const leftOut = openFacts.length - bulkCount;
+  // A fact can be taken out of the one press before it is made, or after it: before, it stays open; after, it goes
+  // back to open on its own while the rest stay confirmed.
+  const [takenOut, setTakenOut] = useState<string[]>([]);
+  const [bulkDone, setBulkDone] = useState<{ facts: string[]; dates: string[]; count: number } | null>(null);
+  const coveredFacts = bulkFactIds.filter((id) => !takenOut.includes(id));
+  const coveredDates = chronology
+    .filter((entry) => entry.status === 'proposed' && chronologyHoldsSomething(entry) && !heldDate(entry)
+      && entry.factIds.some((id) => coveredFacts.includes(id)))
+    .map((entry) => entry.id);
+  const coveredCount = coveredFacts.length;
+  const pressLabel = (): string => t('facts.use_prefix', {
+    parts: t(coveredFacts.length === 1 ? 'facts.use_one_fact' : 'facts.use_many_facts', { count: String(coveredFacts.length) }),
+  });
+  const confirmAll = (): void => {
+    setBulkDone({ facts: coveredFacts, dates: coveredDates, count: coveredCount });
+    setTakenOut([]);
+    onChange({
+      facts: facts.map((fact) => (coveredFacts.includes(fact.id) ? { ...fact, status: 'confirmed' } : fact)),
+      chronology: chronology.map((entry) => (coveredDates.includes(entry.id) ? { ...entry, status: 'confirmed' } : entry)),
+    });
+  };
+  const undoConfirmAll = (): void => {
+    if (bulkDone === null) return;
+    onChange({
+      facts: facts.map((fact) => (bulkDone.facts.includes(fact.id) ? { ...fact, status: 'proposed' } : fact)),
+      chronology: chronology.map((entry) => (bulkDone.dates.includes(entry.id) ? { ...entry, status: 'proposed' } : entry)),
+    });
+    setBulkDone(null);
+  };
+  const takeOneOut = (id: string, kind: 'fact' | 'date'): void => {
+    if (bulkDone !== null) {
+      // After the press: only this row goes back to open; the rest of the press stands. A linked date that no other
+      // confirmed fact names goes back to open with the fact.
+      const otherConfirmed = new Set(facts
+        .filter((f) => f.id !== id && (f.status === 'confirmed' || bulkDone.facts.includes(f.id)))
+        .map((f) => f.id));
+      const reopenDates = kind === 'fact'
+        ? chronology.filter((e) => bulkDone.dates.includes(e.id) && !e.factIds.some((fid) => otherConfirmed.has(fid)))
+          .map((e) => e.id)
+        : [];
+      setBulkDone({ ...bulkDone,
+        facts: kind === 'fact' ? bulkDone.facts.filter((one) => one !== id) : bulkDone.facts,
+        dates: kind === 'date' ? bulkDone.dates.filter((one) => one !== id)
+          : bulkDone.dates.filter((one) => !reopenDates.includes(one)),
+        count: bulkDone.count - 1 });
+      if (kind === 'fact') {
+        editFact(id, { status: 'proposed' });
+        if (reopenDates.length > 0) {
+          onChange({ chronology: chronology.map((e) => (reopenDates.includes(e.id) ? { ...e, status: 'proposed' } : e)) });
+        }
+      } else editEntry(id, { status: 'proposed' });
+      return;
+    }
+    setTakenOut([...takenOut, id]);
+  };
+  const putOneBack = (id: string): void => { setTakenOut(takenOut.filter((one) => one !== id)); };
+
   return (
     <div className="card entry-flush-phone" style={{ ...stack, padding: 16 }}>
+      {bulkCount > 0 && bulkDone === null ? (
+        <div>
+          <div style={buttons}>
+            <button type="button" style={actionButton} disabled={coveredCount === 0} onClick={confirmAll}>
+              <Icon name="check" size={16} />
+              {pressLabel()}
+            </button>
+            {leftOut > 0 ? (
+              <span className="muted">
+                {t(leftOut === 1 ? 'facts.confirm_all_left_one' : 'facts.confirm_all_left_many', { count: String(leftOut) })}
+              </span>
+            ) : null}
+          </div>
+          <ul aria-label={t('facts.use_rows_label')} style={list}>
+            {bulkFactIds.map((id) => {
+              const fact = facts.find((one) => one.id === id);
+              if (fact === undefined) return null;
+              return (
+                <li key={id} style={row}>
+                  <span>{fact.text}</span>{' '}
+                  {takenOut.includes(id)
+                    ? <button type="button" style={actionButton} onClick={() => { putOneBack(id); }}>{t('facts.put_back')}</button>
+                    : <button type="button" style={actionButton} onClick={() => { takeOneOut(id, 'fact'); }}>{t('facts.take_out')}</button>}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
+      {bulkDone !== null && bulkDone.count > 0 ? (
+        <div>
+          <div style={buttons}>
+            <span role="status">
+              {t(bulkDone.count === 1 ? 'facts.confirm_all_done_one' : 'facts.confirm_all_done_many', { count: String(bulkDone.count) })}
+            </span>
+            <button type="button" style={actionButton} onClick={undoConfirmAll}>{t('facts.undo')}</button>
+          </div>
+          <ul aria-label={t('facts.use_rows_label')} style={list}>
+            {bulkDone.facts.map((id) => {
+              const fact = facts.find((one) => one.id === id);
+              if (fact === undefined) return null;
+              return (
+                <li key={id} style={row}>
+                  <span>{fact.text}</span>{' '}
+                  <button type="button" style={actionButton} onClick={() => { takeOneOut(id, 'fact'); }}>{t('facts.take_out')}</button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
       <section aria-labelledby={factsLabelId}>
         <h3 className="section-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }} id={factsLabelId}>
           <Icon name="calendar-days" size={18} />
@@ -288,7 +489,7 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
                         <span className="muted">{t('new_paper.from_earlier')}</span>
                       ) : null}
                       {fact.status === 'proposed' ? (
-                        <button type="button" style={actionButton} onClick={(event) => { editFact(fact.id, { status: 'confirmed' }); focusRowAfter(event.currentTarget); }}>
+                        <button type="button" style={actionButton} onClick={(event) => { confirmFactRow(fact.id); focusRowAfter(event.currentTarget); }}>
                           <Icon name="check" size={16} />
                           {focused ? t('stagesix_brief.confirm_this_fact') : t('facts.confirm')}
                         </button>
@@ -315,7 +516,12 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
           })}
           {noteOf('fact', facts.length)}
         </ul>
-        {facts.length === 0 ? <p className="muted">{t('facts.no_facts')}</p> : null}
+        {facts.length === 0 ? (
+          <>
+            <p className="muted">{t('facts.no_facts')}</p>
+            <p className="muted">{t('facts.no_facts_hint')}</p>
+          </>
+        ) : null}
         <button type="button" style={{ ...actionButton, marginTop: '0.5rem' }} onClick={addFact}>
           <Icon name="plus" size={16} />
           {t('facts.add_fact')}
@@ -342,7 +548,7 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
                       type="text"
                       style={field}
                       value={entry.dateText}
-                      onChange={(event) => editEntry(entry.id, { dateText: event.target.value })}
+                      onChange={(event) => editWritten(entry, event.target.value)}
                     />
                   </div>
                   <div style={fieldBox}>
@@ -357,10 +563,34 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
                       onChange={(event) => {
                         const { value } = event.target;
                         // A box that ignores its last day may still hand over a longer year; the date stays as it is.
-                        if (value === '' || isIsoDate(value)) editEntry(entry.id, { date: value === '' ? null : value });
+                        if (value === '' || isIsoDate(value)) {
+                          setNoAuto((prev) => {
+                            if (prev[entry.id] === undefined) return prev;
+                            const next = { ...prev };
+                            delete next[entry.id];
+                            return next;
+                          });
+                          setFilledDates((prev) => {
+                            if (prev[entry.id] === undefined) return prev;
+                            const next = { ...prev };
+                            delete next[entry.id];
+                            return next;
+                          });
+                          // A day chosen in the calendar is the advocate's own from now on, whichever day it is.
+                          openedSame.current[entry.id] = null;
+                          editEntry(entry.id, { date: value === '' ? null : value });
+                        }
                       }}
                     />
                     <DateWords id={dateId} value={entry.date ?? ''} />
+                    {filledDates[entry.id] === undefined || entry.date !== filledDates[entry.id] ? null : (
+                      <p className="muted" role="status" style={quietNote}>
+                        {t('facts.date_filled')}{' '}
+                        <button type="button" style={actionButton} onClick={() => { undoFill(entry.id); }}>
+                          {t('facts.undo')}
+                        </button>
+                      </p>
+                    )}
                   </div>
                 </div>
                 {dateDiffers(entry) ? <p role="status" style={warning}>{t('facts.date_differs')}</p> : null}
@@ -387,7 +617,7 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
                         <span className="muted">{t('new_paper.from_earlier')}</span>
                       ) : null}
                       {entry.status === 'proposed' ? (
-                        <button type="button" style={actionButton} onClick={(event) => { editEntry(entry.id, { status: 'confirmed' }); focusRowAfter(event.currentTarget); }}>
+                        <button type="button" style={actionButton} onClick={(event) => { confirmDateRow(entry.id); focusRowAfter(event.currentTarget); }}>
                           <Icon name="check" size={16} />
                           {t('facts.confirm')}
                         </button>

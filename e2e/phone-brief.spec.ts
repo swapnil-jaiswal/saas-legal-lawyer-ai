@@ -1,8 +1,9 @@
 // Phone rules for the Brief (items 7 and 11 of the mobile review), at 390 x 844.
 //
 // Item 7: below 640 px only Overview and the first step still needed open at first; closed folds keep their text;
-// each open step ends with "Next: <step>"; "Next: Draft" stands after the last needed step (Check facts and dates),
-// never after the optional Hearing diary; a repair link still opens its fold and focuses its field.
+// the one line under the title is the only next button, its press opens the next needed step and puts the focus
+// inside it, never on a foot Next button; the stages stay reachable from their tabs; a repair link still opens its
+// fold and focuses its field.
 //
 // Item 11: on the order and facts steps the inner card is dropped so the boxes gain width; the order box starts at
 // three lines and grows with its text; "Upload the order" opens the file chooser directly with no second paste box;
@@ -26,7 +27,7 @@ const openPhone = async (page: Page, title: string): Promise<void> => {
   await openNewDraft(page, title);
 };
 
-test('phone Brief: only Overview and the first step still needed open; Next ends each step; Draft follows the last needed step (item 7)', async ({ page }) => {
+test('phone Brief: only Overview and the first step still needed open; the line is the only next button and the tabs reach every stage (item 7)', async ({ page }) => {
   test.setTimeout(120_000);
   await openPhone(page, 'Invented phone brief writ');
 
@@ -51,49 +52,44 @@ test('phone Brief: only Overview and the first step still needed open; Next ends
   await expect(page.getByRole('textbox', { name: 'Bare facts' })).toBeHidden();
   await expect(page.locator('#step-diary')).toBeHidden();
 
-  // Every step's foot: "Next: <step>" for the step after it, "Next: Draft" once at Check facts and dates, and
-  // nothing at the optional Hearing diary (or Overview, which has its own button).
-  const feet = await page.evaluate<Record<string, string>>(`(() => {
-    const out = {};
+  // No step has a foot Next/Continue button: the one line under the draft's title is the only next button on the
+  // screen, and it carries the one filled button.
+  const feet = await page.evaluate<string[]>(`(() => {
+    const out = [];
     for (const body of document.querySelectorAll('.entry-steps__body')) {
-      const button = body.querySelector(':scope > .entry-steps__foot button');
-      if (button !== null) out[body.id] = button.textContent.replace(/\\s+/g, ' ').trim();
+      for (const button of body.querySelectorAll(':scope > .entry-steps__foot button')) {
+        out.push((button.textContent || '').replace(/\\s+/g, ' ').trim());
+      }
     }
     return out;
   })()`);
-  expect(feet).toEqual({
-    'step-parties': 'Next: The order and the facts',
-    'step-order': 'Next: Questions about the case',
-    'step-questions': 'Next: Court and counsel',
-    'step-court': 'Next: Annexures',
-    'step-annexures': 'Next: Check facts and dates',
-    'step-facts': 'Next: Draft',
-  });
-  expect(Object.keys(feet).filter((id) => feet[id] === 'Next: Draft')).toEqual(['step-facts']);
-  expect(feet['step-diary']).toBeUndefined();
-  // On the order step the filled button is Check what will be sent; Next: Questions about the case is outlined.
-  await expect(page.locator('#step-order .entry-steps__foot button', { hasText: 'Next: Questions about the case' }))
-    .not.toHaveClass(/btn-primary/);
+  expect(feet.filter((text) => /^(Next|Continue)/.test(text))).toEqual([]);
+  await expect(page.locator('#step-order .entry-steps__foot button.btn-primary')).toHaveCount(0);
+  await expect(page.locator('.next-line .btn-primary')).toHaveCount(1);
 
-  // Pressing Next: The order and the facts opens the order fold and puts the focus on its fold head, not in a field
-  // (the keyboard stays down). The opened order step shows its two boxes.
-  await page.locator('#step-parties').getByRole('button', { name: 'Next: The order and the facts' }).click();
+  // Pressing the line's button opens the order fold and puts the focus inside the opened step (its first control),
+  // never on a foot button. The opened order step shows its two boxes.
+  const startOrder = page.locator('.next-line').getByRole('button', { name: 'Start your first draft' });
+  await expect(page.locator('.next-line__text')).toHaveText('Start with the order, notice or papers your case is about.');
+  await startOrder.click();
   await expect(foldOf(page, 'The order and the facts')).toHaveAttribute('aria-expanded', 'true');
-  await expect(foldOf(page, 'The order and the facts')).toBeFocused();
-  expect(await page.evaluate<string>('document.activeElement ? document.activeElement.tagName : ""')).toBe('BUTTON');
+  expect(await page.evaluate<string>(
+    'document.activeElement !== null && document.activeElement !== document.body && document.activeElement.closest("#step-order") !== null ? "inside" : "outside"',
+  )).toBe('inside');
   await expect(page.getByRole('textbox', { name: 'Impugned order' })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Bare facts' })).toBeVisible();
 
-  // Close and repeat: the order fold closed by its own head, then Next: The order and the facts again opens it and
-  // puts the focus back on its head, every time it is pressed.
+  // Close and repeat: the order fold closed by its own head, then the line's button again opens it and puts the
+  // focus back inside the opened step, every time it is pressed.
   for (let round = 0; round < 2; round += 1) {
     await foldOf(page, 'The order and the facts').click();
     await expect(foldOf(page, 'The order and the facts')).toHaveAttribute('aria-expanded', 'false');
-    const nextOrder = page.locator('#step-parties').getByRole('button', { name: 'Next: The order and the facts' });
-    await nextOrder.click();
+    await page.locator('.next-line').getByRole('button', { name: 'Start your first draft' }).click();
     await expect(foldOf(page, 'The order and the facts'), `round ${round + 1}: order opens again`)
       .toHaveAttribute('aria-expanded', 'true');
-    await expect(foldOf(page, 'The order and the facts'), `round ${round + 1}: its head takes the focus`).toBeFocused();
+    expect(await page.evaluate<string>(
+      'document.activeElement !== null && document.activeElement !== document.body && document.activeElement.closest("#step-order") !== null ? "inside" : "outside"',
+    ), `round ${round + 1}: the step takes the focus`).toBe('inside');
   }
 
   // A closed fold keeps its text: add a fact, close the facts fold, open it again and the words are still there.
@@ -120,9 +116,11 @@ test('phone Brief: only Overview and the first step still needed open; Next ends
   await foldOf(page, 'Parties').click();
   await expect(foldOf(page, 'Parties')).toHaveAttribute('aria-expanded', 'false');
   await openTab(page, 'Check and download');
-  const roleRow = page.getByRole('list', { name: 'Export checks' }).getByRole('listitem')
+  // The shorter check screen lists what blocks the download in the open above the fold, each with its repair link;
+  // the check rows already said there are left out of the fold.
+  const roleRow = page.getByRole('list', { name: 'To fix before Download' }).getByRole('listitem')
     .filter({ hasText: 'Party roles' }).first();
-  await roleRow.getByRole('button', { name: 'Fix this in Brief' }).click();
+  await roleRow.getByRole('button', { name: 'Repair in Brief' }).click();
   await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(foldOf(page, 'Parties')).toHaveAttribute('aria-expanded', 'true');
   await expect(page.locator('#step-parties')).toBeVisible();
@@ -136,8 +134,8 @@ test('phone Brief: only Overview and the first step still needed open; Next ends
   await sheet.getByRole('button', { name: 'Close' }).click();
   await expect(sheet).toBeHidden();
 
-  // Next: Draft at Check facts and dates takes the advocate to the Draft stage.
-  await page.locator('#step-facts').getByRole('button', { name: 'Next: Draft' }).click();
+  // The stages stay reachable from their tabs: Draft opens the Draft stage, with no foot Next button needed.
+  await openTab(page, 'Draft');
   await expect(page.getByRole('tab', { name: 'Draft', exact: true })).toHaveAttribute('aria-selected', 'true');
 });
 

@@ -31,6 +31,8 @@ export interface DocSectionDef {
   sworn: boolean                      // sworn sections need a basis for every paragraph (v1 rule in sections.ts)
   required: boolean                   // the export gate names it when empty
   requiresFacts: boolean
+  /** True: this section cites judgments, so the next-step line asks for them before it is drafted. */
+  citesJudgments?: boolean
   contextFrom: readonly SectionKey[]  // keys of this definition, or of its parent definition
   /** A model section that prints only when its revision in force holds a paragraph with text. */
   printOnlyWithText?: boolean
@@ -65,12 +67,31 @@ export interface DocQuestion {
   label: string
   interviewKey: InterviewKey | null
   kind?: DocQuestionKind
-  /** Text pre-filled in the question box when no answer is saved, and printed when the question is unanswered. */
+  /** Text pre-filled in the question box when no answer is saved, and printed when the question is unanswered. A
+   * default answer that came with the new paper is marked as new drafts only: an old draft had none for it. */
   defaultAnswer?: string
+  /** True: the default answer belongs to a new draft alone; an old draft keeps the live rule with no default. */
+  defaultAnswerInNewDraftsOnly?: true
+  /** Text offered in the question box when no answer is saved; never printed or sent until saved. A new draft of the
+   * type stores it in docAnswers when the draft is created. */
+  screenDefault?: string
+  /** Key of another question whose answer fills this box when this question has no answer of its own. */
+  defaultFromAnswer?: string
   /** A reminder shown beside the question for the advocate. Never printed in the document. */
   guidance?: string
   /** A text question that must be answered before export: an empty answer blocks the download. */
   required?: boolean
+  /** True: only a new draft must answer it; an older draft may leave it empty, as when it was written. */
+  requiredInNewDraftsOnly?: true
+  /** True: not shown on the Questions step; a stored answer is kept and still sent for an old draft. */
+  hidden?: true
+  /** True: a hidden question still shown when an old draft holds an answer for it. */
+  showStored?: true
+  /** Asked only when the named yes/no question has the given answer. Absent: always asked. */
+  showWhen?: { question: string; answer: boolean }
+  /** An answer naming a provision or a postal address, never a person: no screen scans it for party names or masks
+   *  it as one, and the send preview offers no word of it for the register. */
+  notAName?: boolean
 }
 
 /** The two answers that print as the cause title's court line and suit number line in place of the template's. */
@@ -80,10 +101,16 @@ export interface DocCauseTitleQuestions { court: string; suitNumber: string }
 export interface DocTitleVariant { question: string; answer: boolean; title: string }
 
 /** A date the advocate types. The app shows the field and never computes a period or a last day from it. */
-export interface DateFieldDef { key: string; label: string; required: boolean }
+export interface DateFieldDef { key: string; label: string; required: boolean; group?: 'more_details' }
 
 /** Default numbering for a section the court template has no rule for. The template always wins. */
-export interface DocNumberingRule { group: string; style: NumberStyle }
+export interface DocNumberingRule {
+  group: string
+  style: NumberStyle
+  /** Marks printed around the number when the court template has no rule for the section; none when omitted. */
+  prefix?: string
+  suffix?: string
+}
 
 export interface DocTypeDefinition {
   kind: 'arzi-doctype'

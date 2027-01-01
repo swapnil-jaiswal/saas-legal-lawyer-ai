@@ -1,7 +1,7 @@
 // Failed margin saves: the download uses the last margins that were stored for the document, the field keeps
 // the typed number, and Download waits for a margin save that is still running. Made-up values only.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { DraftRecord } from '@arzi/core/types';
 import type { MatterBodyV1, Paragraph, Party, SectionId } from '@arzi/core/matter';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
@@ -114,9 +114,21 @@ const settle = async (index: number, savedOk: boolean, savedRecord: DraftRecord 
   await tick(20);
 };
 
+// The shorter check screen offers "Download anyway" with one confirm while open points stand on this draft.
+const downloadAnywayButton = (): HTMLButtonElement => {
+  expect(screen.queryByRole('button', { name: 'Download Word file' })).toBeNull();
+  return screen.getByRole('button', { name: 'Download anyway' }) as HTMLButtonElement;
+};
 const clickDownload = async (settleMs = true) => {
+  const button = downloadAnywayButton();
+  expect(button.disabled).toBe(false);
   await act(async () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Download Word file' }));
+    fireEvent.click(button);
+  });
+  const ask = screen.getByRole('region', { name: 'Download anyway?' });
+  expect(within(ask).getByText('This paper still stands open:')).toBeTruthy();
+  await act(async () => {
+    fireEvent.click(within(ask).getByRole('button', { name: 'Yes, download anyway' }));
   });
   if (settleMs) for (let n = 0; n < 6; n += 1) await tick(50);
 };
@@ -321,8 +333,12 @@ describe('MatterWorkspace: a failed margin save', () => {
     await openExport();
     fireEvent.change(topField(), { target: { value: '2' } });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Download Word file' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Download Word file' }));
+      fireEvent.click(downloadAnywayButton());
+    });
+    const ask = screen.getByRole('region', { name: 'Download anyway?' });
+    await act(async () => {
+      fireEvent.click(within(ask).getByRole('button', { name: 'Yes, download anyway' }), { detail: 1 });
+      fireEvent.click(within(ask).getByRole('button', { name: 'Yes, download anyway' }), { detail: 2 });
     });
     expect(saved).toHaveLength(0);
     const next: MarginOverride = { ...SAVED_P, topIn: 2 };

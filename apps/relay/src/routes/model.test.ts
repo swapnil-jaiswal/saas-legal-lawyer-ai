@@ -540,3 +540,69 @@ describe('handleModel: the language the text is asked for in', () => {
     noSpend(s)
   })
 })
+
+// The plain words a paper's title prints for its two sides travel as an optional object on matter.paperSides, which
+// only the app fills. The relay accepts and serializes it, refuses a damaged one before any prompt or claim, and still
+// accepts a request without it because older open tabs send none.
+describe('handleModel: the paperSides object on the request matter', () => {
+  const SIDES = { petitioner: { one: 'Appellant', many: 'Appellants' },
+    respondent: { one: 'Respondent', many: 'Respondents' } }
+  const withSides = (sides: unknown = SIDES) => ({ ...bodies.draft_section, matter: { ...matter, paperSides: sides } })
+
+  it('accepts the field, puts it in the model user message and claims once, on a draft and a revision', async () => {
+    for (const body of [withSides(), { ...withSides(), task: 'revise_section', current: { sectionId: 'grounds', paragraphs: [] }, instruction: INPUT }]) {
+      const s = setup()
+      const r = await run(s, body)
+      expect(r.status).toBe(200)
+      expect(s.ledger.claim).toHaveBeenCalledTimes(1)
+      const [call] = vi.mocked(s.deps.callAnthropic).mock.calls[0] ?? []
+      const user = JSON.parse(call?.user ?? '{}') as { matter?: { paperSides?: unknown } }
+      expect(user.matter?.paperSides).toEqual(SIDES)
+      expect(call?.system).not.toContain('Appellant')
+    }
+  })
+
+  it('still accepts a request without it, as an older open tab sends none', async () => {
+    const s = setup()
+    expect((await run(s)).status).toBe(200)
+    const [call] = vi.mocked(s.deps.callAnthropic).mock.calls[0] ?? []
+    expect(call?.user).not.toContain('paperSides')
+  })
+
+  it('counts the field in the request size bound of the call', async () => {
+    const plain = setup()
+    await run(plain, bodies.draft_section)
+    const withField = setup()
+    await run(withField, withSides())
+    const boundOf = (s: ReturnType<typeof setup>): number =>
+      (vi.mocked(s.deps.estimate).mock.calls[0]?.[0] as { maxInputTokens: number }).maxInputTokens
+    expect(boundOf(withField)).toBeGreaterThan(boundOf(plain))
+  })
+
+  it('refuses a damaged field as a bad request before reading a prompt or claiming a draft', async () => {
+    const bad: unknown[] = [
+      null, 'Appellant', [], {},
+      { petitioner: { one: 'Appellant', many: 'Appellants' } },
+      { petitioner: { one: 'Appellant', many: 'Appellants' }, respondent: { one: 'Respondent', many: 'Respondents' }, extra: 'x' },
+      { petitioner: { one: 'Appellant', many: 'Appellants' }, respondent: { one: 'Respondent', many: 'Respondents', extra: 'x' } },
+      { petitioner: { one: 'Appellant' }, respondent: { one: 'Respondent', many: 'Respondents' } },
+      { petitioner: { one: 'Appellant', many: 'Appellants' }, respondent: { one: 'Respondent', many: 'Respondents', singular: 'Respondent' } },
+      { petitioner: { one: '', many: 'Appellants' }, respondent: { one: 'Respondent', many: 'Respondents' } },
+      { petitioner: { one: ' Appellant', many: 'Appellants' }, respondent: { one: 'Respondent', many: 'Respondents' } },
+      { petitioner: { one: 'Appellant(s)', many: 'Appellants' }, respondent: { one: 'Respondent', many: 'Respondents' } },
+      { petitioner: { one: 'Appel\nlant', many: 'Appellants' }, respondent: { one: 'Respondent', many: 'Respondents' } },
+      { petitioner: { one: 'A'.repeat(65), many: 'Appellants' }, respondent: { one: 'Respondent', many: 'Respondents' } },
+      { petitioner: { one: 7, many: 'Appellants' }, respondent: { one: 'Respondent', many: 'Respondents' } },
+      { petitioner: { one: ['Appellant'], many: 'Appellants' }, respondent: { one: 'Respondent', many: 'Respondents' } },
+      { petitioner: 'Appellant', respondent: { one: 'Respondent', many: 'Respondents' } },
+    ]
+    for (const sides of bad) {
+      const s = setup()
+      const r = await run(s, withSides(sides))
+      expect(r.status, JSON.stringify(sides)).toBe(400)
+      expect(r.json.error?.code).toBe('bad_request')
+      expect(s.deps.prompts.get).not.toHaveBeenCalled()
+      noSpend(s)
+    }
+  })
+})

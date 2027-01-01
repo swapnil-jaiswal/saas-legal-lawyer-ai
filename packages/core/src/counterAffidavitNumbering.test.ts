@@ -85,8 +85,8 @@ describe('counter affidavit numbering: one continuous run through both narrative
     expect(['ps1', 'ps2', 'pr1', 'pr2', 'pr3', 'v1', 'v2'].map((id) => labels.get(id)))
       .toEqual(['1', '2', '3', '4', '5', undefined, undefined])
     const doc = build('counter_affidavit', m)
-    expect(paragraphLabelsIn(doc, 'preliminary_submissions')).toEqual(['1', '2'])
-    expect(paragraphLabelsIn(doc, 'para_wise_reply')).toEqual(['3', '4', '5'])
+    expect(paragraphLabelsIn(doc, 'preliminary_submissions')).toEqual(['1.', '2.'])
+    expect(paragraphLabelsIn(doc, 'para_wise_reply')).toEqual(['3.', '4.', '5.'])
     // The verification is a clause, not a numbered paragraph: it prints without a number.
     expect(paragraphLabelsIn(doc, 'verification')).toEqual([])
     expect(allParagraphTextsIn(doc, 'verification')).toEqual(['Invented verification one.', 'Invented verification two.'])
@@ -106,8 +106,8 @@ describe('counter affidavit numbering: one continuous run through both narrative
     expect(['ps1', 'ps2', 'pr1', 'pr2', 'v1'].map((id) => labels.get(id)))
       .toEqual(['1', '2', '3', '4', undefined])
     const doc = build('counter_affidavit', m)
-    expect(paragraphLabelsIn(doc, 'preliminary_submissions')).toEqual(['1', '2'])
-    expect(paragraphLabelsIn(doc, 'para_wise_reply')).toEqual(['3', '4'])
+    expect(paragraphLabelsIn(doc, 'preliminary_submissions')).toEqual(['1.', '2.'])
+    expect(paragraphLabelsIn(doc, 'para_wise_reply')).toEqual(['3.', '4.'])
     expect(paragraphTextsIn(doc, 'para_wise_reply')).toEqual(['काल्पनिक उत्तर एक।', 'काल्पनिक उत्तर दो।'])
   })
 
@@ -122,8 +122,8 @@ describe('counter affidavit numbering: one continuous run through both narrative
       verification: sec('verification', [['v1', 'काल्पनिक सत्यापन, पैरा {{para:pr1}} देखें।']]),
     }, { draftLanguage: 'hi', draftNumerals: 'devanagari', paperLayout: 2 })
     const doc = build('counter_affidavit', m)
-    expect(paragraphLabelsIn(doc, 'preliminary_submissions')).toEqual(['१', '२'])
-    expect(paragraphLabelsIn(doc, 'para_wise_reply')).toEqual(['३'])
+    expect(paragraphLabelsIn(doc, 'preliminary_submissions')).toEqual(['१.', '२.'])
+    expect(paragraphLabelsIn(doc, 'para_wise_reply')).toEqual(['३.'])
     expect(paragraphLabelsIn(doc, 'verification')).toEqual([])
     expect(paragraphTextsIn(doc, 'para_wise_reply')).toEqual(['काल्पनिक उत्तर एक, जैसा २ में कहा गया।'])
     expect(allParagraphTextsIn(doc, 'verification')).toEqual(['काल्पनिक सत्यापन, पैरा ३ देखें।'])
@@ -173,8 +173,12 @@ describe('counter affidavit numbering: one continuous run through both narrative
     expect(read.ok).toBe(true)
     if (!read.ok) return
     const doc = build('counter_affidavit', read.matter)
+    // An old saved draft keeps the bare numbers, as 1.57.0 did; a new draft prints the dotted numbers.
     expect(paragraphLabelsIn(doc, 'preliminary_submissions')).toEqual(['1'])
     expect(paragraphLabelsIn(doc, 'para_wise_reply')).toEqual(['2'])
+    const fresh = build('counter_affidavit', { ...read.matter, paperLayout: 2 })
+    expect(paragraphLabelsIn(fresh, 'preliminary_submissions')).toEqual(['1.'])
+    expect(paragraphLabelsIn(fresh, 'para_wise_reply')).toEqual(['2.'])
     // The typed words stay exactly as saved; the app does not rewrite an old range.
     expect(allParagraphTextsIn(doc, 'verification')).toEqual([typed])
   })
@@ -201,18 +205,18 @@ describe('counter affidavit numbering does not change any other document type', 
       ['interim_relief_application', { application: { group: 'application', style: 'arabic' },
         interim_prayer: { group: 'interim_prayer', style: 'arabic' },
         application_affidavit: { group: 'application_affidavit', style: 'arabic' } }],
-      ['injunction_application', { brief_facts: { group: 'application', style: 'arabic' },
-        prima_facie_case: { group: 'application', style: 'arabic' },
-        balance_of_convenience: { group: 'application', style: 'arabic' },
-        irreparable_injury: { group: 'application', style: 'arabic' },
-        urgency_and_ex_parte_relief: { group: 'application', style: 'arabic' },
-        injunction_prayer: { group: 'injunction_prayer', style: 'arabic' },
-        application_affidavit: { group: 'application_affidavit', style: 'arabic' } }],
+      ['injunction_application', { brief_facts: { group: 'application', style: 'arabic', prefix: '', suffix: '.' },
+        prima_facie_case: { group: 'application', style: 'arabic', prefix: '', suffix: '.' },
+        balance_of_convenience: { group: 'application', style: 'arabic', prefix: '', suffix: '.' },
+        irreparable_injury: { group: 'application', style: 'arabic', prefix: '', suffix: '.' },
+        urgency_and_ex_parte_relief: { group: 'application', style: 'arabic', prefix: '', suffix: '.' },
+        injunction_prayer: { group: 'injunction_prayer', style: 'arabic', prefix: '', suffix: '.' },
+        application_affidavit: { group: 'application_affidavit', style: 'arabic', prefix: '', suffix: '.' } }],
       ['notice_tpa_106', { notice_subject: { group: 'notice_subject', style: 'arabic' },
         notice_body: { group: 'notice_body', style: 'arabic' } }],
       ['notice_ni_138', { notice_subject: { group: 'notice_subject', style: 'arabic' },
         notice_body: { group: 'notice_body', style: 'arabic' } }],
-      ['replication', { reply: { group: 'reply', style: 'arabic' } }],
+      ['replication', { reply: { group: 'reply', style: 'arabic', prefix: '', suffix: '.' } }],
       ['rejoinder', { reply: { group: 'reply', style: 'arabic' },
         rejoinder_affidavit: { group: 'rejoinder_affidavit', style: 'arabic' } }],
       ['evidence_affidavit', { deponent_particulars: { group: 'affidavit', style: 'arabic' },

@@ -78,7 +78,7 @@ const buttonStyle: CSSProperties = {
   boxSizing: 'border-box',
   minHeight: 44,
   padding: '6px 10px',
-  fontSize: 14,
+  fontSize: '0.875rem',
   display: 'inline-flex',
   alignItems: 'center',
   gap: 6,
@@ -88,7 +88,7 @@ const editStyle: CSSProperties = { ...buttonStyle, flex: '0 0 auto', marginInlin
 
 // Names a reading found in the text: one line per name with its role buttons right under it, one tap per role.
 const foundNamesStyle: CSSProperties = { margin: '0 0 12px', padding: 0, border: 'none', minWidth: 0 };
-const foundLegendStyle: CSSProperties = { display: 'block', fontSize: 15, fontWeight: 600, marginBottom: 4, padding: 0 };
+const foundLegendStyle: CSSProperties = { display: 'block', fontSize: '0.9375rem', fontWeight: 600, marginBottom: 4, padding: 0 };
 const foundRowStyle: CSSProperties = { marginBottom: 8, minWidth: 0 };
 const foundNameStyle: CSSProperties = { display: 'block', fontWeight: 600, marginBottom: 4, overflowWrap: 'anywhere' };
 
@@ -353,7 +353,7 @@ export const PartyRegister = ({ parties, onChange, onSheetClose, paper, applicat
           <legend style={foundLegendStyle}>{t('facts.names_found')}</legend>
           {found.map((name) => {
             const { choices } = roleChoicesFor(name, foundText ?? '', definition,
-              (role) => roleLabelKeyFor(role, definition ?? paper));
+              (role) => roleLabelKeyFor(role, definition ?? paper, newNames));
             return (
               <div key={name} style={foundRowStyle}>
                 <span style={foundNameStyle}>{name}</span>

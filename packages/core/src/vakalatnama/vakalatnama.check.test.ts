@@ -43,10 +43,11 @@ describe('who starts ticked', () => {
       expect(ticked(words), words).toEqual(['r1', 'r2'])
     }
   })
-  it('follows the side named first', () => {
-    for (const words of ['Appellant (defendant below)', 'Petitioner against respondent No. 1', 'Appellant']) {
-      expect(ticked(words), words).toEqual(['p1', 'p2'])
+  it('names one side only: left-over words or two sides tick nobody', () => {
+    for (const words of ['Appellant (defendant below)', 'Petitioner against respondent No. 1']) {
+      expect(ticked(words), words).toEqual([])
     }
+    expect(ticked('Appellant')).toEqual(['p1', 'p2'])
   })
   it('is the respondents for an application to vacate the interim order', () => {
     expect(readVakalatnamaFields(matter({ docTypeId: 'interim_order_application' })).clients).toEqual(['r1', 'r2'])
@@ -182,6 +183,7 @@ describe('a document type with side labels of its own', () => {
     }
   })
   it('prints a Hindi cause title with the Hindi word of the type’s own side label where the draft has one', () => {
+    // decision (point 7): the draft's own cause title prints Plaintiff and Defendant in these three papers.
     for (const definition of OWN) {
       const m = matter({ draftLanguage: 'hi' })
       const words = (['petitioner', 'respondent'] as const).map((role) => hindiSideFor(definition, role))
@@ -223,6 +225,7 @@ describe('a document type with side labels of its own', () => {
           const label = definition.parties.find((side) => side.role === role)?.label ?? ''
           const usual = role === 'petitioner' ? 'Petitioner' : 'Respondent'
           const hasOwnEnglish = definition.family === 'appeal' || definition.family === 'notice'
+            || definition.family === 'pleading'
             || definition.id === 'criminal_application' || definition.causeTitleQuestions !== undefined
             || GENERAL_APPLICATIONS.includes(definition.id) || SUIT_SIDES.has(definition.id)
           const named = hasOwnEnglish && !sameEnglishLabel(label, usual) ? label : undefined
@@ -247,6 +250,7 @@ describe('a document type with side labels of its own', () => {
   })
   it('builds a Hindi vakalatnama of every type with one and two clients, each side word fitting its role', () => {
     const TEMPLATE_WORDS = ['VERSUS']
+    // decision (point 7): the draft's own cause title prints Plaintiff and Defendant in these three papers.
     const nameWords = [P1, P2, R1, R2].flatMap((p) => p.name.split(/\s+/))
     for (const definition of ALL_DEFINITIONS) {
       for (const clients of [['p1'], ['p1', 'p2'], ['r1'], ['r1', 'r2']]) {

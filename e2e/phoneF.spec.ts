@@ -8,7 +8,8 @@
 // Only the outside world is faked (fixtures/flow.ts). The phone is 390 x 844, the size the review measured.
 import { expect, test, type Page } from '@playwright/test';
 import {
-  addParty, BARE_FACTS, fakeWorld, NAME_A, NAME_B, openNewDraft, openSettings, openStep, openTab, showDrafts, signIn,
+  addParty, BARE_FACTS, fakeWorld, NAME_A, NAME_B, openMore, openNewDraft, openSettings, openStep, openTab, showDrafts,
+  signIn,
 } from './fixtures/flow';
 
 const WIDTH = 390;
@@ -330,8 +331,10 @@ test('item 13 (review 17): no text under 14 px in the open paragraph editor, the
   await expect.poll(() => world.sent.filter((x) => x.path === '/v1/model' && x.body.includes('"task":"extract"')).length)
     .toBe(1);
 
-  // Check and download: expand "One PDF for e-filing" and measure the panel it opens.
+  // Check and download: the shorter screen keeps its joined-PDF panel under the one fold; open it, then expand
+  // "One PDF for e-filing" and measure the panel it opens.
   await openTab(page, 'Check and download');
+  await openMore(page);
   const pdfHead = page.getByRole('button', { name: 'One PDF for e-filing' });
   await pdfHead.click();
   await expect(pdfHead).toHaveAttribute('aria-expanded', 'true');

@@ -18,7 +18,7 @@ describe('FactsAndDates: a date that is not in the calendar', () => {
     show('31.02.2020', onChange);
     expect(screen.getByText('This date is not in the calendar.').getAttribute('role')).toBe('status');
     fireEvent.click(screen.getByRole('button', { name: /confirm/i }));
-    expect(onChange).toHaveBeenCalledWith({ chronology: [{ ...row('31.02.2020'), status: 'confirmed' }] });
+    expect(onChange).toHaveBeenCalledWith({ facts: [], chronology: [{ ...row('31.02.2020'), status: 'confirmed' }] });
   });
   it('is not noted for a real date or a part of one', () => {
     for (const text of ['29.02.2020', '31.02.20', 'today', '']) {

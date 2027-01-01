@@ -144,10 +144,8 @@ const enterMatter = async (page: Page, width: number) => {
   await expect(page.getByRole('heading', { name: 'The interview' })).toBeVisible();
   if (width >= 1024) {
     await page.getByRole('button', { name: 'Not applicable' }).click();
-    await page.getByRole('button', { name: 'Next topic' }).click();
   } else {
-    await page.getByLabel('Not applicable').first().check();
-    await page.getByRole('button', { name: 'Next', exact: true }).click();
+    await page.getByRole('checkbox', { name: 'Not applicable' }).click();
   }
   await openStep(page, 'The order and the facts');
   await page.getByRole('button', { name: 'Check what will be sent' }).click();
@@ -202,14 +200,25 @@ const reviseFacts = async (page: Page) => {
   const card = page.getByRole('region', { name: 'Facts', exact: true });
   await card.getByLabel('Tell Arzi what to change').fill('Repeat the point plainly.');
   await card.getByRole('button', { name: 'Redraft' }).click();
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  // The sheet shows its confirm at the top as well as in the foot from the second preview of a draft on.
+  await page.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect(card).toContainText('The point was repeated.');
 };
 
 const downloadText = async (page: Page): Promise<string> => {
-  const download = page.getByRole('button', { name: 'Download Word file', exact: true });
-  await expect(download).toBeEnabled();
-  const [file] = await Promise.all([page.waitForEvent('download'), download.click()]);
+  // On a paper that still stands open (here: drafted sections nobody approved yet) the check screen offers
+  // "Download anyway" in place of the plain button; it asks once, naming the same open points, and writes the file
+  // on "Yes, download anyway".
+  const anyway = page.getByRole('button', { name: 'Download anyway', exact: true });
+  await expect(page.getByRole('button', { name: 'Download Word file', exact: true })).toHaveCount(0);
+  await expect(anyway).toBeEnabled();
+  const pressed = (async () => {
+    await anyway.click();
+    const ask = page.getByRole('region', { name: 'Download anyway?' });
+    await expect(ask).toBeVisible();
+    await ask.getByRole('button', { name: 'Yes, download anyway' }).click();
+  })();
+  const [file] = await Promise.all([page.waitForEvent('download'), pressed]);
   const bytes = new Uint8Array(await readFile(await file.path()));
   const xml = await readDocxPart(bytes, 'word/document.xml');
   expect(xml, 'word/document.xml').not.toBeNull();
@@ -242,10 +251,11 @@ for (const width of [375, 1280]) {
     await draftFacts(page);
 
     // The Indian Kanoon service is down now: a service error is never a finding, so only the advocate's own check
-    // can open this file. The download is stopped before any check.
+    // can open this file. The download is stopped before any check: the blocked block stands open at the top of
+    // Check and download and its blocker list names the status word.
     world.ik('down');
     await openTab(page, 'Export');
-    await expect(page.getByRole('list', { name: 'Export checks' })).toContainText('Blocked');
+    await expect(page.getByRole('list', { name: 'To fix before Download' })).toContainText('Blocked');
     await expect(page.getByRole('button', { name: 'Download Word file', exact: true })).toBeDisabled();
     await page.getByRole('button', { name: 'Download Word file', exact: true }).click({ force: true }).catch(() => undefined);
     await page.waitForTimeout(300);
@@ -272,8 +282,13 @@ for (const width of [375, 1280]) {
     await expect(page.getByRole('heading', { name: 'Record your own check' })).toHaveCount(0);
     await expectNoHorizontalScroll(page, width, 'Authorities after the check');
 
-    // The download checks say who checked it; the court paper says nothing of it.
+    // The download checks say who checked it; the court paper says nothing of it. On the shorter screen the check
+    // rows sit under the one closed fold, so it is opened first and the advocate's own check stands in sight.
     await openTab(page, 'Export');
+    const more = page.getByRole('button', { name: 'More checks and settings' });
+    await expect(more).toHaveAttribute('aria-expanded', 'false');
+    await more.click();
+    await expect(more).toHaveAttribute('aria-expanded', 'true');
     await expect(page.locator('#panel-check').getByText(/checked by you, not by the app/i).first()).toBeVisible();
     const text = await downloadText(page);
     expect(downloads, 'one download').toBe(1);
@@ -293,7 +308,7 @@ for (const width of [375, 1280]) {
     await expect(page.getByRole('button', { name: 'I checked this citation myself' }).first()).toBeVisible();
     await openTab(page, 'Export');
     await expect(page.getByRole('button', { name: 'Download Word file', exact: true })).toBeDisabled();
-    await expect(page.getByRole('list', { name: 'Export checks' })).toContainText('Blocked');
+    await expect(page.getByRole('list', { name: 'To fix before Download' })).toContainText('Blocked');
     await page.getByRole('button', { name: 'Download Word file', exact: true }).click({ force: true }).catch(() => undefined);
     await page.waitForTimeout(300);
     expect(downloads, 'still one download after the check lapsed').toBe(1);

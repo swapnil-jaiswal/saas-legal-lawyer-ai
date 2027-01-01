@@ -125,6 +125,24 @@ describe('exportGate: a blank court line in the cause-title heading stops the do
     expect(g.canExport).toBe(true)
   })
 
+  it('warns a replication whose court is filled and whose bench is empty, when the template drops the empty bench line', () => {
+    const g = gate('replication', matterFor('replication', { caseDetails: { ...DETAILS, bench: '' } }))
+    const details = detailsItem(g)
+    expect(details?.status).toBe('warn')
+    expect(details?.detail).toContain('bench')
+    expect(g.canExport).toBe(true)
+    expect(g.blockedBy).not.toContain('details_missing')
+  })
+
+  it('warns a Hindi replication whose court is filled and whose bench holds only an invisible mark', () => {
+    const g = gate('replication', matterFor('replication',
+      { draftLanguage: 'hi', caseDetails: { ...DETAILS, bench: '\u200B' } }))
+    const details = detailsItem(g)
+    expect(details?.status).toBe('warn')
+    expect(details?.detail).toContain('bench')
+    expect(g.canExport).toBe(true)
+  })
+
   it('does not block a replication on the Delhi template whose bench is empty', () => {
     const delhi = structuredClone(COURT_TEMPLATE_DATA[1]) as CourtTemplateV1
     const g = gate('replication', matterFor('replication', { caseDetails: { ...DETAILS, court: '', bench: '' } }), delhi)

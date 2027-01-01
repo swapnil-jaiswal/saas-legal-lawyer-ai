@@ -31,6 +31,7 @@ import { CHRONOLOGY_COLUMN_FIELD, chronologyDateText, printedChronology, unconfi
 import { paperChoicesOf } from '@arzi/core/paperChoices';
 import { draftNumerals } from '@arzi/core/draftLanguage';
 import { revisionInForce } from '@arzi/core/sections';
+import { basisOf, oneBasisOfSections } from '@arzi/core/oneBasis';
 import { UI_CATALOGUE } from '@arzi/core/i18n';
 import { CITE_MARKER_SOURCE } from '@arzi/core/citations';
 import type { SectionsScreenProps } from '../../contract';
@@ -115,6 +116,8 @@ export interface PaperSheetProps extends PaperCitationLinkProps {
   wide: boolean;
   onOpenParagraph(sectionId: string, paragraphId: string): void;
   onOpenSection(sectionId: string): void;
+  /** The same step as a card's own Draft: opens the "What will be sent" sheet for that section. */
+  onDraftSection?(sectionId: string): void;
   /** The rows the Word file prints in the List of dates (printedChronology): the paper shows the same rows. */
   chronology?: readonly { id: string; dateText: string; event: string }[];
   /** The List of dates as the file prints it (paperListOfDates); when given it wins over `chronology`. */
@@ -287,12 +290,14 @@ const statusKey = (spec: SectionSpec, draft: SectionDraft | undefined, hasText: 
 };
 
 export function PaperSheet({
-  catalogue, document, sections, labels, render, wide, onOpenParagraph, onOpenSection, chronology, listOfDates, onAddDates,
+  catalogue, document, sections, labels, render, wide, onOpenParagraph, onOpenSection, onDraftSection, chronology, listOfDates, onAddDates,
   onApprove, onSetBasis, onOpenAuthority, isListedAuthority, busy = null, returnTo = null,
   onReturnUsed, editing = [], onEditParagraph, onUndoParagraphEdit, onCloseParagraph, undoOf, authorities,
   view, onView, onViewCitations, onOpenBriefStep,
 }: PaperSheetProps) {
   const t = useT();
+  // The draft-wide basis the workspace remembered for this sections map; a paragraph without its own shows it.
+  const oneBasis = oneBasisOfSections(sections);
   // A phone shows the outline in a SideSheet, opened from the one row above the paper (final design check, item 4).
   const [outlineOpen, setOutlineOpen] = useState(false);
   const outlineSheetId = useId();
@@ -459,23 +464,15 @@ export function PaperSheet({
         <article ref={sheetRef} className="paper-sheet" aria-label={t('stagesix_paper.view_reading')}>
           {/* On a laptop the note stands above the words; on a phone it moved to the foot of the outline sheet. */}
           {wide ? <p className="paper-sheet__label">{t('stagesix_paper.reading_label')}</p> : null}
-          {firstAwaiting === undefined && next === undefined ? null : (
-            // The way to the words that wait for approval and the next section to draft, in one row with an 8 px gap
-            // (final design check, items 4 and 11). Review is a plain button, so the section's Approve stays the one navy.
+          {next === undefined ? null : (
+            // The one next step lives in the header's next line; the paper keeps its per-section controls and its
+            // empty-row Draft links, and points at the next section to draft without a second "Review" button.
             <div className="paper-sheet__top">
-              {firstAwaiting === undefined ? null : (
-                <button type="button" className="paper-sheet__review" style={{ minHeight: 48 }}
-                  data-review={firstAwaiting.id} onClick={() => jumpToSection(sheetRef.current, firstAwaiting.id)}>
-                  {t('design_m.review_section', { section: titleInLang(t, firstAwaiting.title) })}
-                </button>
-              )}
-              {next === undefined ? null : (
-                <button type="button" className={firstAwaiting === undefined ? 'btn-primary paper-sheet__next' : 'paper-sheet__next'}
-                  style={{ minHeight: 'var(--tap-target, 44px)' }}
-                  onClick={() => onOpenSection(next.id)}>
-                  {t('polish_paper.draft_next', { section: titleInLang(t, next.title) })}
-                </button>
-              )}
+              <button type="button" className="paper-sheet__next"
+                style={{ minHeight: 'var(--tap-target, 44px)' }}
+                onClick={() => (onDraftSection === undefined ? onOpenSection(next.id) : onDraftSection(next.id))}>
+                {t('polish_paper.draft_next', { section: titleInLang(t, next.title) })}
+              </button>
             </div>
           )}
         {shown.map((spec) => {
@@ -497,7 +494,8 @@ export function PaperSheet({
                   {t(busy === spec.id ? 'sections.drafting_named' : 'polish_paper.section_not_drafted', { section: title })}
                 </p>
                 <button type="button" className="paper-sheet__draft paper-sheet__link" style={{ minHeight: 'var(--tap-target, 44px)' }}
-                  data-return={`${spec.id}:`} onClick={() => onOpenSection(spec.id)}>
+                  data-return={`${spec.id}:`}
+                  onClick={() => (onDraftSection === undefined ? onOpenSection(spec.id) : onDraftSection(spec.id))}>
                   {t('polish_paper.draft_named', { section: title })}
                 </button>
               </section>
@@ -592,7 +590,7 @@ export function PaperSheet({
                     </label>
                     {/* Round 2, item 7: a 16 px field, 8 px 12 px inside, 44 px on a laptop and 48 px on a phone. */}
                     <select id={`paper-basis-${spec.id}-${paragraph.id}`} style={{ minHeight: 'var(--tap-target, 44px)' }}
-                      value={paragraph.basis ?? ''} disabled={busy === spec.id}
+                      value={basisOf({ oneBasis: oneBasis ?? undefined }, paragraph) ?? ''} disabled={busy === spec.id}
                       onChange={(event) => onSetBasis?.(spec.id, paragraph.id,
                         event.target.value === '' ? null : event.target.value as Basis)}>
                       <option value="">{t('polish_paper.choose_basis')}</option>
@@ -709,7 +707,7 @@ export function PaperSheet({
                 <div className="paper-sheet__section-end">
                   {/* An out-of-date section says so here too, before it is approved. Screen only, as this row is. */}
                   {draft?.status === 'stale' ? (
-                    <p className="muted" style={{ flexBasis: '100%', margin: 0, fontSize: 14 }}>
+                    <p className="muted" style={{ flexBasis: '100%', margin: 0, fontSize: '0.875rem' }}>
                       <span className="badge badge--warn">
                         <Icon name="triangle-alert" size={18} />
                         {t('sections.stale')}

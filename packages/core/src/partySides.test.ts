@@ -123,4 +123,9 @@ describe('the role of a side comes from the paper definition', () => {
       .toEqual({ kind: 'missing', role: 'respondent', side: 'opposite party' })
     expect(sideOfDetail('No plaintiff is named yet')).toEqual({ kind: 'missing', role: 'petitioner', side: 'plaintiff' })
   })
+
+  it('reads a revisionist as the petitioner side', () => {
+    expect(sideOfDetail('No revisionist is named yet'))
+      .toEqual({ kind: 'missing', role: 'petitioner', side: 'revisionist' })
+  })
 })

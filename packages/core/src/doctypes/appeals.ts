@@ -62,6 +62,21 @@ export const appealParticularsView = (
   }
 }
 
+export interface AppealDateRow { key: string; label: string; date: string }
+const ISO_DATE_SHAPE = /^\d{4}-\d{2}-\d{2}$/
+
+/** The dates entered for an appeal, in the order its definition names; a blank or non-date field prints nothing. */
+export const appealDateRows = (
+  definitionId: string,
+  values: Readonly<Record<string, string>> | undefined,
+): AppealDateRow[] => {
+  const definition = appealById(definitionId)
+  if (definition === undefined) return []
+  return definition.dateFields
+    .map((field) => ({ key: field.key, label: field.label, date: ownText(values, field.key) }))
+    .filter((row) => ISO_DATE_SHAPE.test(row.date))
+}
+
 const APPELLANT_AND_RESPONDENT = [
   { role: 'petitioner', label: 'Appellant' },
   { role: 'respondent', label: 'Respondent' },
@@ -71,7 +86,7 @@ const APPELLANT_AND_RESPONDENT = [
 const modelSection = (
   key: string,
   title: string,
-  o: { required: boolean; requiresFacts: boolean; contextFrom?: readonly string[] },
+  o: { required: boolean; requiresFacts: boolean; contextFrom?: readonly string[]; citesJudgments?: boolean },
 ): DocSectionDef => ({
   key,
   title,
@@ -79,12 +94,14 @@ const modelSection = (
   sworn: false,
   required: o.required,
   requiresFacts: o.requiresFacts,
+  ...(o.citesJudgments === true ? { citesJudgments: true } : {}),
   contextFrom: o.contextFrom ?? [],
 })
 
 const facts = (): DocSectionDef => modelSection('facts', 'Facts', { required: true, requiresFacts: true })
 const grounds = (contextFrom: readonly string[]): DocSectionDef =>
-  modelSection('grounds_of_appeal', 'Grounds of appeal', { required: true, requiresFacts: true, contextFrom })
+  modelSection('grounds_of_appeal', 'Grounds of appeal',
+    { required: true, requiresFacts: true, citesJudgments: true, contextFrom })
 const questionsOfLaw = (): DocSectionDef =>
   modelSection('questions_of_law', 'Questions of law', { required: true, requiresFacts: false, contextFrom: ['facts'] })
 const prayer = (): DocSectionDef =>
@@ -118,12 +135,15 @@ const orderDates = (): DateFieldDef[] => [
 ]
 
 // The provision this appeal is filed under, asked on every appeal and printed under the case-number line.
-const FILED_UNDER: DocQuestion = { key: 'filed_under', label: 'Filed under (section, order or rule, and the Act)', interviewKey: null }
+const FILED_UNDER: DocQuestion = { key: 'filed_under', label: 'Filed under (section, order or rule, and the Act)', interviewKey: null, required: true }
 
 const decisionQuestion = (what: 'decree' | 'order'): DocQuestion => ({
   key: `${what}_under_appeal`,
   label: what === 'decree' ? 'Which decree is under appeal?' : 'Which order is under appeal?',
   interviewKey: null,
+  guidance: what === 'decree'
+    ? 'The Word file does not print this answer. Write the decree and its date in the Facts section.'
+    : 'The Word file does not print this answer. Write the order and its date in the Facts section.',
 })
 const questionsOfLawQuestion = (): DocQuestion => ({
   key: 'questions_of_law', label: 'Which questions of law arise for decision?', interviewKey: null,
@@ -213,12 +233,16 @@ const appealById = (id: string): AppealDefinition | undefined => APPEAL_DEFINITI
 /** The typed particulars of one appeal, or none for any other document type. */
 export const appealFieldsOf = (definitionId: string): readonly AppealFieldDef[] => appealById(definitionId)?.fields ?? []
 
+/** True when an appeal's one suggested annexure is its impugned decree: the appeals that carry a decree date. */
+export const appealSuggestsDecree = (definitionId: string): boolean => {
+  const definition = appealById(definitionId)
+  return definition !== undefined && definition.dateFields.some((field) => field.key === 'decree_date')
+}
+
 /** The one annexure an appeal suggests: its impugned decree, or the impugned order for an order appeal. */
 export const suggestedAnnexuresFor = (definitionId: string): readonly { description: string }[] => {
-  const definition = appealById(definitionId)
-  if (definition === undefined) return []
-  const fromDecree = definition.dateFields.some((field) => field.key === 'decree_date')
-  return [{ description: fromDecree ? 'Impugned decree' : 'Impugned order' }]
+  if (appealById(definitionId) === undefined) return []
+  return [{ description: appealSuggestsDecree(definitionId) ? 'Impugned decree' : 'Impugned order' }]
 }
 
 // Affirmative answers, longest first so 'yes' is tried before 'y'. An answer that begins with one of these and

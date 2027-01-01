@@ -50,6 +50,15 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** Opens the checks fold of the shorter Check and download screen, where the checklist stands, and returns its button. */
+const openChecks = (): HTMLElement => {
+  const heading = screen.getByRole('heading', { name: 'Before the file is written', hidden: true });
+  const button = heading.closest('section.fold')?.querySelector('button.fold__button');
+  if (!(button instanceof HTMLElement)) throw new Error('no checks fold');
+  if (button.getAttribute('aria-expanded') === 'false') fireEvent.click(button);
+  return button;
+};
+
 describe('the before-filing checklist in the workspace', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
@@ -61,10 +70,12 @@ describe('the before-filing checklist in the workspace', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Check and download' }));
     await tick(10);
 
+    const checks = openChecks();
     const panel = screen.getByRole('region', { name: 'Before filing' });
-    const checks = screen.getByRole('region', { name: 'Before the file is written' });
-    const download = screen.getByRole('button', { name: 'Download Word file' });
-    // Final polish (Fable 2 = Astra 6): Download comes first, then the checks, then Before filing after them.
+    // The shorter screen's one download control: "Download Word file" when ready, "Download anyway" while points stand.
+    const download = screen.queryByRole('button', { name: 'Download Word file' })
+      ?? screen.getByRole('button', { name: 'Download anyway' });
+    // The shorter screen: Download comes first, then the checks fold, with Before filing inside it.
     expect(checks.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(download.compareDocumentPosition(checks) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(panel).getByRole('note')).toHaveTextContent('This list is only a reminder');
@@ -83,6 +94,7 @@ describe('the before-filing checklist in the workspace', () => {
     const items = filingChecklistFor('petition');
     const first = items[0];
     expect(first).toBeDefined();
+    openChecks();
     const panel = screen.getByRole('region', { name: 'Before filing' });
     const [box] = within(panel).getAllByRole('checkbox');
     expect(box).toBeDefined();
@@ -103,6 +115,7 @@ describe('the before-filing checklist in the workspace', () => {
     expect(Object.hasOwn(bodyOf(rows) ?? {}, 'filingChecks')).toBe(false);
     fireEvent.click(screen.getByRole('tab', { name: 'Check and download' }));
     await tick(10);
+    openChecks();
     const panel = screen.getByRole('region', { name: 'Before filing' });
     for (const box of within(panel).getAllByRole('checkbox')) expect(box).not.toBeChecked();
   });
@@ -114,6 +127,7 @@ describe('the before-filing checklist in the workspace', () => {
     await tick(10);
 
     const items = filingChecklistFor('petition');
+    openChecks();
     const panel = () => within(screen.getByRole('region', { name: 'Before filing' }));
     const boxes = () => panel().getAllByRole('checkbox');
     // Two points ticked for the petition.
@@ -147,6 +161,7 @@ describe('the before-filing checklist in the workspace', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Check and download' }));
     await tick(10);
 
+    openChecks();
     const panel = () => within(screen.getByRole('region', { name: 'Before filing' }));
     expect(panel().getAllByRole('checkbox')[0]).toBeChecked();
     expect(panel().getAllByRole('checkbox')[4]).not.toBeChecked();

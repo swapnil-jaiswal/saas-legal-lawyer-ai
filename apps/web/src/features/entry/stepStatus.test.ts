@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Annexure, CaseDetails, Fact, InterviewAnswer, MatterBodyV1, Party } from '@arzi/core/matter';
 import type { EntryStep, StepStatus } from '../../app/stages';
+import { definitionFor } from '@arzi/core/buildDocument';
 import { stepStatusOf } from './stepStatus';
 
 const at = '2026-01-05T09:00:00.000Z';
@@ -51,18 +52,23 @@ describe('stepStatusOf', () => {
     expect(stepStatusOf('overview', baseMatter({ bareFacts: 'Something' }), { diaryCount: 3 })).toEqual({ kind: 'done' });
   });
 
-  it('order is done when the order text or the bare facts hold words', () => {
+  it('order is started when words are typed and done once a fact has been brought back', () => {
     const cases: readonly { name: string; matter: MatterBodyV1; expected: StepStatus }[] = [
       { name: 'nothing at all', matter: baseMatter(), expected: { kind: 'not_started' } },
       { name: 'blank bare facts', matter: baseMatter({ bareFacts: '   \n\t ' }), expected: { kind: 'not_started' } },
       {
-        name: 'bare facts',
+        name: 'bare facts typed, no fact brought back',
         matter: baseMatter({ bareFacts: 'The petitioner was transferred.' }),
-        expected: { kind: 'done' },
+        expected: { kind: 'started' },
       },
       {
-        name: 'order text',
+        name: 'order text typed, no fact brought back',
         matter: baseMatter({ impugnedOrder: { text: 'The petition is dismissed.', date: null, authority: '', reference: '' } }),
+        expected: { kind: 'started' },
+      },
+      {
+        name: 'a fact brought back',
+        matter: baseMatter({ bareFacts: 'The petitioner was transferred.', facts: [fact('f1', 'proposed')] }),
         expected: { kind: 'done' },
       },
       {
@@ -72,6 +78,16 @@ describe('stepStatusOf', () => {
       },
     ];
     for (const c of cases) expect(stepStatusOf('order', c.matter, { diaryCount: 0 }), c.name).toEqual(c.expected);
+  });
+
+  it('order stays started with the invented order and facts typed and no extracted fact', () => {
+    const typed = baseMatter({
+      impugnedOrder: { text: 'The invented authority passed the impugned order on 3 March 2026.', date: null, authority: '', reference: '' },
+      bareFacts: 'Zorvan Quillfeather was dismissed by Mirel Tandakar on 3 March 2026.',
+    });
+    expect(stepStatusOf('order', typed, { diaryCount: 0 })).toEqual({ kind: 'started' });
+    expect(stepStatusOf('order', { ...typed, facts: [fact('f1', 'confirmed')] }, { diaryCount: 0 }))
+      .toEqual({ kind: 'done' });
   });
 
   it('parties is done only once one party has a name', () => {
@@ -130,12 +146,13 @@ describe('stepStatusOf', () => {
   });
 
   it('court is started when any case detail is filled and done when all nine are', () => {
+    const needs = { kind: 'not_started', messageKey: 'polish_entry.status.needed' } as const;
     const cases: readonly { name: string; details: CaseDetails | undefined; expected: StepStatus }[] = [
-      { name: 'no case details', details: undefined, expected: { kind: 'not_started' } },
-      { name: 'empty details', details: {}, expected: { kind: 'not_started' } },
-      { name: 'only a blank court', details: { court: '  ' }, expected: { kind: 'not_started' } },
+      { name: 'no case details', details: undefined, expected: needs },
+      { name: 'empty details', details: {}, expected: needs },
+      { name: 'only a blank court', details: { court: '  ' }, expected: needs },
       { name: 'the stay application number alone is not one of the nine', details: { applicationNumber: '1 of 2026' },
-        expected: { kind: 'not_started' } },
+        expected: needs },
       { name: 'the court alone', details: { court: 'Allahabad High Court' }, expected: { kind: 'started' } },
       { name: 'eight of nine', details: { ...allDetails, date: '' }, expected: { kind: 'started' } },
       { name: 'all nine', details: allDetails, expected: { kind: 'done' } },
@@ -155,7 +172,8 @@ describe('stepStatusOf', () => {
     expect(stepStatusOf('court', injunction(injunctionDetails), { diaryCount: 0 })).toEqual({ kind: 'done' });
     expect(stepStatusOf('court', injunction({ ...injunctionDetails, date: '' }), { diaryCount: 0 }))
       .toEqual({ kind: 'started' });
-    expect(stepStatusOf('court', injunction({}), { diaryCount: 0 })).toEqual({ kind: 'not_started' });
+    expect(stepStatusOf('court', injunction({}), { diaryCount: 0 }))
+      .toEqual({ kind: 'not_started', messageKey: 'polish_entry.status.needed' });
     // With a court value left in the old draft too, the step is still done: those three are not counted.
     expect(stepStatusOf('court', injunction({ ...injunctionDetails, court: 'Old Court', bench: 'Old Bench',
       caseNumber: 'Old 1' }), { diaryCount: 0 })).toEqual({ kind: 'done' });
@@ -177,6 +195,17 @@ describe('stepStatusOf', () => {
       .toEqual({ kind: 'done' });
     expect(stepStatusOf('court', baseMatter({ docTypeId: 'evidence_affidavit', caseDetails: { ...six, date: '' } }),
       { diaryCount: 0 })).toEqual({ kind: 'started' });
+  });
+
+  it('court is done for a replication whose named plaintiff prints above DEPONENT without a typed deponent', () => {
+    const details: CaseDetails = {
+      court: 'Invented Court', bench: 'Invented Bench', caseNumber: 'Invented 1 of 2026',
+      advocateName: 'Invented Mira', advocateEnrolment: 'UP 0000/2020', counselFor: 'Invented Plaintiff',
+      place: 'Invented Town', date: '2026-12-02',
+    };
+    const replication = baseMatter({ docTypeId: 'replication', caseDetails: details,
+      parties: [party('Zorvan Quillfeather')] });
+    expect(stepStatusOf('court', replication, { diaryCount: 0 })).toEqual({ kind: 'done' });
   });
 
   it('annexures is started when there is one and never done', () => {
@@ -225,10 +254,10 @@ describe('the Questions step counts what it shows for the document type', () => 
     stepStatusOf('questions', baseMatter(over), { diaryCount: 0, ...(paper === undefined ? {} : { paper }) }).kind;
 
   it('is started once one of the document type\'s own questions is answered', () => {
-    expect(statusOf({ docTypeId: 'first_appeal', docAnswers: { decree_under_appeal: 'Decree of the trial court' } }))
+    expect(statusOf({ docTypeId: 'first_appeal', docAnswers: { filed_under: 'Section 1 of the Invented Act', decree_under_appeal: 'Decree of the trial court' } }))
       .toBe('started');
     // "No" is an answer.
-    expect(statusOf({ docTypeId: 'first_appeal', docAnswers: { appeal_late: false } })).toBe('started');
+    expect(statusOf({ docTypeId: 'first_appeal', docAnswers: { filed_under: 'Section 1 of the Invented Act', appeal_late: false } })).toBe('started');
     // The stay application of a petition asks its own question on the same step.
     expect(statusOf({ docAnswers: { filed_under: 'Chapter XXII' } }, 'stay')).toBe('started');
   });
@@ -238,11 +267,29 @@ describe('the Questions step counts what it shows for the document type', () => 
     expect(statusOf({ stay: { sought: false, interimRelief: 'Stay the order.' } })).toBe('started');
   });
 
+  it('needs attention while the Filed under question of a misc application is empty', () => {
+    const waiting = baseMatter({ docTypeId: 'misc_application', docAnswers: {} });
+    expect(stepStatusOf('questions', waiting, { diaryCount: 0 }))
+      .toEqual({ kind: 'attention', messageKey: 'polish_entry.status.questions_required' });
+    const answered = baseMatter({ docTypeId: 'misc_application',
+      docAnswers: { filed_under: 'Section 151 of the Invented Code' } });
+    expect(stepStatusOf('questions', answered, { diaryCount: 0 })).toEqual({ kind: 'started' });
+    // A criminal application answers every other required question and still leaves Filed under empty: the rail
+    // must ask for it as the other applications do.
+    const def = definitionFor('criminal_application');
+    const rest = Object.fromEntries((def?.questions ?? [])
+      .filter((question) => question.required === true && question.key !== 'filed_under')
+      .map((question) => [question.key, question.kind === 'yes_no' ? true : 'Invented answer.']));
+    const bailWaiting = baseMatter({ docTypeId: 'criminal_application', docAnswers: rest });
+    expect(stepStatusOf('questions', bailWaiting, { diaryCount: 0 }))
+      .toEqual({ kind: 'attention', messageKey: 'polish_entry.status.questions_required' });
+  });
+
   it('counts no answer the step does not show, and no blank one', () => {
     // Left over from another document type, or from the stay application while the petition is in front.
     expect(statusOf({ docTypeId: 'replication', docAnswers: { decree_under_appeal: 'Decree' } })).toBe('not_started');
     expect(statusOf({ docAnswers: { filed_under: 'Chapter XXII' } })).toBe('not_started');
-    expect(statusOf({ docTypeId: 'first_appeal', docAnswers: { decree_under_appeal: ' \u200B ' } })).toBe('not_started');
+    expect(statusOf({ docTypeId: 'first_appeal', docAnswers: { decree_under_appeal: ' \u200B ' } })).toBe('attention');
     expect(statusOf({ stay: { sought: false, interimRelief: '  ' } })).toBe('not_started');
   });
 });

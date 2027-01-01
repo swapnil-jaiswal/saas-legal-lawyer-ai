@@ -46,7 +46,7 @@ const hindiSpokenDate = (date: string, numerals: 'latin' | 'devanagari'): string
 
 // The label a date field already has in the catalogue, or the definition's own label when the catalogue holds none
 // for this field's key.
-const dateFieldLabel = (field: { key: string; label: string }, hindi: boolean): string => {
+export const dateFieldLabel = (field: { key: string; label: string }, hindi: boolean): string => {
   if (!hindi) return field.label
   const key = `doctype.date.${field.key}`
   const word = translate('hi', key)

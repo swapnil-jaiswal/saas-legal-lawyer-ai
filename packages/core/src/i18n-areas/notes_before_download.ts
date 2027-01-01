@@ -164,14 +164,22 @@ export const notesBeforeDownloadWords: UiCatalogue = {
     en: 'The verification is now one clause without paragraph numbers. Reword this sentence instead of referring to a paragraph of the verification.',
     hi: 'सत्यापन अब बिना अनुच्छेद संख्या के एक ही खंड के रूप में छपता है। सत्यापन के अनुच्छेद के हवाले के बिना यह वाक्य दोबारा लिखें।', // translator: check
   },
+  // translator: check
   'notes_before_download.kind.party_address': {
     en: 'This party has no address in the register.',
     hi: 'इस पक्षकार का पता रजिस्टर में नहीं है।',
   },
+  // translator: check
+  'notes_before_download.kind.deponent_particulars.name': {
+    en: "The deponent's name is blank in the affidavit's opening line.",
+    hi: 'शपथपत्र की शुरुआती पंक्ति में शपथकर्ता का नाम खाली है।',
+  },
+  // translator: check
   'notes_before_download.kind.deponent_particulars.age': {
     en: "The deponent's age is blank in the affidavit's opening line.",
     hi: 'शपथपत्र की शुरुआती पंक्ति में शपथकर्ता की आयु खाली है।',
   },
+  // translator: check
   'notes_before_download.kind.deponent_particulars.parentage': {
     en: "The deponent's parentage is blank in the affidavit's opening line.",
     hi: 'शपथपत्र की शुरुआती पंक्ति में शपथकर्ता के माता-पिता का नाम खाली है।',

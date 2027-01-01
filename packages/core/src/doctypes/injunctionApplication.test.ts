@@ -65,7 +65,8 @@ const matter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
     advocateName: 'Zorvan Quillfeather', advocateEnrolment: 'UP/0000/2099', counselFor: 'Applicant',
     deponent: 'Zorvan Quillfeather', place: 'Lucknow', date: '05-04-2031' },
   docAnswers: { court: 'In the Court of the Civil Judge (Senior Division), Lucknow',
-    suit_number: 'Original Suit No. 17 of 2031' },
+    suit_number: 'Original Suit No. 17 of 2031', subject_matter: 'Invented plot 5',
+    act_restrained: 'Invented demolition of the boundary wall' },
   ...over,
 } as MatterBodyV1)
 
@@ -110,7 +111,7 @@ describe('the injunction application definition', () => {
     // Decision (injunction-app-2): the pending-suit question is split into a typed court line and suit number,
     // both required, because a suit is filed in a district or civil court.
     expect(d.questions.map((q) => q.key)).toEqual(['filed_under', 'court', 'suit_number', 'subject_matter',
-      'act_restrained', 'ex_parte_ad_interim', 'urgency'])
+      'act_restrained', 'ex_parte_ad_interim', 'ex_parte_reasons', 'urgency'])
     const court = d.questions.find((q) => q.key === 'court')
     expect(court?.label).toBe('Court')
     expect(court?.required).toBe(true)
@@ -121,9 +122,11 @@ describe('the injunction application definition', () => {
     expect(d.causeTitleQuestions).toEqual({ court: 'court', suitNumber: 'suit_number' })
     expect(d.questions.find((q) => q.key === 'ex_parte_ad_interim')?.kind).toBe('yes_no')
     expect(d.questions.find((q) => q.key === 'urgency')?.interviewKey).toBe('urgency')
-    // Only the injunction application's filed_under, the impleadment's filed_under and the two notices'
-    // sender_label carry a defaultAnswer: the notices' optional sender label (decision notice-sender-label)
-    // defaults to Sender, and the lawyer asked for an editable Order I suggestion on the impleadment.
+    // The injunction application's filed_under, the impleadment's filed_under, each notice's filed_under and the two
+    // notices' sender_label carry a defaultAnswer: the notices' optional sender label (decision notice-sender-label)
+    // defaults to Sender, the lawyer asked for an editable Order I suggestion on the impleadment, and each notice
+    // fills its filed under answer from its type on a new draft. Each notice's filed_under also carries a
+    // screenDefault, offered in the box and saved when a new draft is created.
     for (const definition of ALL_DEFINITIONS) {
       for (const q of definition.questions) {
         if (definition.id === ID) continue
@@ -136,8 +139,9 @@ describe('the injunction application definition', () => {
             .toBe('Order I Rule __ of the Code of Civil Procedure, 1908')
           continue
         }
-        if (definition.id === 'notice_ni_138' && q.key === 'filed_under') {
-          expect(q.defaultAnswer, `${definition.id}.${q.key}`).toBe('Section 138 of the Negotiable Instruments Act')
+        if ((definition.id === 'notice_ni_138' || definition.id === 'notice_tpa_106') && q.key === 'filed_under') {
+          expect(q.defaultAnswer, `${definition.id}.${q.key}`).toBe(definition.id === 'notice_ni_138'
+            ? 'Section 138 of the Negotiable Instruments Act' : 'Section 106 of the Transfer of Property Act')
           continue
         }
         expect(q.defaultAnswer, `${definition.id}.${q.key}`).toBeUndefined()
@@ -158,7 +162,8 @@ describe('the injunction application definition', () => {
   it('passes the gate and prints the provision without Section 151', () => {
     const alone = 'Order XXXIX Rules 1 and 2 of the Code of Civil Procedure, 1908'
     const m = matter({ docAnswers: { court: 'In the Court of the Civil Judge (Senior Division), Lucknow',
-      suit_number: 'Original Suit No. 17 of 2031', filed_under: alone } })
+      suit_number: 'Original Suit No. 17 of 2031', subject_matter: 'Invented plot 5',
+      act_restrained: 'Invented demolition of the boundary wall', filed_under: alone } })
     expect(filedUnderAnswer(m, def(ID))).toBe(alone)
     expect(gateItem(gateOf(m), 'filed_under_missing')?.status).toBe('pass')
     expect(texts(build(m))).toContain(`UNDER ${alone}`)
@@ -364,9 +369,14 @@ describe('the supporting affidavit, verification and the download gate', () => {
     const noBasis = matter({ sections: fullSections({
       application_affidavit: sec('application_affidavit', [para('a1', 'Invented affidavit text.', null)]),
     }) })
-    expect(gateItem(gateOf(noBasis), 'verification_missing')?.status).toBe('block')
-    expect(gateItem(gateOf(noBasis), 'verification_missing')?.detail)
-      .toEqual(['Application for temporary injunction: Verification is empty'])
+    // The missing basis is named by its own item; the verification is not printed, but the gate does not also say
+    // the verification is empty, because the draft has no verification box to write in.
+    const noBasisGate = gateOf(noBasis)
+    expect(texts(build(noBasis)).some((text) => text.startsWith('I, the deponent above named, do hereby verify'))).toBe(false)
+    expect(gateItem(noBasisGate, 'sworn_basis')?.status).toBe('block')
+    expect(gateItem(noBasisGate, 'verification_missing')).toMatchObject({ status: 'pass', detail: [] })
+    expect(noBasisGate.blockedBy).toContain('sworn_basis')
+    expect(noBasisGate.blockedBy).not.toContain('verification_missing')
   })
 
   it('blocks with the same closing link when the affidavit has text but the verification slot is gone', () => {
@@ -475,9 +485,10 @@ describe('the three necessary conditions and the court heading', () => {
     const court = 'In the Court of the Civil Judge (Senior Division), Lucknow'
     const suit = 'Original Suit No. 17 of 2031'
     for (const [answers, missing] of [
-      [{ court: '   ', suit_number: suit }, 'Court'],
-      [{ court, suit_number: '' }, 'Suit number and date of filing'],
-      [{ court: '', suit_number: '   ' }, ['Court', 'Suit number and date of filing']],
+      [{ court: '   ', suit_number: suit, subject_matter: 'Invented plot 5', act_restrained: 'Invented demolition' }, 'Court'],
+      [{ court, suit_number: '', subject_matter: 'Invented plot 5', act_restrained: 'Invented demolition' }, 'Suit number and date of filing'],
+      [{ court: '', suit_number: '   ', subject_matter: 'Invented plot 5', act_restrained: 'Invented demolition' },
+        ['Court', 'Suit number and date of filing']],
     ] as const) {
       const g = gateOf(matter({ docAnswers: answers }))
       expect(g.canExport).toBe(false)
@@ -541,6 +552,96 @@ describe('continuous numbering through all headings, and the verification refere
     expect(labels.get('application_affidavit-1')).toBe('1')
   })
 
+  it.each(['en', 'hi'] as const)('prints the marks of the definition numbering before each paragraph (%s)', (lang) => {
+    const doc = build(matter({ draftLanguage: lang, paperLayout: 2 }))
+    const sectionLabels = (sectionId: SectionId): string[] => doc.sections
+      .filter((s) => s.sectionId === sectionId).flatMap((s) => s.blocks)
+      .flatMap((b) => (b.kind === 'paragraph' && b.label !== null ? [b.label] : []))
+    expect(BODY.flatMap((key) => sectionLabels(key))).toEqual(['1.', '2.', '3.', '4.', '5.'])
+    expect(sectionLabels('injunction_prayer')).toEqual(['1.'])
+    expect(sectionLabels('application_affidavit')).toEqual(['1.'])
+  })
+
+  it('blocks the download until the property or subject matter and the act restrained are stated', () => {
+    const base = { court: 'In the Court of the Civil Judge (Senior Division), Lucknow',
+      suit_number: 'Original Suit No. 17 of 2031' }
+    const g = gateOf(matter({ docAnswers: base, paperLayout: 2 }))
+    expect(g.canExport).toBe(false)
+    expect(gateItem(g, 'required_answer_missing')?.status).toBe('block')
+    expect(gateItem(g, 'required_answer_missing')?.detail).toEqual([
+      'What is the property or subject matter?', 'What act is to be restrained?'])
+    const answered = matter({ paperLayout: 2, docAnswers: { ...base, subject_matter: 'Invented plot 5',
+      act_restrained: 'Invented demolition of the boundary wall' } })
+    expect(gateItem(gateOf(answered), 'required_answer_missing')?.status).toBe('pass')
+    // An old draft is not blocked on the new-draft questions.
+    expect(gateItem(gateOf(matter({ docAnswers: base })), 'required_answer_missing')?.status).toBe('pass')
+  })
+
+  it('asks the advocate for the reasons for not giving notice when an ex parte order is sought', () => {
+    const base = { court: 'In the Court of the Civil Judge (Senior Division), Lucknow',
+      suit_number: 'Original Suit No. 17 of 2031', subject_matter: 'Invented plot 5',
+      act_restrained: 'Invented demolition of the boundary wall' }
+    const label = 'Reasons for not giving notice before seeking an ex parte order'
+    const missing = matter({ paperLayout: 2, docAnswers: { ...base, ex_parte_ad_interim: true } })
+    expect(gateItem(gateOf(missing), 'required_answer_missing')?.status).toBe('block')
+    expect(gateItem(gateOf(missing), 'required_answer_missing')?.detail).toContain(label)
+    const answered = matter({ paperLayout: 2, docAnswers: { ...base, ex_parte_ad_interim: true, ex_parte_reasons: 'Invented reasons.' } })
+    expect(gateItem(gateOf(answered), 'required_answer_missing')?.status).toBe('pass')
+    const no = matter({ paperLayout: 2, docAnswers: { ...base, ex_parte_ad_interim: false } })
+    expect(gateItem(gateOf(no), 'required_answer_missing')?.status).toBe('pass')
+    // An old draft is not blocked on the new-draft question.
+    expect(gateItem(gateOf(matter({ docAnswers: { ...base, ex_parte_ad_interim: true } })), 'required_answer_missing')?.status)
+      .toBe('pass')
+  })
+
+  it('names the sole plaintiff as the deponent when no deponent is recorded, and takes the particulars from that row', () => {
+    const m = matter({
+      paperLayout: 2,
+      parties: [
+        { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '',
+          age: '44', parentage: 'son of Invented Father', address: '9 Invented Lane' },
+        { id: 'r1', role: 'respondent', order: 1, name: 'Mirel Tandakar', aliases: [], description: '' },
+      ],
+      caseDetails: { court: 'Invented Court', bench: 'Invented Bench', caseNumber: 'Invented Suit No. 1 of 2031',
+        advocateName: 'Zorvan Quillfeather', advocateEnrolment: 'UP/0000/2099', counselFor: 'Applicant',
+        deponent: '', place: 'Lucknow', date: '05-04-2031' },
+    })
+    expect(texts(build(m))).toContain('I, Zorvan Quillfeather, aged about 44 years, son of Invented Father, '
+      + 'resident of 9 Invented Lane, the deponent, do hereby solemnly affirm and state as under:')
+    expect(gateItem(gateOf(m), 'details_missing')?.detail).not.toContain('deponent')
+  })
+
+  // An old draft (no paperLayout mark) keeps the live rule: the opening may name the plaintiff, but the
+  // download gate still reports the deponent detail missing.
+  it('reports the deponent detail missing on an old draft', () => {
+    const m = matter({
+      parties: [
+        { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '',
+          age: '44', parentage: 'son of Invented Father', address: '9 Invented Lane' },
+        { id: 'r1', role: 'respondent', order: 1, name: 'Mirel Tandakar', aliases: [], description: '' },
+      ],
+      caseDetails: { court: 'Invented Court', bench: 'Invented Bench', caseNumber: 'Invented Suit No. 1 of 2031',
+        advocateName: 'Zorvan Quillfeather', advocateEnrolment: 'UP/0000/2099', counselFor: 'Applicant',
+        deponent: '', place: 'Lucknow', date: '05-04-2031' },
+    })
+    expect(gateItem(gateOf(m), 'details_missing')?.detail).toContain('deponent')
+  })
+
+  it('prints the sole plaintiff name with blank particulars rather than a blank name', () => {
+    const m = matter({
+      parties: [
+        { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
+        { id: 'r1', role: 'respondent', order: 1, name: 'Mirel Tandakar', aliases: [], description: '' },
+      ],
+      caseDetails: { court: 'Invented Court', bench: 'Invented Bench', caseNumber: 'Invented Suit No. 1 of 2031',
+        advocateName: 'Zorvan Quillfeather', advocateEnrolment: 'UP/0000/2099', counselFor: 'Applicant',
+        deponent: '', place: 'Lucknow', date: '05-04-2031' },
+    })
+    const opening = texts(build(m)).find((line) => line.startsWith('I, '))
+    expect(opening).toContain('I, Zorvan Quillfeather, aged about')
+    expect(opening).not.toContain('I, __________')
+  })
+
   it('prints the affidavit verification against the affidavit paragraphs, not the body numbers', () => {
     const two = sec('application_affidavit', [
       para('application_affidavit-1', 'Invented first affidavit paragraph.'),
@@ -564,7 +665,8 @@ describe('the export gate blocks empty prayer, affidavit and ex parte reasons, a
     ]
     for (const draft of drafts) {
       const m = matter({ docAnswers: { court: 'In the Court of the Civil Judge, Lucknow',
-        suit_number: 'Original Suit No. 17 of 2031', ex_parte_ad_interim: true },
+        suit_number: 'Original Suit No. 17 of 2031', subject_matter: 'Invented plot 5',
+        act_restrained: 'Invented demolition', ex_parte_ad_interim: true },
       sections: fullSections({ urgency_and_ex_parte_relief: draft }) })
       const g = gateOf(m)
       expect(g.canExport).toBe(false)
@@ -593,12 +695,13 @@ describe('the export gate blocks empty prayer, affidavit and ex parte reasons, a
 
   it('blocks when court, suit number or a condition holds only invisible characters', () => {
     for (const bad of INVISIBLE) {
-      const forCourt = gateOf(matter({ docAnswers: { court: bad, suit_number: 'Original Suit No. 17 of 2031' } }))
+      const forCourt = gateOf(matter({ docAnswers: { court: bad, suit_number: 'Original Suit No. 17 of 2031',
+        subject_matter: 'Invented plot 5', act_restrained: 'Invented demolition' } }))
       expect(forCourt.canExport).toBe(false)
       expect(gateItem(forCourt, 'required_answer_missing')?.status).toBe('block')
       expect(gateItem(forCourt, 'required_answer_missing')?.detail).toEqual(['Court'])
       const forSuit = gateOf(matter({ docAnswers: { court: 'In the Court of the Civil Judge, Lucknow',
-        suit_number: bad } }))
+        suit_number: bad, subject_matter: 'Invented plot 5', act_restrained: 'Invented demolition' } }))
       expect(forSuit.canExport).toBe(false)
       expect(gateItem(forSuit, 'required_answer_missing')?.detail).toEqual(['Suit number and date of filing'])
     }
@@ -615,11 +718,12 @@ describe('the export gate blocks empty prayer, affidavit and ex parte reasons, a
 describe('boolean answers never satisfy a text question, and a heading prints only with content', () => {
   it('blocks a boolean answer to the required court and suit number questions', () => {
     for (const bad of [true, false]) {
-      const forCourt = gateOf(matter({ docAnswers: { court: bad, suit_number: 'Original Suit No. 17 of 2031' } }))
+      const forCourt = gateOf(matter({ docAnswers: { court: bad, suit_number: 'Original Suit No. 17 of 2031',
+        subject_matter: 'Invented plot 5', act_restrained: 'Invented demolition' } }))
       expect(forCourt.canExport).toBe(false)
       expect(gateItem(forCourt, 'required_answer_missing')?.detail).toEqual(['Court'])
       const forSuit = gateOf(matter({ docAnswers: { court: 'In the Court of the Civil Judge, Lucknow',
-        suit_number: bad } }))
+        suit_number: bad, subject_matter: 'Invented plot 5', act_restrained: 'Invented demolition' } }))
       expect(forSuit.canExport).toBe(false)
       expect(gateItem(forSuit, 'required_answer_missing')?.detail).toEqual(['Suit number and date of filing'])
     }
@@ -660,42 +764,52 @@ describe('the forum and High Court leftovers', () => {
 
   it('leaves every other definition as before except the notice and impleadment default answers', () => {
     const expected: Record<string, string> = {
-      petition: '5c3f3b7a2d6f7cd26748bb047f208ee8bc020ddac3000df95f5cd8dd9a7907c3',
+      // 1.58.0: the grounds section carries citesJudgments (next step asks for judgments before grounds).
+      petition: 'cf735d189abd76a8db71c18d54584f7e9c6719c4733a59633134a53829438eb5',
       stay: '107cc2ae274a74a8b4c1959ae5fa546cc9f50cc4c668dd8ec1314709ffc8a88b',
       // The six general applications took titleHeading (187a831c "Notice, counter affidavit, application and appeal
       // headings"), so each prints its own title as a heading in the body: the definition now carries titleHeading.
-      misc_application: '7c9943b24c2e4d2e4af27de9f4586b46e2801644816ef7e83e836c20a6c12533',
-      condonation_application: 'ddef5e603bca00264fbe7908363bc685d622e50ccaf366dafb03d3847330dcb5',
-      early_hearing_application: '5753f387c56bb3148b36b63eefa2aac088a1023ddf5320da22344831bf7ef25f',
-      amendment_application: 'af4aef3b8b23f45bca07932829c8da71ccf38cad60038d735ea9ae2aef359848',
-      substitution_application: '40b6d9e8cc582eab33e769895f43ea549ac7eb10caf32c914d81b88de53cc47e',
-      interim_relief_application: '403e32b8c98ce9cc71ff0f1c68dd53737f4f15b825125f05b7ea69396a295b74',
+      misc_application: '978b6659be1cce709ef81b8af662d87501b4f572f371fdd29b097c719021b3b0',
+      condonation_application: '3229abab8186a9fcf0bec7138dc262056f5b0efdd24e0ac13a2c18affafd59ee',
+      early_hearing_application: 'f6bab65210b908550185ac950657ca0813bb3b98c5c63ab0b93ce25e28de070e',
+      amendment_application: '9224a7ab04619890b5808639848aad496aa8d59d2c6d8fbdd21df10fd5cdac08',
+      substitution_application: 'e00f63e829a9fff6984c8c0b34667366c96ce771d040fe7ebbc3be7cc5b24aa7',
+      interim_relief_application: 'cb4d329306af97d566870b11126397a93387c76c2bc149e1383f8e50e5a834df',
       // Both notices and all four appeals took titleHeading and their new titles in 187a831c: LEGAL NOTICE, and MEMO
-      // OF APPEAL; the section 106 notice also carries notice_mode guidance from the same commit.
-      notice_tpa_106: 'c75142fefd46797869ec1a55cc1be10fc92cec13e565a6b07c3e279f5ce1b4d5',
-      // The section 138 notice prints its title (LEGAL NOTICE) as a heading in the body (titleHeading, 187a831c) and
-      // pre-fills its filed under answer from the type (FILED_UNDER_138, 021db5ad): both change its definition. The
-      // pin the join brought (f1926e02) lacked the pre-filled filed under answer and moved with neither change.
-      // The join with required dates (b493ae97) renamed its return memo date label to "Date of the bank's return memo".
-      notice_ni_138: '8c9afdd9f971756b6e526649279986f5a160962d54dddd514a3fc2c9b9b4c976',
-      // The three pleadings keep the joined plain-with-required-sections rule: each required section carries
-      // blocksWhenEmpty and printOnlyWithText (withRequiredSectionsHoldingText, pleadings.ts).
-      // Joined pieces: the verification is a clause without a number in the three pleadings, and a link to a
+      // OF APPEAL; the section 106 notice also carries notice_mode guidance from the same commit. Each notice's
+      // filed_under offers the section it is issued under as its screen default (73c69b0b), and the section 138
+      // notice gained cheque_amount and demand_amount in bde2abaa and pre-fills its filed under answer from the type
+      // (FILED_UNDER_138, 021db5ad). Both notices, all four appeals and the bail and impleadment applications mark
+      // filed_under required in the fix round. The join with required dates (b493ae97) renamed the section 138
+      // return memo date label to "Date of the bank's return memo". The three pleadings keep the joined
+      // plain-with-required-sections rule, the verification as a clause without a number, and a link to a
       // verification paragraph prints the blank and blocks the download (verification references).
-      replication: '7edb54f2c6a0caa7d5f174eceb3b5fd4c1a23bbd7ce37db86d57e59cd87574df',
-      rejoinder: '4042b69671ff9ecf48d31a5521677737f30de2f51154f2852be008bee92860c1',
+      // Re-taken: the section 106 notice now also pre-fills its filed under answer from its type (FILED_UNDER_106)
+      // and marks that answer as new drafts only (5bc837725, defaultAnswerInNewDraftsOnly).
+      notice_tpa_106: '92057ed3c4a0f8c0981a26c9a3d86c533d1b851f7847d3a1eddf061f416302ae',
+      // Re-taken at the join: the section 138 notice keeps release's pre-filled filed under answer beside the
+      // screen default and required mark from the newer branch, and the bank's return memo label.
+      notice_ni_138: 'fc05d714c3ca21abbb75e25e904757979314f5da33af9d4bcb67bd48b73f8d9c',
+      // Re-taken at the join: the newer branch's late-filing, new-facts and leave questions and its dotted
+      // numbering sit beside release's verification clause without a number.
+      replication: '19dddebeac30f83cad784f64f6c6660292af8fa41fdff337af6b896257794e04',
+      rejoinder: '690c45b3e8b6c12b06c74decbab4315a3eeba44896fee7df1cae78b7669a8905',
       evidence_affidavit: 'fb90a27d666d0632b205698b750ef35bd8f69e902b23695f066c2b22f39bb4e1',
-      first_appeal: 'f94acf0a93367f725fd7b127609a87c6b3d4152f717666864dbba51457223ff1',
-      second_appeal: 'bb3ae6386d85047167ed0e1e7fedd781d37869f2b6f1a6d0ba96aa0fca74220e',
-      fafo: 'b408550a0ac2f44031133d484bc4f7afbe538e4f34fafe3a9705ce5709cb5ab6',
-      special_appeal: 'e2391b96495bbb87c7ab7e4e1ea974d6b1acaeb37d41d51da1e06f92a003257a',
-      counter_affidavit: '69194dd8b6ef27ea3896e6cca7dada25ae89af889da5f6f7c91d7767f82bbf75',
+      // Re-taken: the order or decree under appeal question says the file does not print the answer.
+      // 1.58.0: grounds carry citesJudgments, filed_under is required, and the decree/order question carries guidance.
+      first_appeal: '04793bebfa29b28a45f3fdaa386833a1c92b59f39aa7c299339759d799bc0f85',
+      second_appeal: 'b16c40f07f8e6aa0af6517ea6147798e95aa68a87b517579a6dfce30140a1b85',
+      fafo: '8f1230f893aa7f0f4a2bb7050d70ae6e9e4131d8322f7deb9c21f656add8da8d',
+      special_appeal: 'd1845f19029e6cb603db5b9725cabd7fca3f57a3566f0f08a7043fd3be2e8d4a',
+      // Re-taken at the join: the dotted numbering of the newer branch beside release's verification clause.
+      counter_affidavit: '307344d33322a900fee5272a7a13cbcd7a70394eb7203449ec6833668e59927d',
       // other_party_application changed in piece q-implead: the lawyer asked for an editable Order I suggestion.
-      other_party_application: 'd6e92ca9d11d32b77f64e33d344ee09c17ae554d31c9c6caf0b4321bf6e267cd',
-      interim_order_application: '3270c91b623cc228d36c0adfe650af09112de07b2d2d86628d2b2d348c3b67cf',
+      other_party_application: '2c3eb0c62a857f9725b3a588946d89b3122f7576f1d589b08dfce4d92a33c837',
+      interim_order_application: '30f3dbca04b831eed65cc11709fae662e8533cbbd2f7bb17360239ff48d57ffd',
       // criminal_application changed in piece q-new-papers: d418e29b added custody guidance to affidavit_by.
-      criminal_application: 'c4e11cb355d4fe9edca74acaae25d333b6e02ad890c8412c0c2a7880c6562227',
-      writ_rejoinder_affidavit: 'b3370b891607240eded05b464dc526e04b1ef91630eb5561bff12050054765ab',
+      criminal_application: 'c81426d94a875dc8f4d9fbba9c3dcf88a8d7ad09fbc569cca5db515bf7c9294d',
+      // Re-taken at the join: the newer branch's late-filing question beside release's verification clause.
+      writ_rejoinder_affidavit: 'e7fc4bed80c0b131072d0037d493c5290defebd63be2b0321b26a667559098d3',
     }
     // The two notice hashes changed in piece notice-sender-label: each notice now carries the optional sender_label
     // question (defaultAnswer Sender), the decision to let the advocate choose the sender's word.

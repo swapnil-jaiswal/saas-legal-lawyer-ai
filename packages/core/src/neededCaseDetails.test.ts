@@ -12,9 +12,10 @@ describe('neededCaseDetailsFor', () => {
     expect(ALL_DEFINITIONS).toHaveLength(23)
   })
 
-  // Notices carry no cause title and no oath; appeals and the replication print no typed name of a deponent.
+  // Notices carry no cause title and no oath; appeals print no name of a deponent. A replication prints the deponent's
+  // name above DEPONENT (its plaintiff, or the typed detail).
   const NOTICES = ['notice_tpa_106', 'notice_ni_138']
-  const NO_DEPONENT = [...NOTICES, 'replication', 'first_appeal', 'second_appeal', 'fafo', 'special_appeal']
+  const NO_DEPONENT = [...NOTICES, 'first_appeal', 'second_appeal', 'fafo', 'special_appeal']
   // gf40: a bench is a High Court seat; no district or appellate court paper prints one, and the papers that ask
   // their own cause-title questions (court and suit number) ask no bench either.
   const NO_BENCH = ['replication', 'first_appeal', 'fafo']
@@ -56,8 +57,10 @@ describe('neededCaseDetailsFor', () => {
     for (const id of ['petition', 'stay']) {
       expect(neededCaseDetailsFor(id).map(({ field }) => field), id).toEqual(ALL_FIELDS)
     }
+    // A replication prints the deponent's name above DEPONENT (its plaintiff, or the typed detail), so the detail
+    // stays asked; only the bench has no line there. Combined with the unprinted list above.
     expect(neededCaseDetailsFor('replication').map(({ field }) => field))
-      .toEqual(ALL_FIELDS.filter((field) => field !== 'bench' && field !== 'deponent'))
+      .toEqual(ALL_FIELDS.filter((field) => field !== 'bench'))
   })
 
   it('keeps every field for an unknown or absent type', () => {

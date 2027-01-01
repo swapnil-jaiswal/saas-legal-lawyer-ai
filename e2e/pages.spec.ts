@@ -8,7 +8,7 @@
 import { readFile } from 'node:fs/promises';
 import { inflateRawSync } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
-import { addParty, NAME_A, NAME_B, signedInReady } from './fixtures/flow';
+import { addParty, NAME_A, NAME_B, openMore, signedInReady } from './fixtures/flow';
 import { readZipEntry } from '../apps/web/src/export/zip';
 
 const fakeGisScript = `
@@ -100,9 +100,15 @@ const openCourtFormats = async (page: Page) => {
 
 const download = async (page: Page): Promise<{ doc: string; styles: string }> => {
   await page.getByRole('tab', { name: 'Check and download', exact: true }).click();
-  const button = page.getByRole('button', { name: 'Download Word file' });
-  await expect(button).toBeEnabled();
-  const [file] = await Promise.all([page.waitForEvent('download'), button.click()]);
+  // A paper with open points offers "Download anyway", which asks once ("Yes, download anyway") before saving.
+  const direct = page.getByRole('button', { name: 'Download Word file' });
+  const anyway = page.getByRole('button', { name: 'Download anyway' });
+  await expect(direct.or(anyway)).toBeEnabled();
+  const [file] = await Promise.all([page.waitForEvent('download'), (async () => {
+    if (await direct.isVisible()) { await direct.click(); return; }
+    await anyway.click();
+    await page.getByRole('button', { name: 'Yes, download anyway' }).click();
+  })()]);
   const zip = new Uint8Array(await readFile(await file.path()));
   return { doc: (await entryText(zip, 'word/document.xml')) ?? '', styles: (await entryText(zip, 'word/styles.xml')) ?? '' };
 };
@@ -162,7 +168,9 @@ for (const width of [375, 1280]) {
       const first = await download(page);
       expect(first.doc).toMatch(/<w:pgMar[^>]*w:top="1134"/);
       expect(first.styles).toContain('<w:sz w:val="24"/>');
-      // The draft's page values sit behind the "Page settings of this draft" toggle on the check stage.
+      // The draft's page values sit behind the "Page settings of this draft" toggle, itself under "More checks and
+      // settings" on the check stage.
+      await openMore(page);
       const pageSettings = page.getByRole('button', { name: 'Page settings of this draft' });
       if ((await pageSettings.getAttribute('aria-expanded')) !== 'true') await pageSettings.click();
       await expect(page.getByLabel('Set of page values')).toHaveValue(/.+/);

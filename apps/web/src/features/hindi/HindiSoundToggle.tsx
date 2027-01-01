@@ -29,22 +29,22 @@ const styles = {
   // 24px is the smallest box that is comfortable to hit on a phone; the shared sheet asks for 20px.
   box: { width: 24, height: 24, margin: 0, flex: '0 0 auto' },
   label: { minWidth: 0, fontWeight: 600, overflowWrap: 'anywhere' },
-  state: { minWidth: 0, fontSize: 14, overflowWrap: 'anywhere' },
-  stateCompact: { minWidth: 0, fontSize: 14, overflowWrap: 'anywhere', whiteSpace: 'normal' },
-  note: { margin: '0 0 6px', maxWidth: '100%', fontSize: 14, overflowWrap: 'anywhere' },
-  example: { margin: '0 0 6px', maxWidth: '100%', fontSize: 14, overflowWrap: 'anywhere' },
+  state: { minWidth: 0, fontSize: '0.875rem', overflowWrap: 'anywhere' },
+  stateCompact: { minWidth: 0, fontSize: '0.875rem', overflowWrap: 'anywhere', whiteSpace: 'normal' },
+  note: { margin: '0 0 6px', maxWidth: '100%', fontSize: '0.875rem', overflowWrap: 'anywhere' },
+  example: { margin: '0 0 6px', maxWidth: '100%', fontSize: '0.875rem', overflowWrap: 'anywhere' },
   open: { margin: '0 8px 8px 0', minHeight: 44, padding: '8px 12px' },
   boxed: {
     maxWidth: '100%',
     minWidth: 0,
     overflowX: 'auto',
   },
-  table: { width: '100%', fontSize: 14 },
+  table: { width: '100%', fontSize: '0.875rem' },
   cell: { padding: '6px 10px', textAlign: 'left', verticalAlign: 'top', overflowWrap: 'anywhere' },
   head: { padding: '6px 10px', textAlign: 'left', verticalAlign: 'top', overflowWrap: 'anywhere' },
   rules: { margin: '10px 0 0', paddingInlineStart: 20, maxWidth: '100%' },
   rule: { margin: '0 0 6px', overflowWrap: 'anywhere' },
-  rulesTitle: { margin: '14px 0 4px', fontSize: 14, fontWeight: 600 },
+  rulesTitle: { margin: '14px 0 4px', fontSize: '0.875rem', fontWeight: 600 },
 } as const satisfies Record<string, CSSProperties>
 
 export const HindiSoundToggle: FC<HindiSoundToggleProps & { onConvert?: () => boolean; compact?: boolean }> = ({

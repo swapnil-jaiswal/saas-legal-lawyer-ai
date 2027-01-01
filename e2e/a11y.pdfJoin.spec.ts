@@ -58,6 +58,14 @@ const activeId = (page: Page): Promise<string> => page.evaluate<string>(
   `(() => { const el = document.activeElement; return el === null ? '' : (el.id || ''); })()`,
 );
 
+/** The one fold of the shorter Check and download screen: the join panel sits under it, closed at first. One press. */
+const openMore = async (page: Page): Promise<void> => {
+  const more = page.getByRole('button', { name: /^(More checks and settings|और जाँचें और सेटिंग)$/ });
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
+  await more.click();
+  await expect(more).toHaveAttribute('aria-expanded', 'true');
+};
+
 /** Doubles every element's computed text size (text-only zoom, not page zoom), measured before any change. */
 const doubleText = async (page: Page): Promise<void> => {
   await page.evaluate(`(() => {
@@ -116,6 +124,7 @@ for (const width of WIDTHS) {
     await addAnnexures(page);
     await openTab(page, 'Export');
     await expect(page.getByRole('heading', { name: 'Export', exact: true })).toBeVisible();
+    await openMore(page);
 
     const toggle = page.getByRole('button', { name: 'One PDF for e-filing' });
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
@@ -193,6 +202,7 @@ test('joined-PDF per-application controls in Hindi (1280px)', async ({ page }) =
   await expect(page.getByRole('tab', { name: 'सार', exact: true })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('tab', { name: 'जाँच और डाउनलोड', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'निर्यात', exact: true })).toBeVisible();
+  await openMore(page);
 
   const toggle = page.getByRole('button', { name: 'ई फाइलिंग के लिए एक पीडीएफ' });
   await toggle.click();

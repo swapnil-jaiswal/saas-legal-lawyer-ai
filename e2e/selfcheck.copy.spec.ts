@@ -112,9 +112,10 @@ test('self-check: one id twice in one section, the copy nobody checked still sto
   await expect(rows.nth(0).getByText('Checked by you, not by the app')).toBeVisible();
 
   // The export screen: the copy he checked no longer stops the file, the copy nobody checked still does. Before the
-  // fix this screen said the download was open and let a text no record had hashed go out.
+  // fix this screen said the download was open and let a text no record had hashed go out. On the shorter screen the
+  // blocked block stands in the open at the top of Check and download, its blocker list naming the status and place.
   await openTab(page, 'Export');
-  await expect(page.getByRole('list', { name: 'Export checks' })).toContainText('Blocked');
+  await expect(page.getByRole('list', { name: 'To fix before Download' })).toContainText('Blocked');
   await expect(page.getByText('Grounds, paragraph ii').first()).toBeVisible();
   await expect(page.getByRole('button', { name: 'Download Word file', exact: true })).toBeDisabled();
   await expectNoHorizontalScroll(page, 375, 'Export held at the second copy');

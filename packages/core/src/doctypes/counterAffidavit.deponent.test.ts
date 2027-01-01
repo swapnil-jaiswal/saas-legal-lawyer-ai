@@ -39,7 +39,7 @@ const textsOf = (doc: CaseDocument): string[] => doc.sections.flatMap((s) => s.b
 
 const counterAffidavit = (): MatterBodyV1 => ({
   ...emptyMatter(),
-  docTypeId: 'counter_affidavit',
+  docTypeId: 'counter_affidavit', paperLayout: 2,
   parties: [
     { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
     { id: 'r1', role: 'respondent', order: 1, name: 'Mirel Tandakar', aliases: [], description: '' },
@@ -62,6 +62,27 @@ describe('the counter affidavit opening', () => {
     expect(texts).toContain(opening)
     expect(texts.filter((text) => text === opening)).toHaveLength(1)
     expect(texts.indexOf(opening)).toBeLessThan(texts.indexOf('Preliminary submissions'))
+  })
+
+  it('names the one respondent as deponent with that row’s particulars when no deponent is typed', () => {
+    const m = counterAffidavit()
+    m.parties = m.parties.filter((party) => party.role !== 'deponent').map((party) => party.role === 'respondent'
+      ? { ...party, age: '44', parentage: 'son of Invented Father', address: '9 Invented Lane' } : party)
+    m.caseDetails = { place: 'Invented Town', date: '2031-04-05' }
+    const texts = textsOf(build(m))
+    const opening = 'I, Mirel Tandakar, aged about 44 years, son of Invented Father, resident of 9 Invented Lane, '
+      + 'the deponent, do hereby solemnly affirm and state as under:'
+    expect(texts).toContain(opening)
+  })
+
+  // An old draft (no paperLayout mark) keeps the live rule: no respondent is taken as the deponent.
+  it('leaves an old draft without the one respondent named as deponent', () => {
+    const m = counterAffidavit()
+    delete (m as { paperLayout?: unknown }).paperLayout
+    m.parties = m.parties.filter((party) => party.role !== 'deponent').map((party) => party.role === 'respondent'
+      ? { ...party, age: '44', parentage: 'son of Invented Father', address: '9 Invented Lane' } : party)
+    m.caseDetails = { place: 'Invented Town', date: '2031-04-05' }
+    expect(textsOf(build(m)).some((text) => text.startsWith('I, Mirel Tandakar, aged about '))).toBe(false)
   })
 
   it('stands above the para-wise reply when the preliminary submissions have no text', () => {

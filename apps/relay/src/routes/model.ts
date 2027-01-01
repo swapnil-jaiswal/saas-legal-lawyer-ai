@@ -25,7 +25,7 @@ import type { DocTypeId, SectionKey } from '@arzi/core/doctype'
 // spends a draft. Nothing here is browser code: every file under doctypes/ imports only types.
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index'
 import { buildRegistry } from '@arzi/core/doctypeRegistry'
-import type { ModelSectionId, PromptMatter, PromptSection } from '@arzi/core/matter'
+import type { ModelSectionId, PaperSides, PromptMatter, PromptSection } from '@arzi/core/matter'
 import { paperKeyOf } from '@arzi/core/period'
 import { usageSnapshot } from '@arzi/core/quota'
 import { reserveInputTokens, utf8Bytes } from '@arzi/core/reserve'
@@ -91,6 +91,25 @@ const isPromptMatter = (value: unknown): value is PromptMatter =>
   && (value.impugnedOrder === null || isObject(value.impugnedOrder))
   && isObject(value.stay) && typeof value.stay.sought === 'boolean'
   && typeof value.stay.interimRelief === 'string'
+  // The app's own side words are optional (an older open tab sends none); when present they must be exactly shaped.
+  && (value.paperSides === undefined || isPaperSides(value.paperSides))
+
+/** One side word: a short plain string of letters and marks, spaces, dot, hyphen or apostrophe, never padded or bracketed. */
+const PLAIN_SIDE_WORD = /^[\p{L}\p{M}][\p{L}\p{M} .'-]*$/u
+const MAX_SIDE_WORD_CHARS = 64
+const isPlainSideWord = (value: unknown): value is string =>
+  typeof value === 'string' && value.length <= MAX_SIDE_WORD_CHARS && PLAIN_SIDE_WORD.test(value) && value === value.trim()
+
+/** A side's word for one person and for several: exactly the two keys one and many, each a plain side word. */
+const isPaperSideWords = (value: unknown): boolean =>
+  isObject(value) && Object.keys(value).length === 2 && Object.keys(value).every((key) => key === 'one' || key === 'many')
+  && isPlainSideWord(value.one) && isPlainSideWord(value.many)
+
+/** The paper's two sides: exactly petitioner and respondent, each with its own plain words for one and for several. */
+const isPaperSides = (value: unknown): value is PaperSides =>
+  isObject(value) && Object.keys(value).length === 2
+  && Object.keys(value).every((key) => key === 'petitioner' || key === 'respondent')
+  && isPaperSideWords(value.petitioner) && isPaperSideWords(value.respondent)
 
 const isPromptSection = (value: unknown): value is PromptSection =>
   isObject(value) && isSectionId(value.sectionId) && Array.isArray(value.paragraphs)

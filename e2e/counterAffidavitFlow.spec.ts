@@ -76,7 +76,8 @@ const answerQuestions = async (page: Page): Promise<void> => {
 
 /** Enters the bare facts, lets the fake model extract them after the preview, and confirms the fact. */
 const enterFacts = async (page: Page, world: World): Promise<void> => {
-  await openStep(page, 'The order and the facts');
+  // A counter affidavit answers a petition: its order step is named for the petition and the facts (EntrySteps labelKeyOf).
+  await openStep(page, 'The petition and the facts');
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
   await page.getByRole('button', { name: 'Check what will be sent' }).click();
   const sheet = page.getByRole('dialog');
@@ -128,13 +129,16 @@ const setBasis = async (card: Locator, label: 'Personal knowledge' | 'Records' |
   await expect(select).toHaveValue(BASIS_VALUES[label] ?? '');
 };
 
-/** The Export tab's checks list and its one Download button. */
-const exportScreen = async (page: Page): Promise<{ checks: Locator; download: Locator }> => {
+/** The Export tab's checks section and its one Download button, named for each state of the paper. */
+const exportScreen = async (page: Page): Promise<{ checks: Locator; plain: Locator; anyway: Locator }> => {
   await openTab(page, 'Export');
   await expect(page.getByRole('heading', { name: 'Export', exact: true })).toBeVisible();
   return {
-    checks: page.getByRole('list', { name: 'Export checks' }),
-    download: page.getByRole('button', { name: 'Download Word file', exact: true }),
+    // The checks list itself is drawn only while something needs fixing; the section that holds it is always drawn.
+    checks: page.locator('section[aria-labelledby="doctype-checks-heading"]'),
+    // A hard block shows the plain button; open points on a released paper show "Download anyway".
+    plain: page.getByRole('button', { name: 'Download Word file', exact: true }),
+    anyway: page.getByRole('button', { name: 'Download anyway', exact: true }),
   };
 };
 
@@ -178,7 +182,8 @@ test('a counter affidavit draft drafts its sections, blocks until its verificati
   let screen = await exportScreen(page);
   await expect(screen.checks).toContainText('Blocked');
   await expect(screen.checks).toContainText('its verification is empty');
-  await expect(screen.download).toBeDisabled();
+  await expect(screen.plain).toBeDisabled();
+  await expect(screen.anyway).toHaveCount(0);
 
   // Draft the verification, type the advocate's own verification paragraph naming the deponent and the paragraph of
   // each section it verifies, and state its basis.
@@ -196,8 +201,15 @@ test('a counter affidavit draft drafts its sections, blocks until its verificati
   // The block is cleared: the checks have no blocked row and the download is allowed.
   screen = await exportScreen(page);
   await expect(screen.checks).not.toContainText('Blocked');
-  await expect(screen.download).toBeEnabled();
-  const [file] = await Promise.all([page.waitForEvent('download'), screen.download.click()]);
+  // The drafted sections are not approved yet, so the paper still stands open: the deliberate "Download anyway".
+  await expect(screen.plain).toHaveCount(0);
+  await expect(screen.anyway).toBeEnabled();
+  const [file] = await Promise.all([page.waitForEvent('download'), (async () => {
+    await screen.anyway.click();
+    const ask = page.getByRole('region', { name: 'Download anyway?' });
+    await expect(ask).toBeVisible();
+    await ask.getByRole('button', { name: 'Yes, download anyway' }).click();
+  })()]);
   expect(file.suggestedFilename()).toMatch(/\.docx$/);
   for (const part of NAME_PARTS) expect(file.suggestedFilename()).not.toContain(part);
 
@@ -217,9 +229,10 @@ test('a counter affidavit draft drafts its sections, blocks until its verificati
   expect(text).toContain('VERIFICATION');
   expect(text).toContain('DEPONENT');
   // The two narrative sections print their paragraphs in one continuous run: preliminary submissions 1, the
-  // para-wise reply 2, the numbers the verification cites.
-  expect(text).toContain(`Preliminary submissions1 ${NAME_A}`);
-  expect(text).toContain(`Para-wise reply to the writ petition2 ${NAME_A}`);
+  // para-wise reply 2, the numbers the verification cites. A new draft prints its numbering with the template's
+  // marks, "1." and "2.", where the bare number stood before.
+  expect(text).toContain(`Preliminary submissions1. ${NAME_A}`);
+  expect(text).toContain(`Para-wise reply to the writ petition2. ${NAME_A}`);
   // The verification clause typed by the advocate sits between the VERIFICATION heading and the DEPONENT line.
   const verificationText = text.slice(text.lastIndexOf('VERIFICATION'), text.lastIndexOf('DEPONENT'));
   expect(verificationText).toContain(`I, ${NAME_B}, the respondent above named`);

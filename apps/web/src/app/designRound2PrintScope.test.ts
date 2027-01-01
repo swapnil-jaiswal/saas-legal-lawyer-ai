@@ -130,6 +130,12 @@ describe('the annexure print rules are scoped to their own class hooks', () => {
     expect(notesPrint[0]).toContain('.export-pane > section.card.notes-before-download');
   });
 
+  it('keeps the 20 px print gap for a check card that stands directly under the export pane (the 1.58 layout note)', () => {
+    const css = read('features/export/checkDownload.css');
+    const print = mediaBodyOf(css, '@media print {');
+    expect(print).toMatch(/\.export-pane > section\.card:not\(\.fold\) \{\s*margin-bottom:\s*20px !important;\s*\}/);
+  });
+
   it('puts the class hooks on the two panels', () => {
     expect(read('features/export/AnnexureWarningsPanel.tsx')).toContain('className="card annexure-warnings"');
     const check = read('features/export/AnnexureCheckPanel.tsx');

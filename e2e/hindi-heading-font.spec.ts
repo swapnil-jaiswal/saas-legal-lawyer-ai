@@ -25,7 +25,6 @@ const enterMatter = async (page: Page, world: World): Promise<void> => {
   await openStep(page, 'Questions about the case');
   await expect(page.getByRole('heading', { name: 'The interview' })).toBeVisible();
   await page.getByRole('button', { name: 'Not applicable' }).first().click();
-  await page.getByRole('button', { name: 'Next topic' }).click();
   await openStep(page, 'The order and the facts');
   await page.getByRole('button', { name: 'Check what will be sent' }).click();
   await expect(sheet).toBeVisible();
@@ -81,6 +80,12 @@ test('Hindi headings use the serif Devanagari face on screen and the paper/print
   // The face is optional (font-display), so a browser may leave it out when it comes late. The page asks for it here,
   // so the checks below read whether the face and its file are there and not how fast this computer is.
   await page.evaluate(`document.fonts.load('16px "Arzi Serif Devanagari"', 'देय').then(() => document.fonts.ready).then(() => true)`);
+  // Wait for the heading face itself: document.fonts.ready can resolve before the lazy face is requested.
+  await expect
+    .poll(() => page.evaluate<boolean>(
+      "Array.from(document.fonts).some((f) => f.family.includes('Arzi Serif Devanagari') && f.status === 'loaded')",
+    ), { message: 'the Arzi Serif Devanagari face reaches loaded' })
+    .toBe(true);
 
   const heading = await styleOf(page, 'h1');
   expect(heading.fontFamily, 'the page heading names the serif heading stack').toContain('Arzi Serif');
@@ -123,4 +128,57 @@ test('Hindi headings use the serif Devanagari face on screen and the paper/print
   const printPageHeading = await styleOf(page, 'h1.draft-header__title');
   expect(printPageHeading.fontFamily, 'page heading in print keeps the old stack').toBe(OLD_SERIF);
   await page.emulateMedia({ media: 'screen' });
+});
+
+test('a slow heading face leaves the Hindi heading readable in the fallback face until the face arrives', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await fakeWorld(page);
+  const fontResponses: string[] = [];
+  page.on('response', (response) => {
+    if (response.url().includes('/fonts/noto-serif-devanagari.woff2') && response.status() === 200) fontResponses.push(response.url());
+  });
+  await page.route('**/fonts/noto-serif-devanagari.woff2', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    await route.continue();
+  });
+  await page.goto('/');
+  await signIn(page);
+  await openSettings(page);
+  await page.getByRole('radiogroup', { name: 'Interface language' }).getByLabel('हिन्दी').check();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'hi');
+
+  const readHeading = () => page.evaluate<{ text: string; fontFamily: string; width: number; height: number; status: string; check: boolean }>(`(() => {
+    const h1 = document.querySelector('h1');
+    const box = h1.getBoundingClientRect();
+    const faces = Array.from(document.fonts).filter((f) => f.family.includes('Arzi Serif Devanagari'));
+    return {
+      text: h1.textContent,
+      fontFamily: getComputedStyle(h1).fontFamily,
+      width: box.width,
+      height: box.height,
+      status: faces.length === 0 ? 'missing' : faces.map((f) => f.status).join(','),
+      check: document.fonts.check('16px "Arzi Serif Devanagari"', 'देय'),
+    };
+  })()`);
+
+  const early = await readHeading();
+  expect(early.text).toBe('सेटिंग्स');
+  expect(early.fontFamily).toContain('Arzi Serif Devanagari');
+  expect(early.fontFamily).toContain('Arzi Sans');
+  expect(early.width, 'the heading is laid out while the face loads').toBeGreaterThan(0);
+  expect(early.height, 'the heading is laid out while the face loads').toBeGreaterThan(0);
+  expect(early.status, 'the delayed face has not loaded yet').not.toBe('loaded');
+  expect(early.check, 'the delayed face is not available yet').toBe(false);
+
+  // The face is font-display: optional, so on a slow page the browser may keep the fallback and never fetch it. Ask for
+  // it here, so that the arrival of the face is checked every time and not only when the browser chose to fetch it.
+  await page.evaluate(`(() => { void document.fonts.load('600 16px "Arzi Serif Devanagari"', 'देय'); })()`);
+  await expect
+    .poll(async () => (await readHeading()).status, { message: 'the Arzi Serif Devanagari face reaches loaded' })
+    .toBe('loaded');
+  const late = await readHeading();
+  expect(late.text).toBe(early.text);
+  expect(late.fontFamily).toBe(early.fontFamily);
+  expect(late.check, 'document.fonts.check finds the face once it has arrived').toBe(true);
+  expect(fontResponses.length, 'the committed font file came over the network').toBeGreaterThan(0);
 });

@@ -427,7 +427,7 @@ const runReadingNow = async (args: RunReadingArgs, deps: RunReadingDeps,
 
   // A summary or a review sends every part in page order and then one join; a follow-up sends the one part it picked.
   const collect = async (): Promise<{ ok: true; output: unknown; truncated: boolean; stopped?: ReadingStopped;
-      unsent?: PlaceRef[] }
+      unsent?: PlaceRef[]; joinHeld?: boolean }
     | { ok: false; outcome: RunReadingOutcome }> => {
     if (task === 'followup') {
       return once({
@@ -514,7 +514,9 @@ const runReadingNow = async (args: RunReadingArgs, deps: RunReadingDeps,
       if (holdsName(forwarded, effective)) {
         dropPending(store, docId, task, signature)
         const points = outputs.flatMap((one) => (isRecord(one) && Array.isArray(one['points']) ? one['points'] as unknown[] : []))
-        return { ok: true, output: { points }, truncated: true }
+        // The guard stopped the join: the parts read are kept and the result says so in its own words, never as a
+        // cut-off answer.
+        return { ok: true, output: { points }, truncated: true, joinHeld: true }
       }
       const joined = await once({
         task: 'reading_join',
@@ -585,6 +587,11 @@ const runReadingNow = async (args: RunReadingArgs, deps: RunReadingDeps,
     // incomplete stays set: headings of the parts never read must say so on screen, in the copied text and in Word.
     // The screen itself shows the stop notice instead of the cut-off line.
     return { ok: true, result: { ...result, incomplete: true, stopped: answered.stopped } as ReadingResult, followUps }
+  }
+  if (answered.joinHeld === true) {
+    // incomplete stays set (headings without a point were not assessed); joinHeld names the guard stop, so the
+    // screen, the copied text and Word say the join was held back, never that the answer was cut off.
+    return { ok: true, result: { ...result, incomplete: true, joinHeld: true } as ReadingResult, followUps }
   }
   if (!answered.truncated) return { ok: true, result, followUps }
   return { ok: true, result: { ...result, incomplete: true } as ReadingResult, followUps }

@@ -34,19 +34,23 @@ const maskProps = {
 }
 
 describe('side words on the screens', () => {
-  it('names an appeal Appellant and Respondent and a suit paper Plaintiff and Defendant in English and Hindi', () => {
+  it('names an appeal Appellant and Respondent, a replication and a suit paper Plaintiff and Defendant in English and Hindi', () => {
     for (const id of ['first_appeal', 'second_appeal', 'fafo', 'special_appeal']) {
       expect(en(roleLabelKeyFor('petitioner', id)), id).toBe('Appellant')
       expect(en(roleLabelKeyFor('respondent', id)), id).toBe('Respondent')
       expect(hi(roleLabelKeyFor('petitioner', id)), id).toBe('अपीलार्थी')
       expect(hi(roleLabelKeyFor('respondent', id)), id).toBe('प्रतिवादी')
     }
-    for (const id of ['replication', 'evidence_affidavit']) {
+    for (const id of ['replication', 'evidence_affidavit', 'injunction_application']) {
       expect(en(roleLabelKeyFor('petitioner', id)), id).toBe('Plaintiff')
       expect(en(roleLabelKeyFor('respondent', id)), id).toBe('Defendant')
       expect(hi(roleLabelKeyFor('petitioner', id)), id).toBe('वादी')
       expect(hi(roleLabelKeyFor('respondent', id)), id).toBe('प्रतिवादी')
     }
+    expect(en(roleLabelKeyFor('petitioner', 'replication'))).toBe('Plaintiff')
+    expect(en(roleLabelKeyFor('respondent', 'replication'))).toBe('Defendant')
+    expect(hi(roleLabelKeyFor('petitioner', 'replication'))).toBe('वादी')
+    expect(hi(roleLabelKeyFor('respondent', 'replication'))).toBe('प्रतिवादी')
     expect(en(roleLabelKeyFor('petitioner', 'injunction_application'))).toBe('Plaintiff')
     expect(en(roleLabelKeyFor('respondent', 'injunction_application'))).toBe('Defendant')
     expect(hi(roleLabelKeyFor('petitioner', 'injunction_application'))).toBe('वादी')

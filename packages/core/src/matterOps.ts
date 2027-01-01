@@ -61,7 +61,7 @@ const KNOWN_KEYS: ReadonlySet<string> = new Set([
   'templateId', 'kind', 'version', 'entryMode', 'impugnedOrder', 'bareFacts', 'reliefSought', 'stay', 'parties',
   'facts', 'chronology', 'annexures', 'interview', 'sections', 'questions', 'earlierProceedingRefs', 'authorities',
   'confirmations', 'caseDetails', 'annexureNumberUsed', 'docTypeId', 'dateValues', 'fieldValues', 'draftLanguage', 'draftNumerals',
-  'groundsNumbering', 'applicationSides', 'sample',
+  'groundsNumbering', 'applicationSides', 'sample', 'oneBasis',
   'docAnswers', 'filingChecks', 'stayFilingChecks', 'diary', 'selfChecks',
 ])
 
@@ -422,6 +422,9 @@ const parseSections = (value: unknown, errors: string[]): Partial<Record<Section
               ? null
               : readEnum(paragraph.basis, `${at}.revisions[${index}].paragraphs[${pIndex}].basis`,
                 ['personal_knowledge', 'records', 'legal_advice'] as const, errors, 'records'),
+            // An explicit "not set" stays apart from a paragraph never touched, so it survives save and reload and
+            // still blocks beside a draft-wide basis. An empty stored text reads as the same explicit choice.
+            ...(paragraph.basis === '' || paragraph.basisNotSet === true ? { basisNotSet: true as const } : {}),
             // The mark of the advocate's own words (paragraphEdit.ts). A mark this build does not know is dropped
             // here and never refuses the draft, and a paragraph without one adds no key, so its body is as it was.
             ...(paragraph.editedBy === 'advocate' ? { editedBy: 'advocate' as const } : {}),
@@ -625,6 +628,9 @@ export const parseMatterBody: ParseMatterBodyFn = (body) => {
   // Absent on an older draft, whose side words stay Petitioner and Respondent; a damaged value is dropped.
   if (isOneOf(body.applicationSides, ['applicant'] as const)) matter.applicationSides = body.applicationSides
   if (isSampleMatter(body)) matter.sample = true
+  // The draft-wide basis (oneBasis.ts). Absent on every older draft, which keeps its paragraph-by-paragraph rule;
+  // a damaged value is dropped and never refuses the draft.
+  if (isOneOf(body.oneBasis, ['personal_knowledge', 'records', 'legal_advice'] as const)) matter.oneBasis = body.oneBasis
   // The ticks are read by the ids every shipped checklist names, whatever paper type they belong to: a tick either
   // paper type does not show stays in the matter, never shown or counted. The stay application of a petition draft
   // keeps its own ticks in its own field, so a tick of one file never shows on the other.

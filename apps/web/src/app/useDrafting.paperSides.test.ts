@@ -36,7 +36,7 @@ const draft = (sectionId: string, revs: number): SectionDraft => ({
 
 const build = (m: MatterBodyV1, docType: string, sectionId: string, instruction: string | null = null) =>
   buildDocRequest({ matter: m, matterId: 'd1', docType, sectionId, instruction, requestId: 'r-1',
-    passageText: () => null });
+    today: '2026-12-31', passageText: () => null });
 
 const sectionOf = (id: string): string => {
   const definition = ALL_DEFINITIONS.find((entry) => entry.id === id)!;
@@ -59,7 +59,7 @@ const PAPERS: readonly { id: string; en: [string, string]; hi: [string, string] 
   { id: 'substitution_application', en: ['Applicant(s)', 'Opposite party(ies)'], hi: ['आवेदक(गण)', 'प्रत्यर्थी(गण)'] },
   { id: 'criminal_application', en: ['Applicant(s)', 'Opposite party'], hi: ['आवेदक(गण)', 'प्रत्यर्थी'] },
   { id: 'injunction_application', en: ['Plaintiff', 'Defendant'], hi: ['वादी', 'प्रतिवादी'] },
-  { id: 'replication', en: ['Plaintiff', 'Defendant'], hi: ['वादी', 'प्रतिवादी'] },
+  { id: 'replication', en: ['Plaintiff(s)', 'Defendant(s)'], hi: ['वादी(गण)', 'प्रतिवादी(गण)'] },
   { id: 'evidence_affidavit', en: ['Plaintiff', 'Defendant'], hi: ['वादी', 'प्रतिवादी'] },
 ];
 
@@ -129,7 +129,7 @@ describe('the side-words row of a paper that names its own sides', () => {
     expect(request.matter.parties.map((party) => party.role)).toEqual(['sender', 'addressee']);
   });
 
-  it('sends the 8bb921a8 bytes for petition, stay, an old notice whose title prints Petitioner and Respondent, and every old draft, both languages, first draft and redrafts', () => {
+  it('sends the same bytes for petition, stay, an old notice whose title prints Petitioner and Respondent, and every old draft of the other papers, both languages, first draft and redrafts', () => {
     const sha = (value: unknown): string => createHash('sha256').update(JSON.stringify(value)).digest('hex');
     const cases: readonly { id: string; sectionId?: string; over?: Partial<MatterBodyV1> }[] = [
       { id: 'petition' },
@@ -172,6 +172,8 @@ describe('the side-words row of a paper that names its own sides', () => {
   });
 });
 
+// Retaken at the 1.58.0 join on the fixed test day 2026-12-31: the 1.57.1 bytes plus 1.58.0's new-draft rows and the
+// demand amount an old draft follows from the cheque amount (see noticeQuestions.test.ts).
 const BASE_BYTES: string[] = [
   'petition|en|0|7008c23e0df49103157ee9e1c1765016f6ede1f515d4e1bf607847ab66636f7d',
   'petition|en|1|91eeadc08d6307a6c0ba5639bba3ab7adf7dd1b51e555c449ec8aff4bf39c017',

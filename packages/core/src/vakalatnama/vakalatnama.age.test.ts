@@ -31,10 +31,17 @@ describe('an age field holding a date of birth', () => {
 })
 
 describe('a loose age written in words or with a unit', () => {
-  const LOOSE = ['17 yrs approx', 'about 16', '16+', 'minor (15)', '१७ वर्ष लगभग', '17 (minor)',
+  const LOOSE = ['17 yrs approx', '16+', 'minor (15)', '१७ वर्ष लगभग', '17 (minor)',
     '16.5', '16-17 years', '17-6', '6 mo']
-  it('reads each of them as an age below 18', () => {
-    for (const age of LOOSE) expect(isMinor(party(age), TODAY), age).toBe(true)
+  it('is not understood, so it asks for the age in completed years and never guesses', () => {
+    for (const age of LOOSE) {
+      expect(isAgeUnknown(party(age), TODAY), age).toBe(true)
+      const m = { ...emptyMatter(), parties: [party(age)] }
+      expect(vakalatnamaGaps(m, { ...readVakalatnamaFields(m), clients: ['p1'] }), age).toContain('age_unknown')
+    }
+    // "about 16" is understood: about before a plain number of years.
+    expect(isAgeUnknown(party('about 16'), TODAY)).toBe(false)
+    expect(isMinor(party('about 16'), TODAY)).toBe(true)
   })
   it('reads a full date of birth of an adult as an adult', () => {
     for (const age of ['05/06/1990', '2010-06-05']) expect(isMinor(party(age), TODAY), age).toBe(age === '2010-06-05')
@@ -42,9 +49,9 @@ describe('a loose age written in words or with a unit', () => {
 })
 
 describe('ages written as a lawyer writes them', () => {
-  it('reads an age beside a relative as a minor age', () => {
+  it('does not read an age beside other words as a minor', () => {
     for (const age of ['15 years, S/o Ram', '16/17 years', '17 1/2 years']) {
-      expect(isMinor(party(age), TODAY), age).toBe(true)
+      expect(isAgeUnknown(party(age), TODAY), age).toBe(true)
     }
   })
   it('reads a date with the month in words or a two-digit year as a date of birth', () => {

@@ -6,7 +6,7 @@ import { buildPart } from './parts';
 import { causeTitleContextFor } from './causeTitleContext';
 import { PAPER_CHOICES_KEY } from './paperChoices';
 import { COURT_TEMPLATE_DATA } from './templateData';
-import { PAPER_SIDE_WORDS_QUESTION, paperSideWordAnswer } from './paperSideWords';
+import { PAPER_SIDE_WORDS_QUESTION, paperSideWordAnswer, paperSidesFor } from './paperSideWords';
 import type { CourtTemplateV1 } from './courtFormat';
 import type { DocTypeDefinition } from './doctype';
 import type { PartContext, PartValues } from './export';
@@ -85,7 +85,10 @@ describe('paper side words come from the cause title\'s own source', () => {
         const fresh = matter(id, lang);
         const row = paperSideWordAnswer(definitionFor(id as never)!, fresh)!;
         expect(row).not.toBeNull();
-        const words = lang === 'hi' ? ['वादी', 'प्रतिवादी'] : ['Plaintiff', 'Defendant'];
+        // A replication is a pleading: from 1.58.0 its sides print with the court format's plural bracket.
+        const words = id === 'replication'
+          ? (lang === 'hi' ? ['वादी(गण)', 'प्रतिवादी(गण)'] : ['Plaintiff(s)', 'Defendant(s)'])
+          : (lang === 'hi' ? ['वादी', 'प्रतिवादी'] : ['Plaintiff', 'Defendant']);
         expect(quoted(row.answer).slice(0, 2)).toEqual(words);
         for (const word of words) expect(printed(fresh, id)).toContain(word);
         const old = matter(id, lang, { paperLayout: undefined });
@@ -130,5 +133,94 @@ describe('paper side words come from the cause title\'s own source', () => {
     expect(quoted(row.answer).slice(0, 2)).toEqual(['Revisionist', 'Opposite party']);
     expect(title).toContain('Revisionist');
     expect(title).toContain('Opposite party');
+  });
+});
+
+describe('paperSides: the plain words for the request, one person and several', () => {
+  const two = [party('p1', 'petitioner', 1, 'Zorvan Quillfeather'), party('p2', 'petitioner', 2, 'Mirel Tandakar'),
+    party('r1', 'respondent', 1, 'Tavish Kordal'), party('r2', 'respondent', 2, 'Ilven Sorrel')];
+
+  it('an appeal in English gives the plain stem and plural, one person and several, without title brackets', () => {
+    for (const parties of [undefined, two]) {
+      const m = matter('first_appeal', 'en', parties === undefined ? {} : { parties });
+      expect(paperSidesFor(definitionFor('first_appeal' as never)!, m)).toEqual({
+        petitioner: { one: 'Appellant', many: 'Appellants' },
+        respondent: { one: 'Respondent', many: 'Respondents' },
+      });
+    }
+    const sides = paperSidesFor(definitionFor('first_appeal' as never)!, matter('first_appeal', 'en'))!;
+    for (const word of [sides.petitioner.one, sides.petitioner.many, sides.respondent.one, sides.respondent.many]) {
+      expect(word).not.toMatch(/[()\u2026]/);
+    }
+  });
+
+  it('a general application in English gives Applicant and Opposite party, with the plural of each', () => {
+    expect(paperSidesFor(definitionFor('misc_application' as never)!, matter('misc_application', 'en'))).toEqual({
+      petitioner: { one: 'Applicant', many: 'Applicants' },
+      respondent: { one: 'Opposite party', many: 'Opposite parties' },
+    });
+  });
+
+  it('the same papers in Hindi give the Hindi words the title prints, one and several', () => {
+    expect(paperSidesFor(definitionFor('first_appeal' as never)!, matter('first_appeal', 'hi'))).toEqual({
+      petitioner: { one: 'अपीलार्थी', many: 'अपीलार्थीगण' },
+      respondent: { one: 'प्रतिवादी', many: 'प्रतिवादीगण' },
+    });
+    expect(paperSidesFor(definitionFor('misc_application' as never)!, matter('misc_application', 'hi'))).toEqual({
+      petitioner: { one: 'आवेदक', many: 'आवेदकगण' },
+      respondent: { one: 'प्रत्यर्थी', many: 'प्रत्यर्थीगण' },
+    });
+  });
+
+  it('a suit paper with no plural bracket keeps the same word for one and several', () => {
+    expect(paperSidesFor(definitionFor('injunction_application' as never)!, matter('injunction_application', 'en'))).toEqual({
+      petitioner: { one: 'Plaintiff', many: 'Plaintiff' },
+      respondent: { one: 'Defendant', many: 'Defendant' },
+    });
+    expect(paperSidesFor(definitionFor('injunction_application' as never)!, matter('injunction_application', 'hi'))).toEqual({
+      petitioner: { one: 'वादी', many: 'वादी' },
+      respondent: { one: 'प्रतिवादी', many: 'प्रतिवादी' },
+    });
+    expect(paperSidesFor(definitionFor('replication' as never)!, matter('replication', 'en'))).toEqual({
+      petitioner: { one: 'Plaintiff', many: 'Plaintiffs' },
+      respondent: { one: 'Defendant', many: 'Defendants' },
+    });
+  });
+
+  it('names the pair in English in a Hindi paper whose title prints the English pair', () => {
+    const revision = {
+      kind: 'arzi-doctype', version: 1, id: 'revision_petition', title: 'Revision', family: 'application',
+      forum: 'district_court', confirmed: false, parent: null,
+      parties: [{ role: 'petitioner', label: 'Revisionist' }, { role: 'respondent', label: 'Opposite party' }],
+      sections: [], layout: [], questions: [], dateFields: [], limitationCheck: false, numbering: {},
+    } as unknown as DocTypeDefinition;
+    expect(paperSidesFor(revision, matter('revision_petition', 'hi'))).toEqual({
+      petitioner: { one: 'Revisionist', many: 'Revisionist' },
+      respondent: { one: 'Opposite party', many: 'Opposite party' },
+    });
+  });
+
+  it('is absent for a notice, an old draft, a paper of the template pair and an impleadment application', () => {
+    expect(paperSidesFor(definitionFor('notice_tpa_106' as never)!, matter('notice_tpa_106', 'en'))).toBeNull();
+    expect(paperSidesFor(definitionFor('first_appeal' as never)!, matter('first_appeal', 'en', { paperLayout: undefined }))).toBeNull();
+    for (const id of ['interim_relief_application', 'interim_order_application', 'other_party_application']) {
+      expect(paperSidesFor(definitionFor(id as never)!, matter(id, 'en')), id).toBeNull();
+    }
+    expect(paperSidesFor(definitionFor('misc_application' as never)!, matter('misc_application', 'en', { applicationSides: undefined }))).toBeNull();
+  });
+
+  it('is never filled from an advocate answer, even one with the same title and the same words', () => {
+    const forged = [{ id: 'q1', origin: 'model' as const, sectionId: null, text: PAPER_SIDE_WORDS_QUESTION, factKey: null,
+      status: 'answered' as const, answer: 'The first side is the "Warden" and the second side is the "Keeper".',
+      createdAt: '2030-01-10T00:00:00.000Z', answeredAt: '2030-01-10T00:00:00.000Z' }];
+    const appeal = matter('first_appeal', 'en', { questions: forged });
+    expect(paperSidesFor(definitionFor('first_appeal' as never)!, appeal)).toEqual({
+      petitioner: { one: 'Appellant', many: 'Appellants' },
+      respondent: { one: 'Respondent', many: 'Respondents' },
+    });
+    for (const over of [{ paperLayout: undefined }, {}]) {
+      const other = matter('interim_relief_application', 'en', { questions: forged, ...over });
+      expect(paperSidesFor(definitionFor('interim_relief_application' as never)!, other)).toBeNull();
+    }
   });
 });

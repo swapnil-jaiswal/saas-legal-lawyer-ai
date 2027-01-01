@@ -66,7 +66,7 @@ const openQuestions = async (page: Page) => {
 /** Types the answers this document type asks for on the Questions step. */
 const answerQuestions = async (
   page: Page,
-  values: { court?: string; suitNumber?: string; filedUnder?: string },
+  values: { court?: string; suitNumber?: string; filedUnder?: string; subjectMatter?: string; actRestrained?: string },
 ): Promise<void> => {
   const panel = await openQuestions(page);
   if (values.court !== undefined) {
@@ -80,6 +80,16 @@ const answerQuestions = async (
     const suit = panel.getByLabel('Suit number and date of filing', { exact: true });
     await suit.fill(values.suitNumber);
     await expect(suit).toHaveValue(values.suitNumber);
+  }
+  if (values.subjectMatter !== undefined) {
+    const subject = panel.getByLabel('What is the property or subject matter?', { exact: true });
+    await subject.fill(values.subjectMatter);
+    await expect(subject).toHaveValue(values.subjectMatter);
+  }
+  if (values.actRestrained !== undefined) {
+    const act = panel.getByLabel('What act is to be restrained?', { exact: true });
+    await act.fill(values.actRestrained);
+    await expect(act).toHaveValue(values.actRestrained);
   }
   if (values.filedUnder !== undefined) {
     const filed = panel.getByLabel(FILED_UNDER_LABEL, { exact: true });
@@ -155,12 +165,18 @@ const expectDownloadBlocked = async (page: Page) => {
   return page.getByRole('list', { name: 'Export checks' });
 };
 
-/** Clicks Download and returns the word/document.xml of the saved .docx. */
+/** Clicks the deliberate Download (open points stand: the drafted sections are unapproved) and returns the document.xml. */
 const downloadDocumentXml = async (page: Page): Promise<string> => {
   await openTab(page, 'Export');
-  const download = page.getByRole('button', { name: 'Download Word file', exact: true });
+  const download = page.getByRole('button', { name: 'Download anyway', exact: true });
+  await expect(page.getByRole('button', { name: 'Download Word file', exact: true })).toHaveCount(0);
   await expect(download).toBeEnabled();
-  const [file] = await Promise.all([page.waitForEvent('download'), download.click()]);
+  const [file] = await Promise.all([page.waitForEvent('download'), (async () => {
+    await download.click();
+    const ask = page.getByRole('region', { name: 'Download anyway?' });
+    await expect(ask).toBeVisible();
+    await ask.getByRole('button', { name: 'Yes, download anyway' }).click();
+  })()]);
   expect(file.suggestedFilename()).toMatch(/\.docx$/);
   const bytes = new Uint8Array(await readFile(await file.path()));
   const xml = await readDocxPart(bytes, 'word/document.xml');
@@ -186,6 +202,9 @@ test('an injunction application walks from a new draft to a downloaded Word file
   await expect(panel.getByRole('note').filter({ hasText: PROVISION_HINT })).toBeVisible();
   await expect(panel.getByLabel('Court', { exact: true })).toHaveValue('');
   await expect(panel.getByLabel('Suit number and date of filing', { exact: true })).toHaveValue('');
+
+  // The two new-draft questions of 1.58 are answered first, so only Court and the suit number are in play.
+  await answerQuestions(page, { subjectMatter: 'Invented plot 7 in the revenue village', actRestrained: 'raising a wall across the lane' });
 
   await enterPartiesAndFacts(page, world);
   await draftSections(page, SECTIONS);
@@ -267,7 +286,8 @@ for (const condition of necessaryConditions) {
     await signIn(page);
 
     await openInjunctionDraft(page, `Invented injunction missing ${condition.key}`);
-    await answerQuestions(page, { court: COURT_LINE, suitNumber: SUIT_NUMBER });
+    await answerQuestions(page, { court: COURT_LINE, suitNumber: SUIT_NUMBER,
+      subjectMatter: 'Invented plot 7 in the revenue village', actRestrained: 'raising a wall across the lane' });
     await enterPartiesAndFacts(page, world);
     await draftSections(page, SECTIONS.filter((section) => section.title !== condition.title));
 

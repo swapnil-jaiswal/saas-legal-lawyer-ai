@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import {
-  expectNoHorizontalScroll, fakeWorld, openStep, openTab, showDrafts, signIn, waitForPdfFilesRead,
+  expectNoHorizontalScroll, fakeWorld, openMore, openStep, openTab, showDrafts, signIn, waitForPdfFilesRead,
 } from './fixtures/flow';
 
 const buildPdf = async (words: readonly string[]): Promise<Buffer> => {
@@ -46,6 +46,7 @@ test('makes a paper-only application packet and blocks an appeal impugned order 
   // 1. A petition at 375 px: add a stay application paper that no annexure names, choose its file and make both PDFs.
   await createDraft(page, 'Invented paper only filing', false);
   await openTab(page, 'Check and download');
+  await openMore(page);
   const panel = page.getByRole('region', { name: 'One PDF for e-filing' });
   await page.getByRole('button', { name: 'One PDF for e-filing' }).click();
   await panel.getByLabel('One PDF per application').check();
@@ -84,6 +85,7 @@ test('makes a paper-only application packet and blocks an appeal impugned order 
   await page.getByLabel('This is the impugned order or decree').first().check();
   await page.getByLabel('Filed with', { exact: true }).first().selectOption({ label: 'Condonation of delay' });
   await openTab(page, 'Check and download');
+  await openMore(page);
   const appealPanel = page.getByRole('region', { name: 'One PDF for e-filing' });
   await page.getByRole('button', { name: 'One PDF for e-filing' }).click();
   await appealPanel.getByLabel('One PDF per application').check();

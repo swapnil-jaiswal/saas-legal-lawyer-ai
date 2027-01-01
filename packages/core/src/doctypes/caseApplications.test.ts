@@ -49,7 +49,7 @@ describe('the two applications', () => {
     expect(d.parties).toEqual([{ role: 'petitioner', label: 'Petitioner' }, { role: 'respondent', label: 'Respondent' },
       { role: 'other_person', label: 'Person to be added' }])
     expect(d.questions.map((q) => [q.key, q.label, q.kind ?? 'text', q.required ?? false])).toEqual([
-      ['filed_under', 'Filed under (section, order or rule, and the Act)', 'text', false],
+      ['filed_under', 'Filed under (section, order or rule, and the Act)', 'text', true],
       ['main_case', 'In which pending case is this application filed?', 'text', true],
       ['made_by_new_party', 'Is the person to be added making this application?', 'yes_no', false],
       ['added_as', 'Is the person to be added as a petitioner or as a respondent?', 'text', true],
@@ -70,7 +70,7 @@ describe('the two applications', () => {
       ['grounds_to_vacate', 'Why should the order be vacated or changed?', 'text', false],
       ['urgency', 'What harm does the order cause while it stands?', 'text', false],
     ])
-    expect(d.questions.find((q) => q.key === 'urgency')?.interviewKey).toBe('urgency')
+    expect(d.questions.find((q) => q.key === 'urgency')?.interviewKey).toBeNull()
     expect(d.dateFields).toEqual([
       { key: 'interim_order_date', label: 'Date of the interim order', required: true },
       { key: 'copy_given_date', label: 'Date a copy of this application was given to the other side', required: false },

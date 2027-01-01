@@ -54,6 +54,9 @@ export interface DraftMeta {
   versions: Record<DeviceId, number>; // version vector: device id to the number of saves made on that device
   revision: number;             // always equals the sum of versions (+1 on every save); for display and listing only
   deleted: boolean;             // tombstone for sync
+  // The small answer the start screen's one card line needs, stored with the draft when it is saved (kind and count,
+  // never party names and never the whole draft). Absent on drafts saved before it or with no body read.
+  nextSummary?: import('./nextStep').NextSummary;
 }
 export interface DraftRecord { schemaVersion: 1; meta: DraftMeta; body: Record<string, unknown> } // body: {} before entry, then MatterBodyV1
 export interface Limits {

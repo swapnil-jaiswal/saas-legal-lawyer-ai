@@ -90,12 +90,13 @@ describe('a month counted from the end of a short month', () => {
   it('does so for the complaint too, whose month runs from the cause of action', () => {
     // Received 12 February 2026: the 15 days end on the 27th and the cause of action is 28 February.
     const by = (today: string) => step({ notice_received_date: '2026-02-12' }, 'complaint_by', today)
-    expect(by('2026-03-28')).toMatchObject({ day: '2026-03-28', disputedUntil: '2026-03-30', status: 'near' })
+    expect(by('2026-03-28')).toMatchObject({ day: '2026-03-28', disputedUntil: '2026-03-31', status: 'near' })
     expect(by('2026-03-29').status).toBe('disputed')
     expect(by('2026-03-30').status).toBe('disputed')
-    expect(by('2026-03-31').status).toBe('passed')
-    expect(step({ notice_received_date: '2026-02-12' }, 'complaint_from', '2026-03-30').status).toBe('ahead')
-    expect(step({ notice_received_date: '2026-02-12' }, 'complaint_from', '2026-03-31').status).toBe('closed')
+    expect(by('2026-03-31').status).toBe('disputed')
+    expect(by('2026-04-01').status).toBe('passed')
+    expect(step({ notice_received_date: '2026-02-12' }, 'complaint_from', '2026-03-31').status).toBe('ahead')
+    expect(step({ notice_received_date: '2026-02-12' }, 'complaint_from', '2026-04-01').status).toBe('closed')
   })
   it('names none when both readings agree, or the count does not start at a month end', () => {
     expect(step({ cheque_date: '2026-01-31' }, 'present').disputedUntil).toBeNull()

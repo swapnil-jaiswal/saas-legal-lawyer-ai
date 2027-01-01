@@ -69,13 +69,13 @@ const controlStyle: CSSProperties = {
   width: '100%',
   minWidth: 0,
   padding: '6px 8px',
-  fontSize: 16,
+  fontSize: '1rem',
   overflowWrap: 'anywhere',
 };
 
 const labelStyle: CSSProperties = {
   display: 'block',
-  fontSize: 14,
+  fontSize: '0.875rem',
   marginBottom: 4,
   overflowWrap: 'anywhere',
   wordBreak: 'break-word',
@@ -90,7 +90,7 @@ const primaryButtonStyle: CSSProperties = {
   gap: 6,
   width: 'auto',
   padding: '6px 10px',
-  fontSize: 15,
+  fontSize: '0.9375rem',
 };
 
 const quietButtonStyle: CSSProperties = {
@@ -98,7 +98,7 @@ const quietButtonStyle: CSSProperties = {
   cursor: 'pointer',
 };
 
-const headingStyle: CSSProperties = { fontSize: 15, fontWeight: 600, margin: '0 0 6px' };
+const headingStyle: CSSProperties = { fontSize: '0.9375rem', fontWeight: 600, margin: '0 0 6px' };
 
 // Decision 23: the Questions and Contradictions headings read alike: section-title, the same size and a line icon
 // of the same size beside them.
@@ -216,9 +216,11 @@ const OpenQuestion = ({
   number,
   focusInitially = false,
   revealNonce = 0,
+  docType,
   onAnswer,
   onDismiss,
 }: {
+  docType: string | undefined;
   group: QuestionGroup;
   /** The question's place in the open list, for the Dictate button's name. */
   number: number;
@@ -256,7 +258,7 @@ const OpenQuestion = ({
     if (value === '') pendingAnswers.delete(key);
     else pendingAnswers.set(key, value);
   };
-  const sections = group.sectionIds.map((sectionId) => sectionName(t, sectionId)).join(', ');
+  const sections = group.sectionIds.map((sectionId) => sectionName(t, sectionId, docType)).join(', ');
 
   const groupIds = (): string[] => group.questions.map((question) => question.id);
 
@@ -437,6 +439,7 @@ export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onD
   }, [focusAfter]);
 
   const groups = visibleOpenGroups(questions, matter);
+  const docType = matter?.docTypeId ?? undefined;
   const open = firstGroups(groups);
   const folded = restGroups(groups);
   const sections = foldedBySection(folded);
@@ -458,7 +461,7 @@ export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onD
     : t(headKey, { count: totalOpen, needed: neededCount, optional: totalOpen - neededCount });
   const sectionLabel = (sectionId: string | null, count: number): string => sectionId === null
     ? t('interview.other_section_questions', { count })
-    : t('interview.section_questions', { section: sectionName(t, sectionId), count });
+    : t('interview.section_questions', { section: sectionName(t, sectionId, docType), count });
   // The limit counts every question of the matter, answered or dismissed ones included.
   const used = questions.length;
   const left = limit ? limit.total - used : 0;
@@ -514,13 +517,13 @@ export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onD
           <OpenQuestion key={group.question.id} group={group} number={index + 1}
             focusInitially={group.questions.some((question) => question.id === revealQuestionId)}
             revealNonce={revealQuestionNonce}
-            onAnswer={onAnswer} onDismiss={onDismiss} />
+            docType={docType} onAnswer={onAnswer} onDismiss={onDismiss} />
         ))}
       </ul>
 
       {sections.map((section) => {
         const sectionLabelText = section.sectionId === null ? t('interview.other_section_label')
-          : sectionName(t, section.sectionId);
+          : sectionName(t, section.sectionId, docType);
         const sectionKey = section.sectionId ?? '';
         const leadsHere = revealKey !== null && closedReveal !== revealKey
           && section.groups.some((group) => group.questions.some((question) => question.id === revealQuestionId));
@@ -551,7 +554,7 @@ export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onD
                     <OpenQuestion key={group.question.id} group={group} number={foldedNumbers.get(group.key) ?? 1}
                       focusInitially={leadsHere && group.questions.some((question) => question.id === revealQuestionId)}
                       revealNonce={revealQuestionNonce}
-                      onAnswer={onAnswer} onDismiss={onDismiss} />
+                      docType={docType} onAnswer={onAnswer} onDismiss={onDismiss} />
                   ))}
                 </ul>
                 <button

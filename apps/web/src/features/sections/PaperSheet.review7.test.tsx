@@ -149,10 +149,11 @@ describe('PaperSheet: approval and the one primary', () => {
     expect(screen.getByRole('button', { name: 'Approve Grounds' })).not.toHaveClass('btn-primary');
   });
 
-  it('makes the drafting button the one primary when nothing waits for approval', () => {
+  it('makes the drafting button plain when nothing waits for approval, so the header next line is the one primary', () => {
     setup({ sections: { synopsis: drafted('synopsis', ['A short synopsis.'], 'approved') }, onApprove: vi.fn() });
     const next = screen.getByRole('button', { name: 'Draft the next section: Grounds' });
-    expect(primaries()).toEqual([next]);
+    expect(next).not.toHaveClass('btn-primary');
+    expect(primaries()).toEqual([]);
   });
 
   it('names the way from a drafted section to its card "Change this section", never "Redraft"', async () => {

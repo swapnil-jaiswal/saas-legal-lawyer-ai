@@ -38,6 +38,10 @@ describe('a section out of date at the download', () => {
         { timeout: 5000 });
       await userEvent.click(screen.getByRole('tab', { name: 'Check and download' }));
       const sentence = await screen.findByText('This section is out of date: a fact changed.', {}, { timeout: 5000 });
+      // On a petition the notes are folded behind their count on the shorter Check and download screen: open the
+      // fold to read them. A document type screen keeps its notes open, with no fold.
+      const fold = screen.queryByRole('button', { name: /^\d+ notes?$/ });
+      if (fold !== null && fold.getAttribute('aria-expanded') === 'false') await userEvent.click(fold);
       const row = sentence.closest('li')!;
       expect(row.textContent).toContain(title);
       await userEvent.click(within(row).getByRole('button', { name: `Edit ${title}` }));

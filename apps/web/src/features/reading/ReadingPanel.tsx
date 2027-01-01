@@ -8,6 +8,7 @@ import type { ChangeEvent, CSSProperties, FC, ReactElement } from 'react'
 import type { ReadFailure, ReadDocument, MaskedPage, PlaceRef } from '@arzi/core/reading/contract'
 import { MAX_FOCUS_CHARS, MAX_DOCUMENT_BYTES, READING_PART_MAX_BYTES, READING_PART_MAX_CHARS, READING_REFERENCE_MAX_CHARS } from '@arzi/core/reading/contract'
 import { planParts } from '@arzi/core/reading/docMask'
+import { leftOutRefs, unreadRefs } from '@arzi/core/reading/pageText'
 import { utf8Bytes } from '@arzi/core/reserve'
 import type { MaskMap } from '@arzi/core/masking'
 import { previewMask } from '@arzi/core/masking'
@@ -34,11 +35,11 @@ const headRowStyle: CSSProperties = {
   marginBottom: 8,
 }
 
-const headingStyle: CSSProperties = { fontSize: 18, margin: 0, display: 'inline-flex', alignItems: 'center', gap: 6 }
+const headingStyle: CSSProperties = { fontSize: '1.125rem', margin: 0, display: 'inline-flex', alignItems: 'center', gap: 6 }
 
 const fieldStyle: CSSProperties = { ...panelStyle, marginBottom: 16 };
 
-const labelStyle: CSSProperties = { display: 'block', fontSize: 14, marginBottom: 4 }
+const labelStyle: CSSProperties = { display: 'block', fontSize: '0.875rem', marginBottom: 4 }
 
 const controlStyle: CSSProperties = {
   boxSizing: 'border-box',
@@ -46,7 +47,7 @@ const controlStyle: CSSProperties = {
   width: '100%',
   minWidth: 0,
   // 16px keeps mobile browsers from zooming in when the field takes focus.
-  fontSize: 16,
+  fontSize: '1rem',
   padding: '10px 12px',
   minHeight: 44,
 }
@@ -56,7 +57,7 @@ const buttonStyle: CSSProperties = {
   maxWidth: '100%',
   minHeight: 44,
   padding: '10px 16px',
-  fontSize: 16,
+  fontSize: '1rem',
   // Long words wrap instead of pushing the page sideways on a narrow screen.
   whiteSpace: 'normal',
 }
@@ -93,11 +94,11 @@ const regionStyle: CSSProperties = {
   marginBottom: 16,
 }
 
-const regionHeadingStyle: CSSProperties = { fontSize: 16, margin: '0 0 8px', display: 'flex', alignItems: 'center', gap: 6 }
+const regionHeadingStyle: CSSProperties = { fontSize: '1rem', margin: '0 0 8px', display: 'flex', alignItems: 'center', gap: 6 }
 
 const pageItemStyle: CSSProperties = { ...panelStyle, margin: '0 0 12px' }
 
-const pageLabelStyle: CSSProperties = { fontSize: 14, fontWeight: 600, margin: '0 0 4px' }
+const pageLabelStyle: CSSProperties = { fontSize: '0.875rem', fontWeight: 600, margin: '0 0 4px' }
 
 // Masked text keeps its line breaks and wraps inside the panel: a long masked name must not widen the page.
 const maskedTextStyle: CSSProperties = {
@@ -403,9 +404,9 @@ export function ReadingPanel({
     if (shown !== null) sentRef.current?.focus()
   }, [shown])
 
-  const unread: readonly PlaceRef[] = doc === null ? [] : doc.pages.filter((page) => page.status !== 'read').map((page) => page.ref)
-  const refUnread: readonly PlaceRef[] = refDoc === null ? []
-    : refDoc.pages.filter((page) => page.status !== 'read').map((page) => page.ref)
+  const unread: readonly PlaceRef[] = doc === null ? [] : unreadRefs(doc)
+  const refUnread: readonly PlaceRef[] = task === 'review' && refDoc !== null ? unreadRefs(refDoc) : []
+  const refLeftOut: readonly PlaceRef[] = task === 'review' && refDoc !== null ? leftOutRefs(refDoc) : []
   const overLimit = doc !== null && doc.pages.length > maxPages
   const refOverLimit = task === 'review' && refDoc !== null && refDoc.pages.length > maxPages
   // A second paper that was chosen and could not be read is not the same as no second paper: Preview and Confirm
@@ -735,6 +736,11 @@ export function ReadingPanel({
                   {refUnread.length > 0 ? (
                     <p className="callout callout--warn" style={lineStyle}>
                       {t(refUnread.length === 1 ? 'reading.unread' : 'reading.unread_many', { places: placesText(t, refUnread) })}
+                    </p>
+                  ) : null}
+                  {refLeftOut.length > 0 ? (
+                    <p className="callout callout--warn" style={lineStyle}>
+                      {t('reading.ref_left_out', { places: placesText(t, refLeftOut) })}
                     </p>
                   ) : null}
                   {refOverLimit ? (

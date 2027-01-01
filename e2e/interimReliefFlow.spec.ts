@@ -182,7 +182,8 @@ test('an interim relief application draft blocks until its affidavit basis and F
 
   let screen = await exportScreen(page);
   await expect(screen.checks).toContainText('Blocked');
-  await expect(screen.checks).toContainText('its verification is empty');
+  await expect(screen.checks).toContainText('Basis of sworn paragraphs');
+  await expect(screen.checks).toContainText('has no basis');
   await expect(screen.checks).toContainText('Filed under');
   await expect(screen.download).toBeDisabled();
 
@@ -198,14 +199,27 @@ test('an interim relief application draft blocks until its affidavit basis and F
   await expect(screen.checks).not.toContainText('its verification is empty');
   await expect(screen.download).toBeDisabled();
 
-  // Answer Filed under on the Brief; the last block clears and the download is allowed.
+  // Answer Filed under on the Brief; the last block clears and the download is allowed. The drafted sections are
+  // still unapproved, so the paper still stands open: the screen offers the deliberate "Download anyway", which asks
+  // once ("Download anyway?") and then downloads on "Yes, download anyway".
   await openTab(page, 'Brief');
   await openStep(page, 'Questions about the case');
   await page.getByLabel('Filed under (section, order or rule, and the Act)').fill(FILED_UNDER);
   screen = await exportScreen(page);
-  await expect(screen.checks).not.toContainText('Blocked');
-  await expect(screen.download).toBeEnabled();
-  const [file] = await Promise.all([page.waitForEvent('download'), screen.download.click()]);
+  await expect(page.getByRole('list', { name: 'To fix before Download' })).toHaveCount(0);
+  await expect(page.getByText('Blocked', { exact: true })).toHaveCount(0);
+  await expect(screen.download).toHaveCount(0);
+  const anyway = page.getByRole('button', { name: 'Download anyway', exact: true });
+  await expect(anyway).toBeEnabled();
+  const [file] = await Promise.all([
+    page.waitForEvent('download'),
+    (async () => {
+      await anyway.click();
+      const ask = page.getByRole('region', { name: 'Download anyway?' });
+      await expect(ask).toBeVisible();
+      await ask.getByRole('button', { name: 'Yes, download anyway' }).click();
+    })(),
+  ]);
   expect(file.suggestedFilename()).toMatch(/\.docx$/);
   for (const part of NAME_PARTS) expect(file.suggestedFilename()).not.toContain(part);
 

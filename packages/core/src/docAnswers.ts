@@ -4,6 +4,7 @@ import { catalogueHindi, hindiTitleVariant } from './hindiPrint';
 import { translate } from './i18n';
 import { suitCourtAnswerText } from './civilCourts';
 import { isNewPaperLayout } from './paperLayout';
+import type { MatterBodyV1 } from './matter';
 
 export type DocAnswer = string | boolean;
 export type DocAnswers = Readonly<Record<string, DocAnswer>>;
@@ -11,10 +12,50 @@ export type DocAnswers = Readonly<Record<string, DocAnswer>>;
 /** The language a screen reads in. */
 export type ScreenLanguage = 'en' | 'hi';
 
+/** True when this draft must answer the question: some questions are asked of new drafts only. */
+export const questionRequired = (question: Pick<DocQuestion, 'required' | 'requiredInNewDraftsOnly'>,
+  matter: Pick<MatterBodyV1, 'paperLayout'>): boolean =>
+  question.required === true && (question.requiredInNewDraftsOnly !== true || isNewPaperLayout(matter));
+
 /** One answer this draft holds for a question of its document type, or undefined when it holds none. */
 export const docAnswerOf = (answers: DocAnswers | undefined, key: string): DocAnswer | undefined => {
   if (answers === undefined || !Object.hasOwn(answers, key)) return undefined;
   return answers[key];
+};
+
+/**
+ * The answer a question box shows: its own stored answer (even an emptied one), else the typed answer of the
+ * question it follows, else its pre-filled wording, else undefined. A screen default is not stored, so the box
+ * never shows it for a draft that does not hold it.
+ */
+export const docQuestionAnswerOf = (question: DocQuestion, answers: DocAnswers | undefined): DocAnswer | undefined => {
+  const own = docAnswerOf(answers, question.key);
+  if (own !== undefined) return own;
+  if (question.defaultFromAnswer !== undefined) {
+    const from = docAnswerOf(answers, question.defaultFromAnswer);
+    if (typeof from === 'string' && from.trim() !== '') return from;
+  }
+  return question.defaultAnswer;
+};
+
+/**
+ * The answer a drafting request carries: its stored answer, else the typed answer of the question it follows, else
+ * its pre-filled default; screen-only values stay out.
+ */
+const docSentAnswerOf = (question: DocQuestion, answers: DocAnswers | undefined,
+  newPaperLayout: boolean): DocAnswer | undefined => {
+  const own = docAnswerOf(answers, question.key);
+  if (own !== undefined) return own;
+  if (question.defaultFromAnswer !== undefined) {
+    const from = docAnswerOf(answers, question.defaultFromAnswer);
+    if (typeof from === 'string' && from.trim() !== '') return from;
+  }
+  // A question with a screen default is offered in the box and saved with a new draft; its property-only default
+  // (a notice's provision filled from its type) stays out of a new draft's request until it is saved. An old draft
+  // had no screen default and keeps the live rule: its property default is sent as it was.
+  if (question.screenDefault !== undefined
+    && (newPaperLayout || question.defaultAnswerInNewDraftsOnly === true)) return undefined;
+  return question.defaultAnswer;
 };
 
 /** True when the catalogue holds a non-blank word for this key in the language asked. */
@@ -100,6 +141,9 @@ export const titleHeadingPrintsFor = (definition: DocTypeDefinition, matter?: { 
   definition.titleHeading === true
   && (definition.id !== 'evidence_affidavit' || (matter !== undefined && isNewPaperLayout(matter)));
 
+/** True when a question's own condition holds, or when it has none: an answer to a question that is not shown is no answer. */
+export const questionShown = (question: DocQuestion, answers: DocAnswers | undefined): boolean =>
+  question.showWhen === undefined || docAnswerOf(answers, question.showWhen.question) === question.showWhen.answer;
 /** The first title variant whose yes/no question is answered with its own answer, or null when none is selected. */
 export const matchingTitleVariant = (definition: DocTypeDefinition,
   answers: DocAnswers | undefined): DocTitleVariant | null => {
@@ -132,10 +176,11 @@ export const provisionWithoutBlank = (value: string, newPaperLayout = true): str
  * questions.
  */
 export const docAnswerLines = (definition: DocTypeDefinition,
-  answers: DocAnswers | undefined): { question: string; answer: string }[] => {
+  answers: DocAnswers | undefined, newPaperLayout = true): { question: string; answer: string }[] => {
   const lines: { question: string; answer: string }[] = [];
   for (const question of definition.questions ?? []) {
-    const value = docAnswerOf(answers, question.key) ?? question.defaultAnswer;
+    if (!questionShown(question, answers)) continue;
+    const value = docSentAnswerOf(question, answers, newPaperLayout);
     if (value === undefined) continue;
     const text = typeof value === 'boolean' ? (value ? 'Yes' : 'No')
       : (question.kind === 'court' ? suitCourtAnswerText(value) : value).trim();
@@ -156,7 +201,7 @@ export const docAnswerFreeTexts = (definition: DocTypeDefinition, answers: DocAn
   interview: readonly { key: string; answer: string }[] = []): string[] => {
   const out = interview.map((entry) => entry.answer).filter((answer) => answer.trim() !== '');
   for (const question of definition.questions ?? []) {
-    if (question.kind === 'yes_no') continue;
+    if (question.kind === 'yes_no' || question.notAName === true || !questionShown(question, answers)) continue;
     const value = docAnswerOf(answers, question.key);
     if (typeof value === 'string' && value.trim() !== '') out.push(value);
   }

@@ -5,6 +5,8 @@ import type { DocTypeId } from '@arzi/core/doctype';
 import { COURT_TEMPLATES, DEFAULT_TEMPLATE, PAPER_OPTIONS } from '@arzi/core/template';
 import { DEFAULT_COURT_TEMPLATE_ID, DELHI_HC_COURT_TEMPLATE_ID } from '@arzi/core/templateData';
 import type { CourtTemplateId } from '@arzi/core/templateData';
+import { definitionFor } from '@arzi/core/buildDocument';
+import type { DocTypeDefinition } from '@arzi/core/doctype';
 import { translate } from '@arzi/core/i18n';
 import type { T } from '../../contractNext';
 import type { NewDraftFormProps } from '../../contract';
@@ -43,11 +45,21 @@ const panelStyle: CSSProperties = {
   paddingBottom: 96,
 };
 const actionsStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 };
+// The new-paper sheet keeps its Create row at the foot of the visible sheet, under the scrolling fields.
+const stickyActionsStyle: CSSProperties = {
+  position: 'sticky',
+  bottom: 0,
+  zIndex: 1,
+  background: 'var(--card)',
+  borderTop: '1px solid var(--line)',
+  padding: '12px 0',
+  marginTop: 4,
+};
 const cancelStyle: CSSProperties = {
   boxSizing: 'border-box',
   minHeight: 44,
   padding: '10px 16px',
-  fontSize: 16,
+  fontSize: '1rem',
   background: 'none',
   border: 'none',
   color: 'var(--accent)',
@@ -59,7 +71,7 @@ const fieldStyle: CSSProperties = { marginBottom: 12, minWidth: 0 };
 
 // A whole-pixel line box, so every control this form holds is a whole number of pixels tall: a fraction left here
 // moves everything below it, and a browser then scrolls a field below it a fraction past the top edge.
-const labelStyle: CSSProperties = { display: 'block', fontSize: 14, lineHeight: '20px', marginBottom: 4 };
+const labelStyle: CSSProperties = { display: 'block', fontSize: '0.875rem', lineHeight: '20px', marginBottom: 4 };
 
 const controlStyle: CSSProperties = {
   boxSizing: 'border-box',
@@ -67,7 +79,7 @@ const controlStyle: CSSProperties = {
   width: '100%',
   minWidth: 0,
   padding: '6px 8px',
-  fontSize: 16,
+  fontSize: '1rem',
 };
 
 // The radio of a 56 px row (item 11): the whole row is the label, so a thumb anywhere on it chooses the row.
@@ -97,6 +109,15 @@ const choiceFor = (docType: DocTypeId | undefined, offered: readonly string[]): 
   if (docType === 'petition' && offered.includes('petition')) return 'petition';
   if (docType === 'stay' && offered.includes('stay')) return 'stay';
   return 'other';
+};
+
+// A paper shows the court choice when the High Court template changes its printed text: its cause title or stay
+// title comes from the template. A notice has no court line and a paper with its own cause-title questions prints
+// the answers it was given, so the choice is hidden there.
+const courtChangesPaper = (definition: DocTypeDefinition): boolean => {
+  if (definition.causeTitleQuestions !== undefined) return false;
+  return definition.layout.some((slot) => slot.kind === 'part'
+    && (slot.part === 'cause_title' || slot.part === 'stay_title'));
 };
 
 // The controls a modal panel keeps Tab inside.
@@ -253,9 +274,11 @@ export const NewDraftForm = ({
   // advocate picks one it is the saved drafting language, so a Hindi default is never silently overridden.
   const [ownLanguage, setOwnLanguage] = useState<'en' | 'hi' | null>(null);
   const draftLanguage = ownLanguage ?? defaultDraftLanguage;
-  // The court template of a writ petition, Lucknow Bench to begin with. Stay and other documents keep no court choice.
+  // The court template of a paper whose printed text depends on it, Lucknow Bench to begin with; a notice and a
+  // paper with its own court answers keep no court choice.
   const [courtTemplate, setCourtTemplate] = useState<CourtTemplateId>(defaultCourt ?? DEFAULT_COURT_TEMPLATE_ID);
-  const showCourt = docType === undefined || docType === 'petition';
+  const chosenDefinition = docType === undefined ? null : definitionFor(docType);
+  const showCourt = docType === undefined || (chosenDefinition !== null && courtChangesPaper(chosenDefinition));
   // F1: the ticks and roles of the tick list. A change of paper type starts them again and keeps the typed title.
   // Each party starts on the role shown in its row: a stored role that was never chosen starts as "Role not chosen",
   // so carryChoiceReady can refuse to go on while a ticked party is left there.
@@ -305,9 +328,11 @@ export const NewDraftForm = ({
   const setNamed = setSize === undefined || setSize === 'custom' ? null : setSize;
   const setOwnSize = setPaper?.paper !== undefined && setSize === 'custom' ? setPaper.paper : null;
   // No radio can stand for a set's own size, so none is shown as chosen until the advocate picks one.
-  // The court chosen sets the paper the draft starts on: Delhi High Court prints on A4, the Lucknow default on legal.
-  const courtPaper = (showCourt ? COURT_TEMPLATES.find((tpl) => tpl.id === courtTemplate)?.defaultPaperSize : undefined)
-    ?? defaultPaperSize;
+  // The court chosen sets the paper the draft starts on: Delhi High Court prints on A4, the Lucknow default on the
+  // given default paper.
+  const courtPaper = (showCourt && courtTemplate !== DEFAULT_COURT_TEMPLATE_ID
+    ? COURT_TEMPLATES.find((tpl) => tpl.id === courtTemplate)?.defaultPaperSize
+    : undefined) ?? defaultPaperSize;
   const shownPaper: PaperSize | null = ownPaper ?? setNamed ?? (setOwnSize === null ? courtPaper : null);
   // What the draft is made on: the pick, else the set's named paper, else the standard paper (a set's own size is
   // carried by the copy of the set itself, so the draft's meta keeps the paper it was handed).
@@ -399,7 +424,7 @@ export const NewDraftForm = ({
     <form className="new-draft-sheet__form" onSubmit={handleSubmit} style={{ boxSizing: 'border-box', maxWidth: '100%', marginBottom: 20, padding: 0, display: 'flex', flexDirection: 'column', gap: 0, minWidth: 0 }}>
       {carry === undefined ? null : (
         <div style={{ ...fieldStyle, marginBottom: 16 }}>
-          <h2 ref={carryHeadingRef} tabIndex={-1} style={{ margin: '0 0 6px', fontSize: 20, lineHeight: '28px' }}>{t('new_paper.heading')}</h2>
+          <h2 ref={carryHeadingRef} tabIndex={-1} style={{ margin: '0 0 6px', fontSize: '1.25rem', lineHeight: '28px' }}>{t('new_paper.heading')}</h2>
           <p className="muted" style={{ margin: 0, fontSize: 'var(--small-text, 13px)', lineHeight: '20px' }}>
             {t('new_paper.intro')}
           </p>
@@ -414,6 +439,13 @@ export const NewDraftForm = ({
           style={controlStyle}
           type="text"
           value={title}
+          onFocus={(event) => {
+            // The source title comes prefilled: select it whole so typing replaces it, without taking the first
+            // focus off the heading (that would open a phone keyboard on its own).
+            if (carry !== undefined && carry.sourceTitle !== '' && event.currentTarget.value === carry.sourceTitle) {
+              event.currentTarget.select();
+            }
+          }}
           onChange={(event) => {
             setTitle(event.target.value);
             if (error !== null) setError(null);
@@ -451,30 +483,9 @@ export const NewDraftForm = ({
         </div>
       ) : null}
 
-      {showCourt ? (
-        <fieldset style={{ ...fieldStyle, display: 'flex', flexWrap: 'wrap', columnGap: 20, border: 'none', padding: 0, margin: 0, minWidth: 0 }}>
-          <legend style={{ ...labelStyle, padding: 0 }}>{t('stagesix_home.court.label')}</legend>
-          {COURT_CHOICES.map((choice) => (
-            <div key={choice.id} style={optionRowStyle}>
-              <input
-                id={`${fieldId}-court-${choice.id}`}
-                type="radio"
-                name={`${fieldId}-court`}
-                value={choice.id}
-                checked={courtTemplate === choice.id}
-                onChange={() => setCourtTemplate(choice.id)}
-              />
-              <label style={optionLabelStyle} htmlFor={`${fieldId}-court-${choice.id}`}>
-                {t(choice.labelKey)}
-              </label>
-            </div>
-          ))}
-        </fieldset>
-      ) : null}
-
       {carry !== undefined && carryChoice !== null ? (
         <>
-          <h3 style={{ margin: '0 0 8px', fontSize: 16, lineHeight: '24px' }}>{t('new_paper.carry_heading')}</h3>
+          <h3 style={{ margin: '0 0 8px', fontSize: '1rem', lineHeight: '24px' }}>{t('new_paper.carry_heading')}</h3>
           {carry.offers.some((offer) => offer.available) ? (
             <CarryList
               t={t}
@@ -498,6 +509,36 @@ export const NewDraftForm = ({
             {t('new_paper.allowance_note')}
           </p>
         </>
+      ) : null}
+
+      {hasOther ? (
+        <p className="muted" style={{ margin: '0 0 12px', fontSize: 'var(--small-text, 13px)', lineHeight: '20px' }}>
+          {t('stagesix_home.type.other_hint')}
+        </p>
+      ) : null}
+
+      {showCourt ? (
+        <fieldset style={{ ...fieldStyle, display: 'flex', flexWrap: 'wrap', columnGap: 20, border: 'none', padding: 0, margin: 0, minWidth: 0 }}>
+          <legend style={{ ...labelStyle, padding: 0 }}>{t('stagesix_home.court.label')}</legend>
+          <p className="muted" style={{ flexBasis: '100%', margin: '0 0 4px', fontSize: 'var(--small-text, 13px)' }}>
+            {t('stagesix_home.court.format_hint')}
+          </p>
+          {COURT_CHOICES.map((choice) => (
+            <div key={choice.id} style={optionRowStyle}>
+              <input
+                id={`${fieldId}-court-${choice.id}`}
+                type="radio"
+                name={`${fieldId}-court`}
+                value={choice.id}
+                checked={courtTemplate === choice.id}
+                onChange={() => setCourtTemplate(choice.id)}
+              />
+              <label style={optionLabelStyle} htmlFor={`${fieldId}-court-${choice.id}`}>
+                {t(choice.labelKey)}
+              </label>
+            </div>
+          ))}
+        </fieldset>
       ) : null}
 
       {/* Item 12: closed to begin with, so Create stands on the screen above the keyboard once a title is typed; the
@@ -559,7 +600,7 @@ export const NewDraftForm = ({
         </p>
       ) : null}
 
-      <div style={actionsStyle}>
+      <div style={carry === undefined ? actionsStyle : { ...actionsStyle, ...stickyActionsStyle }}>
         <button
           type="submit"
           className="btn-primary"
@@ -568,7 +609,7 @@ export const NewDraftForm = ({
             boxSizing: 'border-box',
             minHeight: 44,
             padding: '10px 16px',
-            fontSize: 16,
+            fontSize: '1rem',
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',

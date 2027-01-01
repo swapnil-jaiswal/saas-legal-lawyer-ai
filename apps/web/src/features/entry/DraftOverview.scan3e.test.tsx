@@ -1,6 +1,6 @@
 // The Overview's next court date: a stored date is written out in words in the screen's language, and a value that is
 // not a real date shows no line rather than breaking the screen.
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { renderHindi } from '../../i18n/testing';
 import { DraftOverview } from './DraftOverview';
@@ -16,7 +16,6 @@ const filled: DraftOverviewProps = {
   sectionsTotal: 7,
   empty: false,
   continueTo: { kind: 'step', step: 'parties' },
-  onContinue: vi.fn(),
 };
 
 describe('DraftOverview next date in words', () => {
@@ -41,6 +40,6 @@ describe('DraftOverview next date in words', () => {
   it('shows no next date line and does not break on a value that is not a real date', () => {
     render(<DraftOverview {...filled} nextDate="2026-02-31" />);
     expect(screen.queryByText(/Next court date/)).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Continue: Parties' })).toBeInTheDocument();
+    expect(screen.getByText('3 of 7 sections drafted')).toBeInTheDocument();
   });
 });

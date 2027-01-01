@@ -329,10 +329,20 @@ test('keyboard only: sign in, enter a matter and download the Word file', async 
   // 8. The check and download stage, reached by arrow keys on the tab list, and the download pressed with Enter.
   await openTabByKeyboard(page, 'Check and download');
   await expect(page.getByRole('heading', { name: 'Export', exact: true })).toBeVisible();
-  const toDownload = await walkTo(page, /^button "Download Word file"$/, { max: 60 });
+  // The paper still stands open (case details left blank), so the screen offers the deliberate "Download anyway",
+  // which asks once before it makes the file; a ready paper offers the plain "Download Word file" instead.
+  const toDownload = await walkTo(page, /^button "Download anyway"$/, { max: 60 });
+  await expect(page.getByRole('button', { name: 'Download Word file', exact: true })).toHaveCount(0);
   expect(toDownload.stops.some((stop) => /"Back up"/.test(stop.what)),
     'the backup line comes after Download, not before it').toBe(false);
-  const [file] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Enter')]);
+  const [file] = await (async () => {
+    await page.keyboard.press('Enter');
+    const ask = page.getByRole('region', { name: 'Download anyway?' });
+    await expect(ask).toBeVisible();
+    await expect(ask).toContainText('This paper still stands open:');
+    await walkTo(page, /^button "Yes, download anyway"$/, { max: 8 });
+    return Promise.all([page.waitForEvent('download'), page.keyboard.press('Enter')]);
+  })();
   expect(file.suggestedFilename()).toMatch(/\.docx$/);
   const path = await file.path();
   expect(path, 'the browser saved the file').not.toBeNull();
@@ -341,7 +351,7 @@ test('keyboard only: sign in, enter a matter and download the Word file', async 
   // 9. The backup line follows Download on the keyboard path too, and Shift+Tab from Back up comes back to Download.
   const toBackup = await walkTo(page, /^button "Back up"$/, { max: 10 });
   expect(toBackup.reached).toBe(true);
-  const backAgain = await walkTo(page, /^button "Download Word file"$/, { key: 'Shift+Tab', max: 10 });
+  const backAgain = await walkTo(page, /^button "Download anyway"$/, { key: 'Shift+Tab', max: 10 });
   expect(backAgain.reached).toBe(true);
   expect(world.escaped, 'no request left the fakes').toEqual([]);
 });
@@ -770,6 +780,10 @@ test('a tab opened from the keyboard keeps the focus in the workspace', async ({
   // "Open annexures", on the check stage, opens the Brief at its Annexures step, and the focus moves to that
   // step's heading, not back to the top of the document.
   await page.getByRole('tab', { name: 'Check and download', exact: true }).click();
+  // The annexure tools sit in the one closed fold of the shorter check screen: open it with one press.
+  const checkFold = page.getByRole('button', { name: 'More checks and settings' });
+  await checkFold.click();
+  await expect(checkFold).toHaveAttribute('aria-expanded', 'true');
   await page.getByRole('button', { name: 'Open annexures' }).click();
   await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('#step-annexures-heading')).toBeFocused();
@@ -965,7 +979,11 @@ test('text at 200 per cent of the width loses nothing and needs no sideways scro
     await openTab(page, tab);
     await expectReflow(`Workspace ${tab}`);
   }
-  // The paper choice and the file name live on the export screen; both are read there, not cut off.
+  // The paper choice and the file name live on the export screen; both are read there, not cut off. They sit in
+  // the screen's one closed fold, which opens with one press.
+  const moreChecks = page.getByRole('button', { name: 'More checks and settings' });
+  await moreChecks.click();
+  await expect(moreChecks).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByLabel('Paper size')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Download Word file', exact: true })).toBeVisible();
 });

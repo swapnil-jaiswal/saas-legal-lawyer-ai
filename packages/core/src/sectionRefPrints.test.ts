@@ -68,7 +68,12 @@ describe('a section holding only a paragraph reference', () => {
     expect(printedTexts(m, 'counter_affidavit', tpl()).some((one) => one.itemId === 'pr1')).toBe(true)
     const printed = blocksOf(build(m, 'counter_affidavit')).flatMap((b) => (b.kind === 'paragraph' && b.label !== null
       ? [`${b.label}:${textOf(b).replace(/\s+/g, '')}`] : []))
+    // An old draft prints the bare number, as 1.57.0 did; a new draft prints the definition's dotted number.
     expect(printed).toContain('2:1')
+    const freshPrinted = blocksOf(build({ ...m, paperLayout: 2 }, 'counter_affidavit'))
+      .flatMap((b) => (b.kind === 'paragraph' && b.label !== null
+        ? [`${b.label}:${textOf(b).replace(/\s+/g, '')}`] : []))
+    expect(freshPrinted).toContain('2.:1')
   })
 
   it('a reference to a paragraph that is not there prints the blank of the file, not an empty section', () => {
@@ -82,6 +87,9 @@ describe('a section holding only a paragraph reference', () => {
     const printed = blocksOf(build(m, 'counter_affidavit')).flatMap((b) => (b.kind === 'paragraph' && b.label !== null
       ? [`${b.label}:${textOf(b)}`] : []))
     expect(printed).toContain(`2:${BLANK_DETAIL}`)
+    const freshPrinted = blocksOf(build({ ...m, paperLayout: 2 }, 'counter_affidavit'))
+      .flatMap((b) => (b.kind === 'paragraph' && b.label !== null ? [`${b.label}:${textOf(b)}`] : []))
+    expect(freshPrinted).toContain(`2.:${BLANK_DETAIL}`)
   })
 
   it('agrees for every document type, in English and in Hindi', () => {

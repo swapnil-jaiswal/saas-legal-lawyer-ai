@@ -54,23 +54,56 @@ const ready = (status: 'proposed' | 'confirmed'): MatterBodyV1 => matter({
   facts: [{ id: 'f1', text: 'The order was passed.', source: 'bare_facts', status, quote: null, createdAt: NOW }],
 });
 
-const overviewButton = async (body: MatterBodyV1): Promise<HTMLElement> => {
+const nextLine = async (body: MatterBodyV1): Promise<{ line: string; button: HTMLElement }> => {
   mount(body);
   await screen.findByRole('heading', { level: 1, name: 'Invented flow writ' });
-  return document.querySelector('.draft-overview .btn-primary') as HTMLElement;
+  const line = document.querySelector('.next-line__text')?.textContent ?? '';
+  const button = document.querySelector('.next-line button') as HTMLElement;
+  return { line, button };
 };
 
-describe('Overview next step, with no annexure and no hearing', () => {
+describe('The one next step, with no annexure and no hearing', () => {
   it('offers the facts that wait for a check, not the optional Annexures', async () => {
-    expect((await overviewButton(ready('proposed'))).textContent).toBe('Review Facts');
+    const { line, button } = await nextLine(ready('proposed'));
+    expect(line).toBe('1 fact is not confirmed and will be left out of the draft.');
+    expect(button.textContent).toBe('Review the fact');
+    expect(document.querySelector('.draft-overview .btn-primary')).toBeNull();
   });
 
-  it('offers the Draft stage once every needed step is done', async () => {
-    expect((await overviewButton(ready('confirmed'))).textContent).toBe('Continue: Draft');
+  it('offers the next section to draft once every needed step is done', async () => {
+    const { line, button } = await nextLine({
+      ...ready('confirmed'), sections: { facts: { ...factsSection, status: 'approved' as const } } });
+    // Synopsis does not cite judgments (only Grounds does), so the line simply offers the next section to draft.
+    expect(line).toBe('Next: draft the Synopsis');
+    expect(button.textContent).toBe('Draft the Synopsis');
+    expect(screen.queryByRole('link', { name: 'Draft without judgments' })).toBeNull();
+    expect(line).not.toMatch(/Annexures|Hearing diary/);
+  });
+
+  it('offers to read and approve a drafted section before the next one', async () => {
+    const { line, button } = await nextLine({ ...ready('confirmed'), sections: { facts: factsSection } });
+    expect(line).toBe('Read this section, then approve it or ask for changes.');
+    expect(button.textContent).toBe('Read and approve');
   });
 
   it('does not say facts were drafted when the draft holds none', async () => {
-    expect((await overviewButton({ ...ready('confirmed'), facts: [] })).textContent).toBe('Continue: Check facts and dates');
+    const { line } = await nextLine({ ...ready('confirmed'), facts: [] });
+    expect(line.length).toBeGreaterThan(0);
+    expect(line).not.toMatch(/Annexures|Hearing diary/);
+    expect(screen.queryByText('Facts drafted · Awaiting review')).toBeNull();
+  });
+});
+
+describe('The overview says when the facts wait to be checked', () => {
+  it('shows the facts-waiting line while the facts step is the next one still needed', async () => {
+    mount(ready('proposed'));
+    await screen.findByRole('heading', { level: 1, name: 'Invented flow writ' });
+    expect(screen.getByText('Facts drafted · Awaiting review')).toBeInTheDocument();
+  });
+
+  it('leaves the line out once the facts are confirmed and the next needed step is past facts', async () => {
+    mount(ready('confirmed'));
+    await screen.findByRole('heading', { level: 1, name: 'Invented flow writ' });
     expect(screen.queryByText('Facts drafted · Awaiting review')).toBeNull();
   });
 });

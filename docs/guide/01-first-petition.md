@@ -62,9 +62,11 @@ The four checks are explained on [the authorities and the four checks](08-author
 
 ## Minutes 17 to 19: the Word file
 
-Open "Check and download". The verdict line comes first, then the list under "Before the file is written". The lines that need you say "Blocked" or "Warning". The checks that passed are only counted, behind one button.
+Open "Check and download". The verdict line comes first. It says "Not ready. Look at these first:" while a drafted section is not approved yet or a check still stands open, and names each point under it as a link to its place. When nothing is left, it says "Ready to download." and counts any notes to look at first.
 
-Press "Download Word file" when no line is blocked. Your browser writes the file and saves it to your downloads folder.
+Below the download controls is the fold "More checks and settings". Open it for the export settings and the checks under "Before the file is written". A line that needs you says "Blocked" or "Warning". A check that passed is not listed.
+
+Press "Download Word file" when the verdict says "Ready to download." While the verdict begins "Not ready" and nothing blocks the file, the button reads "Download anyway" and asks you once before it writes the file. When a line blocks the file, the button stays off and the line under it says why. Your browser writes the file and saves it to your downloads folder.
 
 The petition and the stay application are two files. Choose "Petition" in the "Document" list and download, then choose "Stay application" and download again. The line above "Download Word file" names the paper the button writes. Look at it before each press.
 

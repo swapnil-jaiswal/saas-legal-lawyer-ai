@@ -68,6 +68,20 @@ describe('what 1.56.0 brought, in the guide', () => {
     expect(text).not.toContain('which is yours to fill in');
   });
 
+  it('says the vakalatnama is ready by its own name in the ready-papers setting', () => {
+    const text = flatten(read('35-new-papers.md'));
+    const intro = text.slice(0, text.indexOf('## The vakalatnama'));
+    expect(intro).not.toContain('Coming soon. This is switched off for now.');
+    expect(intro).toContain('Four of these papers are coming soon. They are switched off for now.');
+    const section = text.slice(text.indexOf('## The vakalatnama'), text.indexOf('## Application for impleadment'));
+    expect(section).not.toContain('Coming soon. This is switched off for now.');
+    expect(section).toContain('The vakalatnama is ready.');
+    expect(section).toContain('no other new paper comes on with it');
+    const setting = source('apps/web/src/features/vakalatnama/vakalatnamaSetting.ts');
+    expect(setting).toContain("'vakalatnama'");
+    expect(flatten(read('README.md'))).toContain('The vakalatnama is ready');
+  });
+
   it('says the sample case is made in the language of the screen', () => {
     expect(source('apps/web/src/app/App.tsx')).toContain("uiLang === 'hi' ? 'hi' : 'en'");
     const text = flatten(read('37-sample-case.md'));

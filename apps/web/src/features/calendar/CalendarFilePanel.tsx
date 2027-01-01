@@ -58,17 +58,17 @@ const section: CSSProperties = {
   display: 'flex', flexDirection: 'column', gap: '0.5rem', minWidth: 0,
   padding: 16, boxSizing: 'border-box',
 };
-const heading: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, margin: 0, fontSize: 16, overflowWrap: 'anywhere' };
+const heading: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, margin: 0, fontSize: '1rem', overflowWrap: 'anywhere' };
 const note: CSSProperties = { margin: 0, fontSize: 'var(--small-text, 13px)', overflowWrap: 'anywhere' };
 const group: CSSProperties = { display: 'flex', flexDirection: 'column', gap: '0.25rem', margin: 0, padding: 0, border: 0 };
-const legend: CSSProperties = { padding: 0, fontSize: 14, fontWeight: 600, overflowWrap: 'anywhere' };
+const legend: CSSProperties = { padding: 0, fontSize: '0.875rem', fontWeight: 600, overflowWrap: 'anywhere' };
 // A radio or a check row is at least 44 px tall and its label covers the row, so a thumb that lands beside the box
 // still makes the press.
 const choiceRow: CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, minHeight: 44, cursor: 'pointer' };
 const choiceBox: CSSProperties = { boxSizing: 'border-box', flex: '0 0 auto', width: 24, height: 24, margin: 0 };
-const choiceWords: CSSProperties = { fontSize: 15, overflowWrap: 'anywhere' };
+const choiceWords: CSSProperties = { fontSize: '0.9375rem', overflowWrap: 'anywhere' };
 const saveButton: CSSProperties = {
-  display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 44, padding: '6px 10px', fontSize: 15, alignSelf: 'flex-start',
+  display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 44, padding: '6px 10px', fontSize: '0.9375rem', alignSelf: 'flex-start',
 };
 const done: CSSProperties = { margin: 0, fontSize: 'var(--small-text, 13px)', overflowWrap: 'anywhere' };
 

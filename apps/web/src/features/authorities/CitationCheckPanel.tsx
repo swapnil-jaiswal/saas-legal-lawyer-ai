@@ -91,7 +91,7 @@ const itemStyle: CSSProperties = {
   overflowWrap: 'anywhere',
 };
 
-const labelStyle: CSSProperties = { margin: '0 0 2px', fontSize: 14 };
+const labelStyle: CSSProperties = { margin: '0 0 2px', fontSize: '0.875rem' };
 
 const textStyle: CSSProperties = { margin: '0 0 8px', maxWidth: '100%', overflowWrap: 'anywhere' };
 

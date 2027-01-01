@@ -58,7 +58,7 @@ const insideLimits = (spec: AnnexureRuleSpec, value: number): boolean =>
 // Narrow screens first: nothing has a fixed width, text wraps anywhere and a row never grows past the screen.
 const sectionStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0 }
 
-const headingStyle: CSSProperties = { fontSize: 18, margin: '0 0 8px', overflowWrap: 'anywhere' }
+const headingStyle: CSSProperties = { fontSize: '1.125rem', margin: '0 0 8px', overflowWrap: 'anywhere' }
 
 const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' }
 
@@ -76,14 +76,14 @@ const checkStyle: CSSProperties = { boxSizing: 'border-box', flex: '0 0 auto', w
 
 const labelStyle: CSSProperties = {
   display: 'flex', alignItems: 'center', flex: '1 1 auto', maxWidth: '100%', minWidth: 0, minHeight: 44,
-  fontSize: 16, lineHeight: '24px', overflowWrap: 'anywhere',
+  fontSize: '1rem', lineHeight: '24px', overflowWrap: 'anywhere',
 }
 
 const valueRowStyle: CSSProperties = { ...rowStyle, marginTop: 4 }
 
 const numberStyle: CSSProperties = {
   boxSizing: 'border-box', flex: '0 0 auto', width: 96, maxWidth: '100%', minHeight: 44, padding: '4px 8px',
-  fontSize: 16,
+  fontSize: '1rem',
 }
 
 const noteStyle: CSSProperties = {
@@ -96,7 +96,7 @@ const problemStyle: CSSProperties = { ...noteStyle, color: 'var(--danger)' }
 const actionsStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 12, maxWidth: '100%' }
 
 const buttonStyle: CSSProperties = {
-  boxSizing: 'border-box', maxWidth: '100%', minHeight: 44, minWidth: 44, padding: '10px 16px', fontSize: 16,
+  boxSizing: 'border-box', maxWidth: '100%', minHeight: 44, minWidth: 44, padding: '10px 16px', fontSize: '1rem',
   cursor: 'pointer',
 }
 

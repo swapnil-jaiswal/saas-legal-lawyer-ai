@@ -59,3 +59,22 @@ describe('a cut-off review on screen', () => {
     expect(within(region).queryAllByText('reading_result.heading_not_assessed')).toHaveLength(0)
   })
 })
+
+describe('a join held back by the hidden-name guard on screen', () => {
+  const held = { ...review(), incomplete: true, joinHeld: true } as ReadingResult
+
+  it('says the join was held back and why, never that the answer was cut off', () => {
+    render(<ReadingResultView {...propsOf(held)} />)
+    expect(screen.getByText('reading_result.join_held')).toBeTruthy()
+    expect(screen.queryByText('reading_result.incomplete')).toBeNull()
+  })
+})
+
+describe('a page whose damaged Hindi part was left out on screen', () => {
+  const withLeftOut = { ...review(), leftOut: [{ kind: 'page', n: 1 }] } as ReadingResult
+
+  it('says which page left out its Hindi part, in the catalogue words', () => {
+    render(<ReadingResultView {...propsOf(withLeftOut)} />)
+    expect(screen.getByText(/reading_result\.hindi_left_out/)).toBeTruthy()
+  })
+})

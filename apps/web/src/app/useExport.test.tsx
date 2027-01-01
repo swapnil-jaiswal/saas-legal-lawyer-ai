@@ -10,6 +10,7 @@ import { emptyMatter } from '@arzi/core/matterOps'
 import { messageFor } from '@arzi/core/messages'
 import { exportGate } from '@arzi/core/exportGate'
 import type { RunExport } from '../contract45'
+import { UiLangProvider } from '../i18n/language'
 import { useExport, warningLines } from './useExport'
 
 const NAME_A = ['Zorvan', 'Quillfeather'].join(' ')
@@ -204,9 +205,9 @@ describe('the gate of a document type other than petition', () => {
   it("names the required sections of that type, not the petition's", () => {
     const { result } = mountFor('notice_tpa_106');
     expect(detail(result.current.gate.items, 'sections_missing')).toEqual(['notice_subject', 'notice_body']);
-    // The filed-under provision, the named sender and addressee and the notice date block every notice, so the file
-    // waits for all four.
-    expect(result.current.gate.blockedBy).toEqual(['details_missing', 'filed_under_missing', 'required_date_missing']);
+    // The named sender and addressee and the notice date block every notice. A new section 106 notice starts with its
+    // Filed under line filled in, so that one does not hold the file.
+    expect(result.current.gate.blockedBy).toEqual(['details_missing', 'required_date_missing']);
     expect(result.current.gate.canExport).toBe(false);
   });
 
@@ -236,5 +237,44 @@ describe('the gate of a document type other than petition', () => {
     await act(async () => { result.current.onExport() });
     await waitFor(() => { expect(result.current.error).toBe(messageFor('gate_blocked')) });
     expect(steps.save).not.toHaveBeenCalled();
+  });
+});
+
+describe('the impugned annexure message of an appeal with an empty annexure list', () => {
+  // The real gate, so the blocked item and its sentence are the ones the Export screen shows.
+  const steps: Parameters<RunExport>[1] = {
+    gate: exportGate,
+    buildDocument: () => ({ kind: 'case-document', sections: [], warnings: [] } as unknown as CaseDocument),
+    parts: () => new Map(),
+    write: () => new Uint8Array([1, 2, 3]),
+    save: vi.fn(),
+  };
+  const mountAppeal = (documentId: string, lang: 'en' | 'hi' = 'en') => renderHook(() => useExport({
+    matter: emptyMatter(), title: 'Invented filing', labels: new Map(), documentId,
+    onDocument: () => undefined, paperSize: 'A4', onPaperSize: () => undefined,
+    citationGate: { allowed: true, blocking: [], unlisted: 0 }, importPending: false,
+    now: () => NOW, newId: () => 'n1', onBackup: () => undefined, steps,
+  }), { wrapper: ({ children }) => <UiLangProvider value={lang}>{children}</UiLangProvider> });
+
+  it('names the suggested impugned decree for the two decree appeals, in English and Hindi', () => {
+    for (const documentId of ['first_appeal', 'second_appeal']) {
+      const en = mountAppeal(documentId).result.current.gateText('impugned_order_missing');
+      expect(en, documentId).toContain('"Impugned decree"');
+      expect(en, documentId).not.toContain('"Impugned order"');
+      const hi = mountAppeal(documentId, 'hi').result.current.gateText('impugned_order_missing');
+      expect(hi, documentId).toContain('“आक्षेपित डिक्री”');
+      expect(hi, documentId).not.toContain('“आक्षेपित आदेश”');
+    }
+  });
+
+  it('names the suggested impugned order for the two order appeals, in English and Hindi', () => {
+    for (const documentId of ['fafo', 'special_appeal']) {
+      const en = mountAppeal(documentId).result.current.gateText('impugned_order_missing');
+      expect(en, documentId).toContain('"Impugned order"');
+      expect(en, documentId).not.toContain('"Impugned decree"');
+      const hi = mountAppeal(documentId, 'hi').result.current.gateText('impugned_order_missing');
+      expect(hi, documentId).toContain('“आक्षेपित आदेश”');
+      expect(hi, documentId).not.toContain('“आक्षेपित डिक्री”');
+    }
   });
 });

@@ -207,21 +207,33 @@ test('item 9: one resume control, one date line a row, no date on the card, and 
   expect(await card.innerText()).not.toMatch(/\d{4}|January|February|March|April|May|June|July|August|September|October|November|December/);
   await expectNoHorizontalScroll(page, 390, 'due');
 
-  // Continue opens the draft on the stage it was last on; when it names the open draft, it is the one way back.
+  // The Continue card opens the place its next-step line names and its button names that stage (4bee2263e): this new
+  // draft's line asks for the order first, on Brief, so Continue names Brief even when the draft was left on Draft.
+  // When it names the open draft, it is the one way back, and its Back returns to Due.
   await card.getByRole('button', { name: 'Continue · Brief' }).click();
   await page.getByRole('tab', { name: 'Draft', exact: true }).click();
   await expect(page.getByRole('tab', { name: 'Draft', exact: true })).toHaveAttribute('aria-selected', 'true');
   await goDue(page);
   await expect(page.getByText(`Still open: ${TITLE}`)).toBeHidden();
   await expect(page.getByRole('button', { name: 'Back to the draft' })).toBeHidden();
-  await page.locator('.continue-card').getByRole('button', { name: 'Continue · Draft' }).click();
-  await expect(page.getByRole('tab', { name: 'Draft', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.continue-card').getByRole('button', { name: 'Continue · Brief' })).toBeVisible();
+  await expect(page.locator('.continue-card').getByRole('button', { name: 'Continue · Draft' })).toHaveCount(0);
+  await page.locator('.continue-card').getByRole('button', { name: 'Continue · Brief' }).click();
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
 
-  // Closed, then Continue again: it opens on Draft, its last stage, not on Brief, and Back returns to Due.
+  // The draft's own Due row still opens it on the stage it was last on, Draft, not on Brief.
+  await page.getByRole('tab', { name: 'Draft', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'Draft', exact: true })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('button', { name: 'Back to Dates due' }).click();
   await expect(page.getByRole('heading', { name: 'Dates due', exact: true, level: 1 })).toBeVisible();
-  await page.locator('.continue-card').getByRole('button', { name: 'Continue · Draft' }).click();
+  await row.getByRole('button', { name: TITLE, exact: true }).click();
   await expect(page.getByRole('tab', { name: 'Draft', exact: true })).toHaveAttribute('aria-selected', 'true');
+
+  // Closed, then Continue again: it opens the place its line names, Brief, and Back returns to Due.
+  await page.getByRole('button', { name: 'Back to Dates due' }).click();
+  await expect(page.getByRole('heading', { name: 'Dates due', exact: true, level: 1 })).toBeVisible();
+  await page.locator('.continue-card').getByRole('button', { name: 'Continue · Brief' }).click();
+  await expect(page.getByRole('tab', { name: 'Brief', exact: true })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('button', { name: 'Back to Dates due' }).click();
   await expect(page.getByRole('heading', { name: 'Dates due', exact: true, level: 1 })).toBeVisible();
   await showDrafts(page);

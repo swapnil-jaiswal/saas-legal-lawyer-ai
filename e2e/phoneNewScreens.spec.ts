@@ -88,6 +88,15 @@ const expectFitsPhone = async (page: Page, regionName: string, view: string): Pr
   }
 };
 
+// The shorter check screen keeps the paper, margins, checks and the before-filing checklist in its one closed fold;
+// one press opens it (and it stays open while the draft stays on screen).
+const openMore = async (page: Page): Promise<void> => {
+  const more = page.getByRole('button', { name: 'More checks and settings' });
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
+  await more.click();
+  await expect(more).toHaveAttribute('aria-expanded', 'true');
+};
+
 test.describe('new screens on a phone at 390 x 844', () => {
   test('per-document margins fit the phone and their controls end above the bottom bar', async ({ page }) => {
     await page.setViewportSize(PHONE);
@@ -96,6 +105,7 @@ test.describe('new screens on a phone at 390 x 844', () => {
     await signIn(page);
     await openNewDraft(page, 'Invented phone margins writ');
     await openTab(page, 'Export');
+    await openMore(page);
 
     const margins = page.getByRole('group', { name: 'Margins (inches)' });
     await expect(margins).toBeVisible();
@@ -212,6 +222,7 @@ test.describe('new screens on a phone at 390 x 844', () => {
     // the bottom bar.
     await openNewDraft(page, 'Invented phone own check writ');
     await openTab(page, 'Export');
+    await openMore(page);
     const checklist = page.getByRole('region', { name: 'Before filing' });
     await checklist.scrollIntoViewIfNeeded();
     await expect(checklist).toBeVisible();

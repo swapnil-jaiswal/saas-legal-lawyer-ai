@@ -45,6 +45,9 @@ const STATUS_KEY: Record<VakalatnamaSaveResult, string> = {
 };
 
 const GAP_KEY: Record<VakalatnamaGap, string> = {
+  court: 'vakalatnama.gap.court',
+  bench: 'vakalatnama.gap.bench',
+  case_number: 'vakalatnama.gap.case_number',
   clients: 'vakalatnama.gap.clients',
   advocates: 'vakalatnama.gap.advocates',
   address: 'vakalatnama.gap.address',

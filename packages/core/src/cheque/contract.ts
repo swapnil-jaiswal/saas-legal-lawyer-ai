@@ -103,11 +103,9 @@ export interface ChequeStep {
   /** The typed date that shows the step was done, else null. */
   doneOn: IsoDate | null
   /**
-   * A month counted from the last day of a short month (28 or 29 February, 30 April, 30 June, 30 September, 30 November)
-   * can be read as ending on
-   * the same day number (`day`) or on the last day of the later month. This is that later day, or null when both
-   * readings give one day. LAWYER TO CONFIRM which one holds; until then a day between the two is never called late.
-   * Only on present and complaint_by.
+   * The later calendar-month reading of the complaint month (cause day left out) when it falls after `day`, else null.
+   * It is shown in every case where it is later, also where the 30-day limit made `day` the earlier day.
+   * Nothing is called closed or passed before this day. Only on present and complaint_by.
    */
   disputedUntil: IsoDate | null
   /** True when `day` is a Sunday (the screen then mentions s.10 of the General Clauses Act on the complaint row). */

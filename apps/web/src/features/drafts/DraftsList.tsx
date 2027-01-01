@@ -1,5 +1,5 @@
-import { useEffect, useId, useState } from 'react';
-import type { CSSProperties } from 'react';
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { dateInWords } from '@arzi/core/dateWords';
 import { isIsoDate } from '@arzi/core/drafts';
 import { isSampleMatter } from '@arzi/core/sampleCase';
@@ -46,7 +46,7 @@ const datesButtonStyle: CSSProperties = {
   background: 'none',
   border: 'none',
   color: 'var(--accent)',
-  fontSize: 15,
+  fontSize: '0.9375rem',
   textDecoration: 'underline',
   cursor: 'pointer',
 };
@@ -75,7 +75,7 @@ const readStyle: CSSProperties = { minWidth: 0, paddingRight: 72, overflowWrap: 
 const titleTextStyle: CSSProperties = {
   fontFamily: 'var(--font-serif)',
   fontWeight: 600,
-  fontSize: 18,
+  fontSize: '1.125rem',
   color: 'var(--accent)',
   wordBreak: 'break-word',
 };
@@ -86,7 +86,7 @@ const titleRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignI
 const dueBadgeStyle: CSSProperties = { fontSize: 'var(--small-text, 13px)' };
 
 const metaRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '2px 16px',
-  marginTop: 4, fontSize: 14 };
+  marginTop: 4, fontSize: '0.875rem' };
 const metaItemStyle: CSSProperties = { minWidth: 0, overflowWrap: 'anywhere' };
 
 // The short label of a draft's document type. A draft made before document types existed is a petition. A type this
@@ -129,7 +129,7 @@ const editedWords = (updatedAt: string, today: string, t: T): string | null => {
 // shown as it came.
 const wordsOf = (iso: string, lang: UiLang): string => dateInWords(iso, lang) ?? iso;
 
-const DraftRow = ({
+const DraftRow = memo(function DraftRow({
   draft,
   today,
   statuses,
@@ -138,6 +138,8 @@ const DraftRow = ({
   t,
   lang,
   onDates,
+  active,
+  onFocusRow,
 }: {
   onDates?: DatesOpened;
   draft: DraftMeta;
@@ -147,7 +149,9 @@ const DraftRow = ({
   onUpdateMeta(id: string, patch: Parameters<DraftsListProps['onUpdateMeta']>[1]): Promise<boolean>;
   t: T;
   lang: UiLang;
-}) => {
+  active: boolean;
+  onFocusRow: (id: string) => void;
+}) {
   const fieldId = useId();
   const typeShort = docTypeShort(draft.docType, t);
   const court = typeof draft.court === 'string' ? draft.court.trim() : '';
@@ -164,7 +168,7 @@ const DraftRow = ({
   }, [datesOpen, draft.id, onDates]);
 
   return (
-    <li className="draft-row" style={cardStyle}>
+    <li className="draft-row" style={cardStyle} data-draft-id={draft.id}>
       <div style={topStyle}>
       <div style={readStyle}>
         <div style={titleRowStyle}>
@@ -226,6 +230,8 @@ const DraftRow = ({
         className="draft-row__open"
         style={openButtonStyle}
         aria-label={draft.title}
+        tabIndex={active ? 0 : -1}
+        onFocus={() => onFocusRow(draft.id)}
         onClick={(event) => onOpen(draft.id, event.currentTarget)}
       />
 
@@ -240,6 +246,8 @@ const DraftRow = ({
         aria-describedby={titleId}
         aria-expanded={datesOpen}
         aria-controls={datesBodyId}
+        tabIndex={active ? 0 : -1}
+        onFocus={() => onFocusRow(draft.id)}
         onClick={() => setDatesOpen((open) => !open)}
       >
         {t('polish_due_drafts.drafts.dates')}
@@ -255,7 +263,7 @@ const DraftRow = ({
       </div>
     </li>
   );
-};
+});
 
 export const DraftsList = ({ drafts, today, onOpen, onUpdateMeta, statuses, t: boundT, onDates }: Omit<DraftsListProps, 'onOpen'> & {
   onOpen: OpenDraft; onDates?: DatesOpened }) => {
@@ -264,12 +272,43 @@ export const DraftsList = ({ drafts, today, onOpen, onUpdateMeta, statuses, t: b
   const t = boundT ?? fromLang;
   const lang = useUiLang();
   // Newest edited first, as the Drafts view reads, by the instant its stamp names; equal instants keep input order.
-  const instant = (draft: DraftMeta): number => {
-    const at = Date.parse(draft.updatedAt ?? '');
-    return Number.isNaN(at) ? 0 : at;
+  const visible = useMemo(() => {
+    const instant = (draft: DraftMeta): number => {
+      const at = Date.parse(draft.updatedAt ?? '');
+      return Number.isNaN(at) ? 0 : at;
+    };
+    return drafts.filter((draft) => !draft.deleted).sort((a, b) => instant(b) - instant(a));
+  }, [drafts]);
+
+  // One row in the tab order: the list is walked with the arrow keys, Home and End, so three hundred drafts are not
+  // three hundred stops for Tab. A focus landing on a row makes that row the one in the tab order.
+  const listRef = useRef<HTMLUListElement | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const active = activeId !== null && visible.some((draft) => draft.id === activeId)
+    ? activeId
+    : (visible[0]?.id ?? null);
+  const onFocusRow = useCallback((id: string): void => { setActiveId(id); }, []);
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLUListElement>): void => {
+    const keys = ['ArrowDown', 'ArrowUp', 'Home', 'End'];
+    if (!keys.includes(event.key)) return;
+    // A key pressed in the row's open Dates form belongs to that form's own select and inputs, not to the list.
+    const el = event.target instanceof Element ? event.target : null;
+    if (el === null || el.closest('.draft-row__open, .draft-row__dates') === null) return;
+    const rows = Array.from(listRef.current?.querySelectorAll<HTMLLIElement>(':scope > li.draft-row') ?? []);
+    if (rows.length === 0) return;
+    const target = el.closest<HTMLLIElement>('li.draft-row');
+    const at = target === null ? -1 : rows.indexOf(target);
+    const next = event.key === 'Home' ? 0
+      : event.key === 'End' ? rows.length - 1
+        : event.key === 'ArrowDown' ? Math.min(rows.length - 1, Math.max(0, at) + (at < 0 ? 0 : 1))
+          : Math.max(0, at - 1);
+    const row = rows[next];
+    if (row === undefined) return;
+    event.preventDefault();
+    const id = row.getAttribute('data-draft-id');
+    if (id !== null) setActiveId(id);
+    row.querySelector<HTMLButtonElement>('.draft-row__open')?.focus();
   };
-  const visible = drafts.filter((draft) => !draft.deleted)
-    .sort((a, b) => instant(b) - instant(a));
 
   if (visible.length === 0) {
     return (
@@ -281,7 +320,7 @@ export const DraftsList = ({ drafts, today, onOpen, onUpdateMeta, statuses, t: b
   }
 
   return (
-    <ul className="row-list" style={listStyle}>
+    <ul ref={listRef} className="row-list" style={listStyle} onKeyDown={onKeyDown}>
       {visible.map((draft) => (
         <DraftRow
           key={draft.id}
@@ -293,6 +332,8 @@ export const DraftsList = ({ drafts, today, onOpen, onUpdateMeta, statuses, t: b
           t={t}
           lang={lang}
           onDates={onDates}
+          active={draft.id === active}
+          onFocusRow={onFocusRow}
         />
       ))}
     </ul>

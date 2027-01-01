@@ -36,16 +36,19 @@ test('a note before the download is read, left, remembered and linked to its pla
   await openTab(page, 'Export')
   await expectNoHorizontalScroll(page, 375, 'Export')
 
-  // The list names the parts this kind of paper normally has and this one has not, without a word about the text.
-  // The number is said once, in the verdict that also says the file can be downloaded; the list has a plain heading.
-  await expect(page.locator('.check-verdict')).toContainText(/It can be downloaded, but these parts are empty: .*\. \d+ things? to look at first\./)
+  // The verdict says the paper is not ready, and names the empty parts in the open list below it, without a word
+  // about the text. Nothing here holds the file back: the download is offered as before.
+  await expect(page.locator('.check-verdict')).toContainText('Not ready. Look at these first:')
+  await expect(page.getByRole('list', { name: 'What needs a look first' }).getByText(/^These parts are empty: /))
+    .toBeVisible()
   await expect(page.getByRole('heading', { name: 'Notes before the download', exact: true })).toBeVisible()
   await expect(page.getByText(/items? to review/)).toHaveCount(0)
   await expect(page.getByText('This part is empty: Verification.')).toBeVisible()
   await expect(page.getByText('This part is empty: List of dates.')).toBeVisible()
   await expect(page.getByText('This party has no address in the register.').first()).toBeVisible()
   // Nothing here holds the file back: the download is offered exactly as it was.
-  await expect(page.getByRole('button', { name: 'Download Word file' })).toBeEnabled()
+  // Open points make the download ask once ("Download anyway"); it is offered all the same.
+  await expect(page.getByRole('button', { name: 'Download anyway' })).toBeEnabled()
 
   // Every control of the list is at least 44 px high, on a phone as on a laptop. Final design polish: the two
   // actions read "Edit <place>" and "Leave blank".

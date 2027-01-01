@@ -44,7 +44,7 @@ const textStyle: CSSProperties = {
   overflowY: 'auto',
   overflowX: 'hidden',
   padding: 10,
-  fontSize: 15,
+  fontSize: '0.9375rem',
   whiteSpace: 'pre-wrap',
   overflowWrap: 'anywhere',
   wordBreak: 'break-word',
@@ -80,13 +80,13 @@ const excerptStyle: CSSProperties = {
   flex: '1 1 12rem',
   minWidth: 0,
   overflowWrap: 'anywhere',
-  fontSize: 14,
+  fontSize: '0.875rem',
   color: 'var(--ink)',
 };
 
 const hintStyle: CSSProperties = { margin: '8px 0 0', fontSize: 'var(--small-text, 13px)' };
 
-const noticeStyle: CSSProperties = { margin: '0 0 8px', fontSize: 15, color: 'var(--ink)' };
+const noticeStyle: CSSProperties = { margin: '0 0 8px', fontSize: '0.9375rem', color: 'var(--ink)' };
 
 /**
  * The ranges to highlight, as a sorted union. Overlapping or touching passages
@@ -247,7 +247,7 @@ export const JudgmentViewer: FC<JudgmentViewerProps & { backTo?: JudgmentBack }>
           type="button"
           className="link-button"
           onClick={backTo.onBack}
-          style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44, margin: '0 0 4px', padding: 0, background: 'none', border: 0, color: 'var(--accent)', textDecoration: 'underline', cursor: 'pointer', textAlign: 'left', fontSize: 15, overflowWrap: 'anywhere' }}
+          style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44, margin: '0 0 4px', padding: 0, background: 'none', border: 0, color: 'var(--accent)', textDecoration: 'underline', cursor: 'pointer', textAlign: 'left', fontSize: '0.9375rem', overflowWrap: 'anywhere' }}
         >
           {t('polish_q.back_to', { section: backTo.section, n: backTo.paragraph })}
         </button>

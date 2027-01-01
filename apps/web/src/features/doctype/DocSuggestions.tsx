@@ -16,7 +16,7 @@ export interface DocSuggestionsProps {
 }
 
 const sectionStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, margin: '0 0 12px' };
-const headingStyle: CSSProperties = { fontSize: 16, margin: '0 0 6px', overflowWrap: 'anywhere' };
+const headingStyle: CSSProperties = { fontSize: '1rem', margin: '0 0 6px', overflowWrap: 'anywhere' };
 const listStyle: CSSProperties = { margin: '0 0 8px', paddingLeft: 20, overflowWrap: 'anywhere' };
 const buttonStyle: CSSProperties = { marginLeft: 8, fontSize: 'inherit', cursor: 'pointer' };
 

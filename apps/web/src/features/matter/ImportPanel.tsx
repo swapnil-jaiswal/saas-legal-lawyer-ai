@@ -11,7 +11,7 @@ import { FileButton } from '../../ui/FileButton';
 
 const sectionStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, padding: 16 };
 
-const labelStyle: CSSProperties = { display: 'block', fontSize: 14, fontWeight: 600, marginBottom: 4 };
+const labelStyle: CSSProperties = { display: 'block', fontSize: '0.875rem', fontWeight: 600, marginBottom: 4 };
 
 const controlStyle: CSSProperties = {
   boxSizing: 'border-box',
@@ -19,7 +19,7 @@ const controlStyle: CSSProperties = {
   width: '100%',
   minWidth: 0,
   // 16px keeps mobile browsers from zooming into the field.
-  fontSize: 16,
+  fontSize: '1rem',
   padding: '10px 12px',
   minHeight: 44,
 };
@@ -36,7 +36,7 @@ const buttonStyle: CSSProperties = {
   maxWidth: '100%',
   minHeight: 44,
   padding: '10px 16px',
-  fontSize: 16,
+  fontSize: '1rem',
   display: 'inline-flex',
   alignItems: 'center',
   gap: 6,
@@ -251,7 +251,7 @@ export const ImportPanel: FC<ImportPanelProps> = ({
 
       {pending ? (
         <div style={questionStyle} role="group" aria-labelledby={ids.question} aria-describedby={ids.questionHint}>
-          <h3 className="section-title" id={ids.question} style={{ fontSize: 16, margin: '0 0 4px' }}>
+          <h3 className="section-title" id={ids.question} style={{ fontSize: '1rem', margin: '0 0 4px' }}>
             {t('annexures.import.waiting_heading')}
           </h3>
           <p id={ids.questionHint} style={{ margin: '0 0 8px' }}>

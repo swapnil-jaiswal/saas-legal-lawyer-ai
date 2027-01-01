@@ -55,9 +55,10 @@ const build = (m: MatterBodyV1, document = 'petition', labels = new Map<string, 
     labels, values: VALUES, now: NOW, newId: () => `id-${++n}`,
   }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan })
 }
-const part = (id: StandardPartId, m: MatterBodyV1) => {
+const part = (id: StandardPartId, m: MatterBodyV1, hindiLines?: boolean) => {
   let n = 0
-  const ctx: PartContext = { matter: m, template: tpl(), labels: new Map(), values: VALUES }
+  const ctx: PartContext = { matter: m, template: tpl(), labels: new Map(), values: VALUES,
+    ...(hindiLines === undefined ? {} : { hindiLines }) }
   return buildPart(id, ctx, () => `id-${++n}`)
 }
 
@@ -217,6 +218,25 @@ describe('Hindi parts', () => {
     expect(cause.join('\n')).not.toMatch(/याचिकाकर्ता|प्रतिवादी|आवेदक|प्रत्यर्थी|वादी/)
   })
 
+  it('prints the fixed template lines in Hindi for a Hindi draft and leaves English unchanged', () => {
+    const hi = matter({ draftLanguage: 'hi' })
+    expect(texts(part('index', hi, true).blocks)).toEqual(expect.arrayContaining(
+      ['अनुक्रमणिका', 'क्रम संख्या', 'विवरण', 'पृष्ठ संख्या']))
+    expect(texts(part('index', hi, true).blocks)).not.toContain('Sl. No.')
+    expect(texts(part('memo_of_parties', hi, true).blocks)[0]).toBe('पक्षकारों का ज्ञापन')
+    expect(texts(part('cause_title', hi, true).blocks)).toContain('बनाम')
+    expect(texts(part('advocate_block', hi, true).blocks)).toEqual(expect.arrayContaining(
+      ['स्थान: Invented Town', 'दिनांक: 2030-01-10']))
+    expect(texts(part('prayer_lead', hi, true).blocks)).toEqual(['अतः माननीय न्यायालय से सविनय प्रार्थना है कि निम्नलिखित आदेश देने की कृपा करें:'])
+    const opening = texts(part('affidavit_opening', hi, true).blocks).join('\n')
+    expect(opening).toContain('शपथकर्ता')
+    expect(opening).not.toContain('do hereby solemnly affirm')
+    const en = matter({ draftLanguage: 'en' })
+    expect(texts(part('memo_of_parties', en).blocks)[0]).toBe('MEMO OF PARTIES')
+    expect(texts(part('prayer_lead', en).blocks))
+      .toEqual(["It is, therefore, most respectfully prayed that this Hon'ble Court may be pleased to:"])
+  })
+
   it('keeps the English draft exactly as before', () => {
     const m = matter({ draftLanguage: 'en' })
     expect(texts(part('cause_title', m).blocks)).toContain('…Petitioner(s)')
@@ -314,7 +334,7 @@ describe('Hindi buildDocument', () => {
     injunction_application: ['वादी', 'प्रतिवादी'],
     notice_tpa_106: [],
     notice_ni_138: [],
-    replication: ['वादी', 'प्रतिवादी'],
+    replication: ['…वादी(गण)', '…प्रतिवादी(गण)'],
     rejoinder: ['…याचिकाकर्ता(गण)', '…प्रतिवादी(गण)'],
     evidence_affidavit: ['वादी', 'प्रतिवादी'],
     first_appeal: ['…अपीलार्थी(गण)', '…प्रतिवादी(गण)'],
@@ -357,7 +377,7 @@ describe('Hindi buildDocument', () => {
       '…Petitioner(s)', '…Respondent(s)', '…Proforma Respondent(s)', 'Applicant', 'Opposite party',
       '…Applicant(s)', '…Opposite party', '…Opposite party(ies)', 'Plaintiff', 'Defendant', 'Appellant', 'Sender', 'Addressee',
     ])
-    const hindiSideLine = /…?(?:याचिकाकर्ता|अपीलार्थी|वादी|प्रतिवादी|प्रपत्र प्रतिवादी|आवेदक|प्रत्यर्थी)/
+    const hindiSideLine = /…?(?:याचिकाकर्ता|अपीलार्थी|प्रतिवादी|प्रपत्र प्रतिवादी|आवेदक|प्रत्यर्थी|वादी)/
     for (const def of ALL_DEFINITIONS) {
       const expected = EXPECTED_PARTY_LABELS[def.id]!
       const expectedHindi = expected.some((label) => /[\u0900-\u097F]/.test(label))
@@ -383,23 +403,32 @@ describe('Hindi buildDocument', () => {
     // digest was the old one.
     // Retaken for the paper layout mark a new draft's document now carries (paperLayout 2): nothing printed changed,
     // only the document object holds the mark the Word file reads to keep its old text rule for an old draft.
+    // Retaken at the 1580b join: both the join's paper and L1's pasted-text rule are in the merged build.
+    // Retaken again with S68 (compare-open): a new draft with no stored date style prints its own Date line in the
+    // words form, so every new-layout type that prints a date line changed.
     const EXPECTED: Readonly<Record<string, string>> = {
-      petition: '7121a9ececfaf34d9225aaff22f1349bdaaf15d22a6fa8b90f948d4c6fde82f7',
-      stay: 'e04423de5fccf3f5035229aaf8505900b88f7159c30eb0e9e0447e9d3dc8f119',
-      misc_application: '1fb3f263bcd9cdc790561dbbcc4f6361315e423b2dd249259cf2524a8c29ba6c',
+      // petition: L1's paperLayout mark (4b21c5a1e) and S68's new-draft date line default; retaken at this join.
+      petition: '9dfa8fc9110acc15d4be5b935f5751a75f6d2f2a8a9361348d97781871569109',
+      // stay: L1's paperLayout mark (4b21c5a1e) and S68's new-draft date line default; retaken at this join.
+      stay: 'bfe3c47a1f380b8f965c065d5ebf82d0a0bdeccf9849c1663dfde95b0c0a3f39',
+      // misc_application: L1's paperLayout mark (4b21c5a1e) and S68's new-draft date line default; retaken at this join.
+      misc_application: 'a1588fb21744dc49ea50f80918bb66b799ae29165e820abfe4576cce6315632f',
       // The six general applications print their own title heading (187a831c) and, except interim relief, name their
       // sides Applicant and Opposite party (96bacaf1, fd04bf36): the later change in each is the title heading.
-      condonation_application: '6bf1a7b3c4a91432742af6fd4119395a46d7fa0f956f9dbed5b65eddaefde036',
-      early_hearing_application: 'c465f9a254fc95cff6bc2bf65cf7d6f48f0f5b69632f85d7660d8459e7468979',
-      amendment_application: 'af0cb0d6284051a5421c285919bf63c98a916b28bc1eaf4806466e0b7d383c7a',
-      substitution_application: '4e15517dead9057c71c264bc68c8d84b73c3dc98c46d8afdb0e971c69085fbdc',
-      interim_relief_application: '2e7b351b753e7687bb44a235db8951f330de7f400664f52696e5dd9a9da011bb',
-      other_party_application: '29397f5970fc1482006da6a6194ad0855920924e3b38bb7e3768497f02d3decb',
-      interim_order_application: 'faca3516338b0f1725a3c9ea393d36544137ff920e5507a921e120e8a923fe3f',
-      criminal_application: '50d87336ac5c928de02c8afdf918783ba9c570aebf3a3cd557c4306dea912ada',
+      condonation_application: 'a6b4a38518a4c3b7ee670ef2c6c14b006f758e2e176c3ba36a68584e387be3f5',
+      early_hearing_application: '9ba2bd9c4f310f9ccd726654a4c00df1b1eb3ddb890ca1e042673cf17350134a',
+      amendment_application: 'c29816f464764dc45e3225f176fa70cf085b2d9ff9bf5e6172113d72549a4749',
+      substitution_application: 'fe1e710ecd7aaa19ac797d30d2be8d0c1280641a85765c2dbdf8ac99162d28cb',
+      interim_relief_application: 'c6b57d14fb6e47ff11ebf34ccef2834d59fb92cc6f67a95399a6ccaec56c13da',
+      other_party_application: 'f180ef307ef8fe3052ceddc2ea721fba6743b874d3ab37f4a29785afdd3661bc',
+      interim_order_application: '47eed9588b62a1967fd601ed2e6fa3eaeeab1015aa91d576d0ef52f5d313148c',
+      criminal_application: '8f2251fc432607ec6fde6316a737034259e8005643d4836cca99cb719b8c583f',
       // Retaken after the bench-line rule for a new draft (5cbcefb0, aad33e01): a district-court paper prints no
       // bench line, as the English draft of the injunction application.
-      injunction_application: '677d931b359e0c94debf693542bbe93d104f19607005a41c8b87a09777e81b7b',
+      // Retaken at the join: the paragraph numbering full stop from the next line (definition numbering) now prints
+      // on the new-layout English draft; the court heading stays the stripped typed court.
+      // injunction_application: L1's paperLayout mark (4b21c5a1e) and S68's new-draft date line default; retaken at this join.
+      injunction_application: '863f73f7366fe65560181f0601ad1f1dbe84243987d22546b1b030f868c9fa64',
       // The notice prints one date line, the Dated line at the head of its opening block; the signature Date line
       // of the advocate's block at the foot is no longer printed (decision on the date-line rule).
       // Retaken for a new draft (paperLayout 2): the notice prints its opening blocks and one date line (bf67d9c5).
@@ -407,18 +436,31 @@ describe('Hindi buildDocument', () => {
       notice_ni_138: '789ffe2e1b51ae918ceab2e85338c3cc17f125d7fa13a697b05c07690240f4cd',
       // Joined pieces: the verification is a clause without a number in the three pleadings, and a link to a
       // verification paragraph prints the blank and blocks the download (verification references).
-      replication: 'cee79180ef5137de96f081947d5461a82300502d549235f8e4ce245797c368ba',
-      rejoinder: 'f871b8ddb7f5c184c1dd5cec5be8c3f4f04daa5b9a84ab5ff9c220da2af0b9cb',
-      evidence_affidavit: '8d9e348c951a2ca7e126bd3803bd3bf7f5fe8708f75bb99847eee0b2bd4264ee',
-      first_appeal: '8fbfbc483652bde0b63ffa6da82b470746422527803aac16f6c1c3181c11bca4',
-      second_appeal: '1554484c2d359d0e255df2e7c0fe646095bf62f241f31ccdc3cf27db73bb15aa',
-      fafo: 'ea63176e4613a0a12cb55c0dcf24ca288dd14f50cc1bce93f129efaad57b453d',
-      special_appeal: '8a72fad8088ba0b30cecc2285942cb769b37683f18716229560cae6641803be1',
+      // Retaken after 8ea01015c: the printed lines of the new-layout replication moved only where the probe diff
+      // of the two commits shows — the empty paragraph (U+200B) between DEPONENT and the advocate block is gone,
+      // and the two Date lines read "Date: 10 January 2030" (words form, 79a2ea467) instead of "Date: 2030-01-10".
+      replication: 'a14c7da1dea7bf37906e7fb7cb4d1c4944ccbcc2edcfc8464384b3fbea8fab9a',
+      // rejoinder: L1's paperLayout mark (4b21c5a1e) and S68's new-draft date line default; retaken at this join.
+      rejoinder: 'd423e49f0ea8eb545d2f8d01be302007b6fa0753283f600dfae85ee6998e95bb',
+      // evidence_affidavit: L1's paperLayout mark (4b21c5a1e) and S68's new-draft date line default; retaken at this join.
+      evidence_affidavit: '8f7ab97452451d57d3b0705d69629fc9acdcfff963d87d69d5f9b539b4db92ce',
+      // Retaken at the join: next's appeal grounds heading and letter numbering and release's copy dates combine.
+      // first_appeal: L1's paperLayout mark (4b21c5a1e) and S68's new-draft date line default; retaken at this join.
+      first_appeal: 'd4386e033f48e63aa5a5a16e64b58365aed8074542751fb1679ed3d57bf0020d',
+      // second_appeal: L1's paperLayout mark (4b21c5a1e) and S68's new-draft date line default; retaken at this join.
+      second_appeal: '000d402dfd72709186036e685c84e3aa2480a6dbff12de159a4c3754f50dbd45',
+      // Retaken at the join: next's appeal grounds heading and letter numbering and release's copy dates combine.
+      // fafo: L1's paperLayout mark (4b21c5a1e) and S68's new-draft date line default; retaken at this join.
+      fafo: 'cc615be898efaee4c57c24e12f3bcf36b9d6f1a9945187e35a4a5a14b94ddc20',
+      // special_appeal: L1's paperLayout mark (4b21c5a1e) and S68's new-draft date line default; retaken at this join.
+      special_appeal: '7907ac4593440e363da528bfe5bb490958415e5d13daac1a8cfb08856d0459ba',
       // Decision (counter-oath): the counter affidavit's deponent opening stands above the first reply section, as
-      // the rejoinder's does.
-      counter_affidavit: '5e11ebd438e2ff6b61b2eb7355759b6fb304f774a8ad7a9361c6f77c31c57afa',
+      // the rejoinder's does. Retaken at the join: next's full stop on reply numbering with release's unnumbered
+      // verification clause.
+      // counter_affidavit: L1's paperLayout mark (4b21c5a1e) and S68's new-draft date line default; retaken at this join.
+      counter_affidavit: '9ff8807b669158b788da5565f279195fc4dcd8481fc18833771741548189764a',
       // Decision (rj-oath): the deponent's opening stands above the first section that prints, its heading included.
-      writ_rejoinder_affidavit: '351cea89e885584f2f2b573d1d1a4f3ae7956b7b34a37e6a898fda412b89a2e4',
+      writ_rejoinder_affidavit: 'b30dc90f287d07352ac850e49e65a2c1a3b257750425fccc2a98ecd6454f4dbb',
     }
     expect(Object.keys(EXPECTED).sort()).toEqual(ALL_DEFINITIONS.map((d) => d.id).sort())
     for (const def of ALL_DEFINITIONS) {

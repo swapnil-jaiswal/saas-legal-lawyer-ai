@@ -1,8 +1,7 @@
 // The Overview, the first screen of every open draft (decision 6.2): the title, what the draft is, where it
 // stands, and one filled button to the next step or stage. An empty draft shows the three start lines instead.
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { DraftOverview } from './DraftOverview';
 import type { DraftOverviewProps } from './DraftOverview';
 
@@ -16,7 +15,6 @@ const filled: DraftOverviewProps = {
   sectionsTotal: 7,
   empty: false,
   continueTo: { kind: 'step', step: 'parties' },
-  onContinue: vi.fn(),
 };
 
 describe('DraftOverview', () => {
@@ -39,25 +37,14 @@ describe('DraftOverview', () => {
     expect(screen.getByText('3 of 7 sections drafted')).toBeInTheDocument();
   });
 
-  it('has one filled button that names the next step and passes continueTo to onContinue', async () => {
-    const user = userEvent.setup();
-    const onContinue = vi.fn();
-    render(<DraftOverview {...filled} onContinue={onContinue} />);
-    const button = screen.getByRole('button', { name: 'Continue: Parties' });
-    expect(button).toHaveClass('btn-primary');
-    expect(screen.getAllByRole('button')).toHaveLength(1);
-    await user.click(button);
-    expect(onContinue).toHaveBeenCalledWith({ kind: 'step', step: 'parties' });
+  it('has no Continue or Next button of its own: the next step lives in the header', () => {
+    render(<DraftOverview {...filled} />);
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
-  it('names a stage when the next place is a stage', async () => {
-    const user = userEvent.setup();
-    const onContinue = vi.fn();
-    const continueTo = { kind: 'stage', stage: 'draft' } as const;
-    render(<DraftOverview {...filled} continueTo={continueTo} onContinue={onContinue} />);
-    const button = screen.getByRole('button', { name: 'Continue: Draft' });
-    await user.click(button);
-    expect(onContinue).toHaveBeenCalledWith(continueTo);
+  it('names no stage and offers no next step for a completed brief either', () => {
+    render(<DraftOverview {...filled} continueTo={{ kind: 'stage', stage: 'draft' }} />);
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
   it('when empty shows the three start lines as an ordered list in place of the figures', () => {
@@ -74,28 +61,17 @@ describe('DraftOverview', () => {
     expect(screen.queryByText(/Next court date/)).not.toBeInTheDocument();
     expect(screen.queryByText('Writ petition · Allahabad High Court')).not.toBeInTheDocument();
     expect(screen.queryByText('Invented land matter')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Continue: Parties' })).toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
-  it('offers one navy "Add order and facts" when the order is next', async () => {
-    const user = userEvent.setup();
-    const onContinue = vi.fn();
-    render(<DraftOverview {...filled} empty continueTo={{ kind: 'step', step: 'order' }} onContinue={onContinue} />);
-    const button = screen.getByRole('button', { name: 'Add order and facts' });
-    expect(button).toHaveClass('btn-primary');
-    expect(screen.getAllByRole('button')).toHaveLength(1);
-    await user.click(button);
-    expect(onContinue).toHaveBeenCalledWith({ kind: 'step', step: 'order' });
+  it('offers no navy "Add order and facts" button when the order is next', () => {
+    render(<DraftOverview {...filled} empty continueTo={{ kind: 'step', step: 'order' }} />);
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
-  it('on return with facts waiting says so and offers "Review Facts"', async () => {
-    const user = userEvent.setup();
-    const onContinue = vi.fn();
-    render(<DraftOverview {...filled} continueTo={{ kind: 'step', step: 'facts' }} onContinue={onContinue} />);
+  it('on return with facts waiting says so and offers no "Review Facts" button', () => {
+    render(<DraftOverview {...filled} continueTo={{ kind: 'step', step: 'facts' }} />);
     expect(screen.getByText('Facts drafted · Awaiting review')).toBeInTheDocument();
-    const button = screen.getByRole('button', { name: 'Review Facts' });
-    expect(button).toHaveClass('btn-primary');
-    await user.click(button);
-    expect(onContinue).toHaveBeenCalledWith({ kind: 'step', step: 'facts' });
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 });

@@ -1,7 +1,7 @@
 // The provision a document is filed under: asked on every application, appeal and notice, printed as a centred
 // UNDER line, and required by the export gate. One reading of the answer, shared by the builder and the gate, so
 // they can never disagree about whether the advocate has answered.
-import type { DocTypeDefinition } from './doctype'
+import type { DocQuestion, DocTypeDefinition } from './doctype'
 import type { MatterBodyV1 } from './matter'
 import { docAnswerOf, provisionWithoutBlank } from './docAnswers'
 import { hasVisibleText } from './visibleText'
@@ -25,13 +25,20 @@ export const filedUnderRequired = (definition: DocTypeDefinition | null): boolea
 // A stored value that is not text, or shows no visible character, is no answer: a damaged field never throws.
 const trimmedText = (value: unknown): string => (hasVisibleText(value) ? (value as string).trim() : '')
 
+// The provision each notice fills from its type came with the new paper; an old draft keeps its empty UNDER line.
+const NOTICES_WITH_PREFILLED_PROVISION: readonly string[] = ['notice_ni_138', 'notice_tpa_106']
+const defaultAnswerOf = (definition: DocTypeDefinition, question: DocQuestion | undefined,
+  m: MatterBodyV1): string =>
+  (NOTICES_WITH_PREFILLED_PROVISION.includes(definition.id) && !isNewPaperLayout(m)
+    ? '' : trimmedText(question?.defaultAnswer))
+
 // The answer in the advocate's own words, trimmed, or the empty string when none was given. Read from the document
 // questions answer saved on this draft, then from the older locations of a draft saved before that panel existed:
 // the interview answer, the case-details extension, or an answered question carrying the key or label.
 export const filedUnderAnswer = (m: MatterBodyV1, definition: DocTypeDefinition): string => {
   const question = definition.questions.find((one) => one.key === FILED_UNDER_KEY)
-  // The section 138 notice's prefilled provision came with the new paper; an old draft keeps its empty UNDER line.
-  const defaultAnswer = definition.id === 'notice_ni_138' && !isNewPaperLayout(m) ? '' : trimmedText(question?.defaultAnswer)
+  // The notices' prefilled provision came with the new paper; an old draft keeps its empty UNDER line.
+  const defaultAnswer = defaultAnswerOf(definition, question, m)
   const newLayout = isNewPaperLayout(m)
   const saved = docAnswerOf(m.docAnswers, FILED_UNDER_KEY)
   if (typeof saved === 'string' && hasVisibleText(saved)) return provisionWithoutBlank(saved.trim(), newLayout)
@@ -76,7 +83,7 @@ export const filedUnderAnswer = (m: MatterBodyV1, definition: DocTypeDefinition)
 // blank or bracketed blank): the line must be called out and block the download, never vanish from the paper.
 export const filedUnderHasBlank = (m: MatterBodyV1, definition: DocTypeDefinition): boolean => {
   const question = definition.questions.find((one) => one.key === FILED_UNDER_KEY)
-  const defaultAnswer = definition.id === 'notice_ni_138' && !isNewPaperLayout(m) ? '' : trimmedText(question?.defaultAnswer)
+  const defaultAnswer = defaultAnswerOf(definition, question, m)
   const newLayout = isNewPaperLayout(m)
   const saved = docAnswerOf(m.docAnswers, FILED_UNDER_KEY)
   if (typeof saved === 'string' && hasVisibleText(saved)) {

@@ -2,6 +2,7 @@ import type { IsoDateTime } from '@arzi/core/types';
 import type * as M from '@arzi/core/matter';
 import { definitionFor, sectionRequiresFacts } from '@arzi/core/buildDocument';
 import { docAnswerLines } from '@arzi/core/docAnswers';
+import { isNewPaperLayout } from '@arzi/core/paperLayout';
 import type { DocTypeDefinition } from '@arzi/core/doctype';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { promptMatterFreeTexts, revisionInForce, toPromptMatter } from '@arzi/core/sections';
@@ -39,7 +40,7 @@ export const advocateTextsOf = (m: M.MatterBodyV1, instruction: string | null = 
   return [
     ...promptMatterFreeTexts(view),
     // The document-type answers are part of the request's answers, through the same projection the request uses.
-    ...(definition === null ? [] : docAnswerLines(definition, m.docAnswers).map((line) => line.answer)),
+    ...(definition === null ? [] : docAnswerLines(definition, m.docAnswers, isNewPaperLayout(m)).map((line) => line.answer)),
     ...(instruction === null ? [] : [instruction]),
   ].filter((text) => text.trim() !== '');
 };

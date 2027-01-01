@@ -8,7 +8,7 @@ import { findUnknownTokens, unmask } from '../masking'
 import type { MaskMap } from '../masking'
 import { translate } from '../i18n'
 import type { UiLang } from '../signaturesNext'
-import { describeRefs, unreadRefs } from './pageText'
+import { describeRefs, leftOutRefs, unreadRefs } from './pageText'
 import { passageIsOnPage, quoteIsOnPage, quoteLengthFits } from './quoteCheck'
 import { MAX_QUOTE_CHARS, READING_NOTE_MARK } from './contract'
 import { parseReadingStopped } from '../limits'
@@ -286,10 +286,20 @@ const unmaskOrNull = (text: string, map: MaskMap): string | null => {
  * on the place it named, that names a page which was not read, or that still holds an unknown token goes to
  * `notFound`; it is never moved into `points` and its place is never changed to make the quote fit.
  */
+/** The pages whose damaged Hindi part was left out; a damaged document names none rather than stopping the result. */
+const safeLeftOut = (doc: ReadDocument): PlaceRef[] => {
+  try {
+    return leftOutRefs(doc)
+  } catch {
+    return []
+  }
+}
+
 export const checkPoints: CheckPointsFn = ({ task, question, points, doc, map, lookedAt, refDoc }) => {
   const good: ReadingPoint[] = []
   const failed: ReadingPoint[] = []
   const unread = safeUnread(doc)
+  const leftOut = safeLeftOut(doc)
   let asked: string | null = null
   if (task === 'followup' && typeof question === 'string' && question.trim() !== '') {
     asked = unmaskOrNull(question, map) ?? question
@@ -307,7 +317,8 @@ export const checkPoints: CheckPointsFn = ({ task, question, points, doc, map, l
     if (isOnPage(doc, clean, parsed.whole) && isOnSecondPaper(refDoc, clean)) good.push(clean)
     else failed.push(clean)
   }
-  return { task, question: asked, points: good, notFound: failed, unread, lookedAt: readRefs(lookedAt) }
+  return { task, question: asked, points: good, notFound: failed, unread,
+    ...(leftOut.length > 0 ? { leftOut } : {}), lookedAt: readRefs(lookedAt) }
 }
 
 /** The pages that were not read; a damaged document names none rather than stopping the result. */
@@ -442,6 +453,11 @@ const sanitizeResult = (raw: unknown): ReadingResult | null => {
   const result: ReadingResult = { task, question, points, notFound, unread: unread ?? [], lookedAt }
   // An answer cut at the output limit keeps its plain line: the flag is saved beside the fixed fields of a result.
   if (field(raw, 'incomplete') === true) (result as ReadingResult & { incomplete?: boolean }).incomplete = true
+  // A join held back by the hidden-name guard keeps its own flag: its line is not the cut-off warning.
+  if (field(raw, 'joinHeld') === true) (result as ReadingResult & { joinHeld?: boolean }).joinHeld = true
+  // The pages whose damaged Hindi part was left out are kept with the result, never guessed.
+  const leftOut = readRefs(field(raw, 'leftOut'))
+  if (leftOut !== null && leftOut.length > 0) Object.assign(result, { leftOut })
   // PLAN3 3b/3c: a reading stopped at a limit keeps where it stopped and the time it gave, so the kept parts and
   // Go on survive the draft being saved and read back; a damaged stop is dropped, never guessed.
   const stopped = parseReadingStopped(field(raw, 'stopped'))
@@ -531,6 +547,10 @@ const noteLine = (language: UiLang, point: ReadingPoint): string[] => {
 const isIncomplete = (result: ReadingResult): boolean =>
   (result as ReadingResult & { incomplete?: boolean }).incomplete === true
 
+/** A join held back by the hidden-name guard: parts kept, never joined, because a hidden name was still readable. */
+const isJoinHeld = (result: ReadingResult): boolean =>
+  (result as ReadingResult & { joinHeld?: boolean }).joinHeld === true
+
 /**
  * Review headings a cut-off answer may never have reached: every one without a checked point, in the fixed order of the
  * task. The model need not write its points in that order, so a point under a late heading proves nothing about the
@@ -577,6 +597,8 @@ export const readingNoteText: ReadingNoteTextIn = (name, result, language = 'en'
   const lines: string[] = [READING_NOTE_MARK, `Document: ${oneLine(name)}`]
   if (result.task === 'followup' && result.question !== null) lines.push(`Question: ${oneLine(result.question)}`)
   if (result.unread.length > 0) lines.push(`Not read: ${noteRefs(result.unread)}`)
+  if (result.leftOut !== undefined && result.leftOut.length > 0)
+    lines.push(translate(language, 'reading_result.hindi_left_out', { places: noteRefs(result.leftOut) }))
   if (result.lookedAt !== null && result.lookedAt.length > 0) lines.push(`Looked at: ${noteRefs(result.lookedAt)}`)
   // A cut-off result carries its warning into the note in the note's language. A review stopped by a limit
   // carries one line naming the parts read and saying the headings without a point were not assessed; a summary
@@ -594,6 +616,9 @@ export const readingNoteText: ReadingNoteTextIn = (name, result, language = 'en'
     // were read, so the note never reads as complete.
     lines.push(translate(language, partsKey ? 'reading_result.stopped_parts_one' : 'reading_result.stopped_parts',
       { done: stopped.partsDone, of: stopped.of }))
+  } else if (isJoinHeld(result)) {
+    // The hidden-name guard stopped the join: the parts read are shown, and its own line says why they are not joined.
+    lines.push(translate(language, 'reading_result.join_held'))
   } else if (isIncomplete(result)) {
     lines.push(translate(language, 'reading_result.incomplete'))
   }

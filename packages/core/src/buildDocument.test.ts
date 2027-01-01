@@ -931,6 +931,73 @@ describe('buildCaseDocument: the earlier cases an old draft recorded', () => {
       interview: [{ key: 'earlier_proceedings', answer: 'Invented written answer.', notApplicable: false, answeredAt: NOW }] })
     expect(partTexts(build({ m, d: realDeps() }), 'earlier_proceedings')).toEqual([...REFS, 'Invented written answer.'])
   })
+
+  // Decision: a sentence answer is not one of the fixed plain-no list, so with no choice the statement is not
+  // declared; the new draft prints the written answer alone and the existing unset warning stands.
+  it('prints the interview answer alone and warns unset when the choice is unset', () => {
+    const m = fullMatter({ paperLayout: 2,
+      interview: [{ key: 'earlier_proceedings',
+        answer: 'The order has not been challenged in any earlier proceeding.', notApplicable: false, answeredAt: NOW }],
+    })
+    const doc = build({ m, d: realDeps() })
+    expect(doc.warnings.filter((w) => w.code === 'earlier_petition_unset'))
+      .toEqual([{ code: 'earlier_petition_unset', detail: null }])
+    const texts = partTexts(doc, 'earlier_proceedings')
+    expect(texts).toContain('The order has not been challenged in any earlier proceeding.')
+    expect(texts.join('\n')).not.toContain('No earlier petition on this cause has been filed')
+  })
+
+  // Decision: none_filed with a written answer that is not itself a plain no is a conflict; neither line prints.
+  it('prints neither line and warns a conflict for none_filed with a written sentence answer', () => {
+    const m = fullMatter({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' },
+      interview: [{ key: 'earlier_proceedings',
+        answer: 'The order has not been challenged in any earlier proceeding.', notApplicable: false, answeredAt: NOW }] })
+    const doc = build({ m, d: realDeps() })
+    expect(doc.warnings.filter((w) => w.code === 'earlier_petition_conflict'))
+      .toEqual([{ code: 'earlier_petition_conflict', detail: null }])
+    expect(partTexts(doc, 'earlier_proceedings')).toEqual([])
+  })
+
+  // Decision: an answer from the fixed plain-no list produces the none_filed declaration and is not printed again.
+  it('prints the none_filed statement alone for a plain-no answer on a new draft', () => {
+    const m = fullMatter({ paperLayout: 2,
+      interview: [{ key: 'earlier_proceedings', answer: 'No.', notApplicable: false, answeredAt: NOW }] })
+    const texts = partTexts(build({ m, d: realDeps() }), 'earlier_proceedings')
+    expect(texts.join('\n')).toContain('No earlier petition on this cause has been filed')
+    expect(texts).not.toContain('No.')
+  })
+
+  it('prints no none_filed declaration when the written answer also says the order was challenged (answer: new draft only)', () => {
+    const answerText = 'The order was challenged in Invented W.P. No. 9 of 2025, which was dismissed on 1 April 2025; it has not been challenged since.'
+    for (const layout of [undefined, 2] as const) {
+      const m = fullMatter({ ...(layout === undefined ? {} : { paperLayout: layout }),
+        interview: [{ key: 'earlier_proceedings', answer: answerText, notApplicable: false, answeredAt: NOW }] })
+      const doc = build({ m, d: realDeps() })
+      expect(doc.warnings.filter((w) => w.code === 'earlier_petition_unset'))
+        .toEqual([{ code: 'earlier_petition_unset', detail: null }])
+      expect(doc.warnings.filter((w) => w.code === 'earlier_petition_conflict')).toEqual([])
+      const texts = partTexts(doc, 'earlier_proceedings')
+      // An old draft prints no answer with no choice made, as 1.57.0 did; a new draft prints it.
+      if (layout === 2) expect(texts).toContain(answerText)
+      else expect(texts).not.toContain(answerText)
+      expect(texts.join('\n')).not.toContain('No earlier petition on this cause has been filed')
+    }
+  })
+
+  it('keeps the recorded earlier case and the written no answer of an old draft (answer: new draft only)', () => {
+    const answerText = 'The order has not been challenged in any earlier proceeding.'
+    for (const layout of [undefined, 2] as const) {
+      const m = fullMatter({ ...(layout === undefined ? {} : { paperLayout: layout }),
+        earlierProceedingRefs: ['Invented W.P. No. 12 of 2024'],
+        interview: [{ key: 'earlier_proceedings', answer: answerText, notApplicable: false, answeredAt: NOW }] })
+      const doc = build({ m, d: realDeps() })
+      expect(doc.warnings.filter((w) => w.code === 'earlier_petition_unset'))
+        .toEqual([{ code: 'earlier_petition_unset', detail: null }])
+      expect(doc.warnings.filter((w) => w.code === 'earlier_petition_conflict')).toEqual([])
+      expect(partTexts(doc, 'earlier_proceedings'))
+        .toEqual(layout === 2 ? ['Invented W.P. No. 12 of 2024', answerText] : ['Invented W.P. No. 12 of 2024'])
+    }
+  })
 })
 
 // Decision: a date chosen in the calendar is kept in the file. The row prints the words written by hand when that box

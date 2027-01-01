@@ -72,7 +72,7 @@ export const MAX_FOCUS_CHARS = 300 as const
 /** Where a passage is: a page of a PDF or a paragraph of a Word or text file. Both are numbered from 1. */
 export interface PlaceRef { kind: 'page' | 'para'; n: number }
 export type PageStatus = 'read' | 'scanned' | 'unreadable'
-export interface ReadPage { ref: PlaceRef; status: PageStatus; text: string }   // text is '' unless status is 'read'
+export interface ReadPage { ref: PlaceRef; status: PageStatus; text: string; leftOut?: 'hindi' }   // text is '' unless status is 'read'; leftOut names the part dropped, kept out of text
 export type DocumentSource = 'pdf' | 'docx' | 'text'
 export interface ReadDocument { name: string; source: DocumentSource; pages: ReadPage[] }
 
@@ -90,6 +90,11 @@ export interface PdfTextItem { str: string; x: number; y: number; width: number;
 export type OrderPageTextFn = (items: readonly PdfTextItem[]) => string
 /** 'scanned' below SCANNED_MIN_CHARS letters or digits; 'unreadable' when it looks like old font Hindi; else 'read'. */
 export type PageStatusFn = (text: string) => PageStatus
+/** One page: its status, the text kept for it (only the readable part when a part was left out), and the part left
+ *  out ('hindi' when a damaged Hindi letterhead was dropped beside sound English that was kept as read). */
+export type PageReadFn = (text: string) => { status: PageStatus; text: string; leftOut?: 'hindi' }
+/** The pages whose damaged Hindi part was left out and whose readable part was kept, in order. */
+export type LeftOutRefsFn = (doc: ReadDocument) => PlaceRef[]
 export type LooksLikeLegacyHindiFn = (text: string) => boolean
 /** Word or text paragraphs to a document: one 'para' unit per non-empty paragraph, refs counted over non-empty ones. */
 export type DocumentFromParagraphsFn = (name: string, source: 'docx' | 'text', paragraphs: readonly string[]) => ReadDocument
@@ -118,6 +123,8 @@ export interface ReadingResult {
   points: ReadingPoint[]             // checked: the quote is on that page
   notFound: ReadingPoint[]           // failed the check: shown apart, never among the good ones
   unread: PlaceRef[]                 // scanned or unreadable pages, named at the top
+  /** Pages of which only the readable part was kept: a damaged Hindi part was left out (status read). */
+  leftOut?: PlaceRef[]
   lookedAt: PlaceRef[] | null        // follow-up on a long document: the pages sent; null when the whole document was
   /** PLAN3 3b: a limit stopped the reading after partsDone of `of` parts; the result is the parts read, not complete.
    *  Absent: not stopped (every result kept before 3b reads as before). */

@@ -8,6 +8,8 @@ import { buildIndexPlan } from '../indexPlan'
 import { resolveExportRefs } from '../exportRefs'
 import { COURT_TEMPLATE_DATA } from '../templateData'
 import { emptyMatter } from '../matterOps'
+import { deponentOnRegisterFor } from '../filingChoices'
+import { definitionFor } from '../buildDocument'
 import type { CourtTemplateV1 } from '../courtFormat'
 import type { CaseDocument } from '../document'
 import type { MatterBodyV1, Paragraph, SectionDraft, SectionId } from '../matter'
@@ -28,7 +30,7 @@ function build(m: MatterBodyV1, document: string): CaseDocument {
   let n = 0
   return buildCaseDocument({
     matter: m, document, template: tpl(), usedFallback: false, unconfirmed: [], paperSize: 'A4',
-    title: 'Invented filing', labels: new Map(), values, now: NOW, newId: () => `id-${++n}`,
+    title: 'Invented filing', labels: new Map(), values, now: NOW, newId: () => `id-${++n}`, hindiLines: true,
   }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan })
 }
 
@@ -40,7 +42,7 @@ const textsOf = (doc: CaseDocument): string[] => doc.sections.flatMap((s) => s.b
 
 const rejoinder = (): MatterBodyV1 => ({
   ...emptyMatter(),
-  docTypeId: 'writ_rejoinder_affidavit',
+  docTypeId: 'writ_rejoinder_affidavit', paperLayout: 2,
   docAnswers: { reply_being_answered: 'Invented counter affidavit.' },
   parties: [
     { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
@@ -72,6 +74,25 @@ const counterAffidavit = (): MatterBodyV1 => ({
 })
 
 describe('the rejoinder affidavit opening', () => {
+  it('takes the sole petitioner as the deponent when the register names no deponent role party', () => {
+    const m = rejoinder()
+    m.parties = m.parties.filter((party) => party.role !== 'deponent')
+    m.caseDetails = { place: 'Invented Town', date: '2031-04-05' }
+    const texts = textsOf(build(m, 'writ_rejoinder_affidavit'))
+    expect(texts.some((text) => text.startsWith('I, Zorvan Quillfeather, aged about '))).toBe(true)
+    expect(deponentOnRegisterFor(m, definitionFor('writ_rejoinder_affidavit'))?.name).toBe('Zorvan Quillfeather')
+  })
+
+  // An old draft (no paperLayout mark) keeps the live rule: the sole petitioner is not taken as the deponent.
+  it('leaves an old draft blank when the register names no deponent role party', () => {
+    const m = rejoinder()
+    delete (m as { paperLayout?: unknown }).paperLayout
+    m.parties = m.parties.filter((party) => party.role !== 'deponent')
+    m.caseDetails = { place: 'Invented Town', date: '2031-04-05' }
+    expect(textsOf(build(m, 'writ_rejoinder_affidavit')).some((text) => text.startsWith('I, Zorvan Quillfeather, aged about ')))
+      .toBe(false)
+  })
+
   it('names the deponent and the particulars held in the register, before the para-wise reply', () => {
     const texts = textsOf(build(rejoinder(), 'writ_rejoinder_affidavit'))
     const opening = 'I, Zorvan Quillfeather, aged about 41 years, son of Invented Father, resident of 12 Invented Lane, '
@@ -84,6 +105,8 @@ describe('the rejoinder affidavit opening', () => {
 describe('the rejoinder oath stands above the first section that prints', () => {
   const OATH = 'I, Zorvan Quillfeather, aged about 41 years, son of Invented Father, resident of 12 Invented Lane, '
     + 'the deponent, do hereby solemnly affirm and state as under:'
+  const OATH_HI = 'मेरा, Zorvan Quillfeather, आयु लगभग 41 वर्ष, son of Invented Father, निवासी 12 Invented Lane, '
+    + 'शपथकर्ता, का शपथपूर्वक कथन है कि निम्नलिखित है:'
   const headings = {
     en: { preliminary: 'Reply to the preliminary submissions', paraWise: 'Para-wise reply to the counter affidavit' },
     hi: { preliminary: 'प्रारंभिक प्रस्तुतियों का उत्तर', paraWise: 'प्रति शपथपत्र का पैरा-वार उत्तर' },
@@ -102,7 +125,7 @@ describe('the rejoinder oath stands above the first section that prints', () => 
         if (variant === 'onlyFirst' || variant === 'neither') delete m.sections.rejoinder_para_wise
         if (variant === 'onlySecond' || variant === 'neither') delete m.sections.rejoinder_preliminary
         const texts = textsOf(build(m, 'writ_rejoinder_affidavit'))
-        const oathAt = texts.flatMap((text, at) => (text === OATH ? [at] : []))
+        const oathAt = texts.flatMap((text, at) => (text === (lang === 'hi' ? OATH_HI : OATH) ? [at] : []))
         if (variant === 'neither') {
           expect(oathAt).toEqual([])
           expect(texts).not.toContain(headings[lang].preliminary)
@@ -121,12 +144,12 @@ describe('the rejoinder oath stands above the first section that prints', () => 
 })
 
 describe('the counter affidavit opening', () => {
-  it('prints the opening above the first reply section, byte for byte', () => {
+  it('prints the opening above the first reply section of an old draft, byte for byte, as at 1.57.0', () => {
     const hash = createHash('sha256').update(JSON.stringify(build(counterAffidavit(), 'counter_affidavit'))).digest('hex')
     expect(hash).toBe('ae6c1bcb1465cfe17e03af2021eb383c920ca7d1cee4e620e2dc8100781bd0e8')
   })
 
-  it('prints the opening line above the preliminary submissions', () => {
+  it('prints the opening line above the preliminary submissions of an old draft', () => {
     expect(textsOf(build(counterAffidavit(), 'counter_affidavit'))).toEqual([
       '__________', '__________', '__________', '1. Zorvan Quillfeather', '…Petitioner(s)', 'VERSUS',
       '1. Mirel Tandakar', '…Respondent(s)',
@@ -137,6 +160,26 @@ describe('the counter affidavit opening', () => {
       'Para-wise reply to the writ petition', 'Invented para-wise reply.', 'VERIFICATION', 'Invented verification.',
       'Place: Invented Town', 'Date: 2031-04-05', 'DEPONENT', '__________', '__________', '__________',
       'Place: Invented Town', 'Date: 2031-04-05',
+    ])
+  })
+
+  it('prints the opening above the first reply section of a new draft, byte for byte', () => {
+    const m = { ...counterAffidavit(), paperLayout: 2 }
+    const hash = createHash('sha256').update(JSON.stringify(build(m, 'counter_affidavit'))).digest('hex')
+    expect(hash).toBe('57b006c77a9fafc1eeb9540e754b3a783db94b0cf3255ffe86894b3d937a465d')
+  })
+
+  it('prints the labelled court heading and dotted numbers for a new draft', () => {
+    expect(textsOf(build({ ...counterAffidavit(), paperLayout: 2 }, 'counter_affidavit'))).toEqual([
+      'Court: __________', 'Case number: __________', '1. Zorvan Quillfeather', '…Petitioner(s)', 'VERSUS',
+      '1. Mirel Tandakar', '…Respondent(s)',
+      'COUNTER AFFIDAVIT ON BEHALF OF RESPONDENT NO. 1',
+      'I, Mirel Tandakar, aged about __________ years, __________, resident of __________, the deponent, do hereby '
+      + 'solemnly affirm and state as under:',
+      'Preliminary submissions', 'Invented preliminary submission.',
+      'Para-wise reply to the writ petition', 'Invented para-wise reply.', 'VERIFICATION', 'Invented verification.',
+      'Place: Invented Town', 'Date: 5 April 2031', 'DEPONENT', '__________', '__________', '__________',
+      'Place: Invented Town', 'Date: 5 April 2031',
     ])
   })
 })

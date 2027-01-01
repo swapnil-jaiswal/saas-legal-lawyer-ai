@@ -13,7 +13,7 @@ import { realParties } from '../hiddenWords'
 import { formatPaperDate, paperChoicesOf, paperTemplate } from '../paperChoices'
 import type { BuildVakalatnamaFn } from './contract'
 import { causeTitleContextFor, type CauseTitleContext } from '../causeTitleContext'
-import { isMinor, vakalatnamaClients } from './fields'
+import { understoodAgeOf, vakalatnamaClients } from './fields'
 import { VAKALATNAMA_WORDING } from './wording'
 
 const SIGN_LINE = '_'.repeat(20)
@@ -86,18 +86,18 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
   const languageRoles = ownContext.partyLabels !== undefined
     ? ROLES.filter((r) => givenSide(r) !== undefined) : presentRoles
   const hindiSides = new Map<string, string | null>()
-  if (hindi) for (const r of languageRoles) hindiSides.set(r, hindiPartyLabel(englishSide(r)))
+  if (hindi) for (const r of languageRoles) hindiSides.set(r, hindiPartyLabel(englishSide(r), build.hindiLines === true))
   const sidesHindi = hindi && languageRoles.length > 0
     && languageRoles.every((r) => (hindiSides.get(r) ?? null) !== null)
   const ownLabel = (r: 'petitioner' | 'respondent' | 'proforma_respondent'): string => {
     // A notice offers no vakalatnama; its Hindi side words stay the role's own catalogue words as before.
     if (hindi && definition?.family === 'notice') {
-      return hindiPartyLabel(templateSide(sideKey(r))) ?? templateSide(sideKey(r))
+      return hindiPartyLabel(templateSide(sideKey(r)), build.hindiLines === true) ?? templateSide(sideKey(r))
     }
     if (sidesHindi) {
       const held = hindiSides.get(r)
       if (held !== undefined) return held as string
-      return hindiPartyLabel(englishSide(r)) ?? englishSide(r)
+      return hindiPartyLabel(englishSide(r), build.hindiLines === true) ?? englishSide(r)
     }
     const given = givenSide(r)
     if (hindi && given !== undefined) return given
@@ -110,7 +110,7 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
     } }
     : ownContext
   const causeTitle = part('cause_title', { matter: printable, template: t, labels: build.labels, values: build.values,
-    document: build.document, ...titleContext }, newId)
+    document: build.document, hindiLines: build.hindiLines === true, ...titleContext }, newId)
   const causeSection: DocSection = { id: newId(), sectionId: null, part: 'cause_title', startOnNewPage: false, blocks: causeTitle.blocks }
 
   const chosen = vakalatnamaClients(m).filter((p) => fields.clients.includes(p.id))
@@ -124,7 +124,7 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
   const listed = chosen.map((p, at) => {
     const text = chosen.length > 1 ? `(${numeral(at + 1)}) ${described(p)}` : described(p)
     if (p.id === signer?.id) return signedThrough(text)
-    return isMinor(p, build.now) ? fill(W.through, { who: text, signatory: BLANK_DETAIL }) : text
+    return (understoodAgeOf(p, build.now) ?? 99) < 18 ? fill(W.through, { who: text, signatory: BLANK_DETAIL }) : text
   })
   const clientsText = chosen.length === 0 ? BLANK_DETAIL : joinList(listed, W.and)
 
@@ -189,7 +189,7 @@ export const buildVakalatnama: BuildVakalatnamaFn = (build, fields, part) => {
   // with no signatory prints "through" and a blank, never the minor alone.
   const signers = chosen.length === 0 ? [BLANK_DETAIL]
     : chosen.map((p) => (p.id === signer?.id ? signedThrough(p.name.trim())
-      : isMinor(p, build.now) ? fill(W.through, { who: p.name.trim(), signatory: BLANK_DETAIL }) : p.name.trim()))
+      : (understoodAgeOf(p, build.now) ?? 99) < 18 ? fill(W.through, { who: p.name.trim(), signatory: BLANK_DETAIL }) : p.name.trim()))
   for (const name of signers) {
     blocks.push(paragraph(`${W.clientSigns}: ${SIGN_LINE}`, { keep: true }), paragraph(name))
   }

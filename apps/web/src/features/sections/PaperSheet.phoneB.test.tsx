@@ -64,22 +64,11 @@ function Paper({ startOpen = [] }: { startOpen?: readonly OpenParagraphEditor[] 
 
 const sheet = () => within(screen.getByRole('article', { name: 'Reading view' }));
 
-describe('the reading view: Review and the Outline', () => {
-  it('offers "Review <section>" for the first section awaiting approval, which closes the keyboard and lands there', async () => {
-    const user = userEvent.setup();
+describe('the reading view: no Review button, the Outline stays', () => {
+  it('offers no "Review <section>" button; the section Approve stays the one navy primary', () => {
     render(<Paper />);
-    const field = screen.getByRole('textbox', { name: 'Somewhere else' });
-    field.focus();
-    const review = sheet().getByRole('button', { name: 'Review Facts' });
-    // A plain button: the section's Approve stays the one navy primary on the sheet.
-    expect(review.className).not.toContain('btn-primary');
-    expect(review.style.minHeight).toBe('48px');
+    expect(sheet().queryByRole('button', { name: /^Review / })).toBeNull();
     expect(sheet().getByRole('button', { name: 'Approve Facts' }).className).toContain('btn-primary');
-    await user.click(review);
-    const heading = sheet().getByRole('heading', { name: 'Facts' });
-    expect(heading).toHaveFocus();
-    expect(field).not.toHaveFocus();
-    expect(scrolled).toContain(heading.closest('section'));
   });
 
   it('draws no Review button when nothing waits for approval', () => {
@@ -190,7 +179,7 @@ describe('the paragraph box on a phone', () => {
     const note = screen.getByText(/Marks of an authority/);
     expect(note.className).toContain('paragraph-editor__note');
     // Final design check, item 2 changes this on purpose: the notes are one block at 14 px on a laptop and a phone.
-    expect(note.style.fontSize).toBe('14px');
+    expect(note.style.fontSize).toBe('0.875rem');
   });
 
   it('keeps the laptop rows as before (three for a short paragraph, no height of its own)', () => {

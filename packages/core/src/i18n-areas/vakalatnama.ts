@@ -42,11 +42,11 @@ export const vakalatnamaWords: UiCatalogue = {
     en: '{name} is under 18. Type the guardian or next friend who signs, and choose this client.',
     hi: '{name} की आयु 18 वर्ष से कम है। वह अभिभावक या अगला मित्र लिखें जो हस्ताक्षर करेगा, और यह मुवक्किल चुनें।',
   },
-  // Warning for a date of birth that could not be read, so the age is unknown. Hindi waits for a check.
+  // The age box is not a plain number of completed years (and not a readable date of birth).
   // translator: check
   'vakalatnama.age_unknown_gap': {
-    en: 'The age of {name} could not be read as a date of birth. Check whether {name} is under 18 and needs a guardian or next friend to sign.',
-    hi: '{name} की आयु को जन्म तिथि के रूप में नहीं पढ़ा जा सका। जाँच लें कि क्या {name} की आयु 18 वर्ष से कम है और अभिभावक या अगला मित्र हस्ताक्षर करेगा।',
+    en: 'The age of {name} could not be read. Type the age in completed years, and say whether {name} is a minor who needs a guardian or next friend to sign.',
+    hi: '{name} की आयु नहीं पढ़ी जा सकी। पूर्ण वर्षों में आयु लिखें, और बताएँ कि क्या {name} नाबालिग है और उसके लिए अभिभावक या अगले मित्र के हस्ताक्षर चाहिए।',
   },
   // translator: check
   'vakalatnama.role.other_person': { en: 'person to be added', hi: 'जोड़े जाने वाला व्यक्ति' },
@@ -74,6 +74,12 @@ export const vakalatnamaWords: UiCatalogue = {
   },
   // translator: check
   'vakalatnama.gaps': { en: 'These will print as a blank line: {list}.', hi: 'ये हाथ से भरने के लिए खाली रेखा के रूप में छपेंगे: {list}।' },
+  // translator: check
+  'vakalatnama.gap.court': { en: 'Court', hi: 'न्यायालय' },
+  // translator: check
+  'vakalatnama.gap.bench': { en: 'Bench', hi: 'न्यायपीठ' },
+  // translator: check
+  'vakalatnama.gap.case_number': { en: 'Case number', hi: 'मुकदमा संख्या' },
   // translator: check
   'vakalatnama.gap.clients': { en: 'Who signs', hi: 'कौन हस्ताक्षर करे' },
   // translator: check

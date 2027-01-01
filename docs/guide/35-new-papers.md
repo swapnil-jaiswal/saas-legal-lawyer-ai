@@ -1,16 +1,16 @@
 # The new papers
 
-Coming soon. This is switched off for now.
+Four of these papers are coming soon. They are switched off for now.
 
 This page covers five papers that the app can draft: the vakalatnama, an application for impleadment, an application to vacate an interim order, a rejoinder affidavit and a bail application.
 
-The office turns them on with one build setting. They stay hidden until it does. The vakalatnama uses the same setting, and it is not offered for a legal notice.
+The office turns them on with the build settings. They stay hidden until it does. The vakalatnama has its own name in the office's ready-papers setting and comes on without the other four. It is not offered for a legal notice.
 
 A lawyer has not yet confirmed the wording or the layout of these papers. Compare each one with the form your court uses.
 
 ## The vakalatnama
 
-Coming soon. This is switched off for now.
+The vakalatnama is ready. The office offers it to everybody by its own name in the build setting for the ready papers, and no other new paper comes on with it.
 
 **What it is for.** The vakalatnama is the paper by which the client appoints the advocate. Arzi fills it in from the open draft, with the cause title, the parties and your details.
 

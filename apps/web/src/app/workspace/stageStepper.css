@@ -10,7 +10,7 @@
   max-width: 100%;
   min-width: 0;
   min-height: 48px;
-  font-size: 16px;
+  font-size: 1rem;
 }
 
 .stage-stepper__tab {
@@ -25,7 +25,7 @@
   max-width: 100%;
   padding: 0 0.75rem;
   font: inherit;
-  font-size: 16px;
+  font-size: 1rem;
   font-weight: 500;
   color: var(--ink);
   background: transparent;
@@ -87,7 +87,7 @@
     justify-content: center;
     min-width: 0;
     padding: 0 2px;
-    font-size: 14px;
+    font-size: 0.875rem;
     text-align: center;
     white-space: normal;
     overflow-wrap: anywhere;
@@ -113,5 +113,18 @@
      full stage word (aria-label), which holds the short one. */
   .stage-stepper__tab--short .stage-stepper__label::before {
     content: attr(data-short);
+  }
+}
+
+/* Below 1024 px theme.css pins this strip: it is at least 48 px high and grows to hold its own labels when the text
+   size is doubled (StageStepper keeps its height on the root as --stage-strip-h, and theme.css pins the header by
+   that), carries its own card ground and hairline, and sits below the top safe area. Screen only; print hides the
+   strip as before. */
+@media screen and (max-width: 1023.98px) {
+  .stage-stepper {
+    box-sizing: border-box;
+    min-height: 48px;
+    background: var(--card);
+    box-shadow: inset 0 -1px 0 var(--line);
   }
 }

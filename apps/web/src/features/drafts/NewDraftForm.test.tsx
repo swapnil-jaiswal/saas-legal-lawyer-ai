@@ -79,8 +79,8 @@ describe('NewDraftForm', () => {
   // Version 1.5: a label a reader has to read is never smaller than fourteen pixels.
   it('reads its labels at fourteen pixels', () => {
     render(<NewDraftForm onCreate={vi.fn()} />);
-    expect((screen.getByText('Case title', { selector: 'label' }) as HTMLElement).style.fontSize).toBe('14px');
-    expect((screen.getByText('Paper size', { selector: 'legend' }) as HTMLElement).style.fontSize).toBe('14px');
+    expect((screen.getByText('Case title', { selector: 'label' }) as HTMLElement).style.fontSize).toBe('0.875rem');
+    expect((screen.getByText('Paper size', { selector: 'legend' }) as HTMLElement).style.fontSize).toBe('0.875rem');
   });
 
   // Decision 13: the form sits inside a Fold that already draws a card, so it must not draw a second one.

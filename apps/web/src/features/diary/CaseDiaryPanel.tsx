@@ -54,7 +54,7 @@ const EMPTY_INPUT: DiaryEntryInput = {
 }
 
 const panel: CSSProperties = { display: 'flex', flexDirection: 'column', gap: '0.5rem', minWidth: 0, padding: 16 }
-const toggle: CSSProperties = { minHeight: 44, padding: '6px 10px', fontSize: 16, alignSelf: 'flex-start',
+const toggle: CSSProperties = { minHeight: 44, padding: '6px 10px', fontSize: '1rem', alignSelf: 'flex-start',
   display: 'inline-flex', alignItems: 'center', gap: 6 }
 const notice: CSSProperties = { margin: 0, fontSize: 'var(--small-text, 13px)', overflowWrap: 'anywhere' }
 // minHeight keeps the list a box of its own while it holds no row: without it an empty list is a zero height element,
@@ -70,11 +70,11 @@ const fieldBox: CSSProperties = { display: 'flex', flexDirection: 'column', gap:
 const wideFieldBox: CSSProperties = { ...fieldBox, flex: '1 1 12rem' }
 const label: CSSProperties = { fontSize: 'var(--small-text, 13px)', fontWeight: 600, overflowWrap: 'anywhere' }
 const control: CSSProperties = { width: '100%', boxSizing: 'border-box', minWidth: 0, minHeight: 32,
-  padding: '4px 6px', fontSize: 16, overflowWrap: 'anywhere' }
+  padding: '4px 6px', fontSize: '1rem', overflowWrap: 'anywhere' }
 const legacyWords: CSSProperties = { margin: 0, fontWeight: 600, overflowWrap: 'anywhere' }
 const legacyLine: CSSProperties = { margin: 0, overflowWrap: 'anywhere' }
 const buttonRow: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: '0.4rem', alignItems: 'center' }
-const button: CSSProperties = { minHeight: 44, padding: '6px 10px', fontSize: 14,
+const button: CSSProperties = { minHeight: 44, padding: '6px 10px', fontSize: '0.875rem',
   display: 'inline-flex', alignItems: 'center', gap: 6 }
 // A line for the screen reader that the eye does not need: it gives each Delete button the date of hearing it belongs
 // to, without putting a word on the screen that the catalogue does not hold.

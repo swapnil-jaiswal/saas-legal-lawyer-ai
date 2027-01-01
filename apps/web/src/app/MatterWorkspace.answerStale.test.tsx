@@ -51,7 +51,8 @@ const open = async (matter: Partial<MatterBodyV1>, docType?: string) => {
   const stored = (): MatterBodyV1 => bodyOf(fake.rows.get('d1'));
   return { ...view, ...fake, element, stored, saves };
 };
-const box = () => screen.findByRole('textbox', { name: translate('en', 'interview.topic.territorial_jurisdiction') });
+// The interview asks each topic as its real question above the box, not by the topic name.
+const box = () => screen.findByRole('textbox', { name: translate('en', 'stagesix_questions.question.territorial_jurisdiction') });
 const type = (node: HTMLElement, value: string) => fireEvent.change(node, { target: { value } });
 const settle = async (ms = 1400) => { await act(async () => { await new Promise((done) => setTimeout(done, ms)); }); };
 

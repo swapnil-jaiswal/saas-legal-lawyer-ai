@@ -15,7 +15,7 @@ const sectionStyle: CSSProperties = { padding: 16, maxWidth: '100%', boxSizing: 
 /** A section heading with its icon on the same line. */
 /** A label stands above its box and a hint under it, so neither touches the edge of the box. */
 const labelStyle: CSSProperties = { display: 'block', marginBottom: 4, fontWeight: 600 };
-const hintStyle: CSSProperties = { display: 'block', marginTop: 4, fontSize: 14 };
+const hintStyle: CSSProperties = { display: 'block', marginTop: 4, fontSize: '0.875rem' };
 
 const headingStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 6 };
 /** A button with an icon beside its words. */

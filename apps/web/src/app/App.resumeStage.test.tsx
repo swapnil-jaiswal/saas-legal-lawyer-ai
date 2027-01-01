@@ -295,3 +295,23 @@ describe('deleting a draft drops its kept stage', () => {
     expect(localStorage.getItem(otherKey)).toBe('draft');
   });
 });
+
+// 4bee2263e: the Continue card opens the place its stored next-step line names. The button must name the stage the
+// press really opens; a kept stage the press does not open must not be written on the button.
+describe('the Continue card names the stage its stored next-step line opens', () => {
+  it('follows the stored summary stage and not a different kept stage', async () => {
+    localStorage.setItem(STAGE_KEY, 'draft');
+    const nextSummary = { docKind: 'petition' as const, count: 1, place: 'order' as const, stage: 'brief' as const,
+      focus: 'order', key: 'next_step.first_visit', params: {} };
+    const fake = fakeStore([
+      record({ id: 'd1', title: TITLE, updatedAt: '2026-12-02T10:00:00.000Z', nextSummary }, {}),
+    ]);
+    renderApp(fake);
+    await screen.findByRole('heading', { name: 'Dates due' });
+    const go = await screen.findByRole('button', { name: 'Continue · Brief' });
+    expect(screen.queryByRole('button', { name: 'Continue · Draft' })).not.toBeInTheDocument();
+    await userEvent.click(go);
+    await waitFor(() => expect(document.getElementById('workspace-heading')).toBeVisible());
+    expect(selectedStage()).toBe('Brief');
+  });
+});

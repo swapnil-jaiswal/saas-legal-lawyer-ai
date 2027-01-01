@@ -32,6 +32,19 @@ export const readingResultWords: UiCatalogue = {
     en: 'This result is not complete because the answer was cut off before its end.',
     hi: 'जवाब अपने अंत से पहले काट दिया गया था, इसलिए यह नतीजा पूरा नहीं है।',
   },
+  // The hidden-name guard stopped the join: the parts read are shown, never joined, because a hidden name was still
+  // readable in them. A guard stop is not a cut-off answer.
+  // translator: to confirm
+  'reading_result.join_held': {
+    en: 'The parts read are shown below, but they were not joined into one answer because a hidden name was still readable in them.',
+    hi: 'पढ़े गए भाग नीचे दिखाए गए हैं, पर उन्हें एक जवाब में नहीं जोड़ा गया क्योंकि उनमें छिपाया गया एक नाम अब भी पढ़ने योग्य था।',
+  },
+  // A page with a damaged Hindi letterhead beside sound English: the readable part was kept and the Hindi part left out.
+  // translator: to confirm
+  'reading_result.hindi_left_out': {
+    en: 'On {places} a damaged Hindi part was left out; the readable text of the page was kept.',
+    hi: '{places} पर खराब हिंदी वाला भाग छोड़ दिया गया; पृष्ठ का पढ़ने योग्य पाठ रखा गया है।',
+  },
 
   // A place: one page, many pages, one paragraph, many paragraphs, and the word between the last two.
   'reading_result.place.page_one': { en: 'page {n}', hi: 'पृष्ठ {n}' },

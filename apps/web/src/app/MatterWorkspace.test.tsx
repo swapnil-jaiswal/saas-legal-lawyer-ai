@@ -1015,6 +1015,7 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
   });
   const exportable = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => matter({
     templateId: 'tpl-zeta',
+    caseDetails: { court: 'Invented Court', bench: 'Invented Bench' },
     sections: {
       facts: section('facts', [para('f1', `${NAME_A} served the respondent for ten years.`)]),
       grounds: section('grounds', [para('g1', 'As stated in paragraph {{para:f1}}, the order is void.')]),
@@ -1062,14 +1063,37 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
   const settle = async (rounds = 10) => {
     for (let n = 0; n < rounds; n++) await tick(50);
   };
-  const downloadButton = () => screen.getByRole('button', { name: 'Download Word file' }) as HTMLButtonElement;
+  // The screen names its download "Download Word file" while nothing stands open, and "Download anyway" while
+  // something does; the deliberate one asks once, and "Yes, download anyway" is the press that makes the file.
+  const downloadButton = () => screen.getByRole('button', { name: /^(Download Word file|Download anyway)$/ }) as HTMLButtonElement;
+  // The shorter check screen offers "Download Word file" when nothing stands open, and "Download anyway" with one
+  // confirm while open points stand. A test names the control its state must show.
+  const openPointsButton = (): HTMLButtonElement => {
+    expect(screen.queryByRole('button', { name: 'Download Word file' })).toBeNull();
+    return screen.getByRole('button', { name: 'Download anyway' }) as HTMLButtonElement;
+  };
   const clickDownload = async () => {
+    const button = openPointsButton();
+    expect(button.disabled).toBe(false);
     await act(async () => {
-      fireEvent.click(downloadButton());
+      fireEvent.click(button);
     });
+    const ask = screen.getByRole('region', { name: 'Download anyway?' });
+    expect(within(ask).getByText('This paper still stands open:')).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(within(ask).getByRole('button', { name: 'Yes, download anyway' }));
+    });
+    const yes = screen.queryByRole('button', { name: 'Yes, download anyway' });
+    if (yes !== null) {
+      await act(async () => {
+        fireEvent.click(yes);
+      });
+    }
     await settle();
   };
   const openPagePanel = () => {
+    const fold = screen.queryByRole('button', { name: 'More checks and settings', hidden: true });
+    if (fold !== null && fold.getAttribute('aria-expanded') === 'false') fireEvent.click(fold);
     const button = screen.getByRole('button', { name: 'Page settings of this draft' });
     if (button.getAttribute('aria-expanded') === 'false') fireEvent.click(button);
   };
@@ -1124,7 +1148,7 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
     expect(pageText()).toContain('The layout "Zeta format (made up)" (revision 7) has not been confirmed by an advocate yet.');
     const fileName = exportFileName('Invented writ', 'petition', NOW.slice(0, 10));
     expect(pageText()).toContain(fileName);
-    expect(downloadButton().disabled).toBe(false);
+    expect(openPointsButton().disabled).toBe(false);
     await clickDownload();
 
     expect(saved).toHaveLength(1);
@@ -1340,6 +1364,7 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
   it('the page settings panel opens by default when the draft own margins are in DraftMeta', async () => {
     await open(exportable(), { marginsByDoc: { petition: { topIn: 1.2, bottomIn: 1, leftIn: 1, rightIn: 1 } } });
     await goTab('Check and download');
+    fireEvent.click(screen.getByRole('button', { name: 'More checks and settings' }));
     const button = screen.getByRole('button', { name: 'Page settings of this draft' });
     expect(button.getAttribute('aria-expanded')).toBe('true');
     expect((screen.getByLabelText('Top margin (mm)') as HTMLInputElement).value).toBe('30.48');
@@ -1407,6 +1432,7 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
     await open(exportable(),
       { marginsByDoc: { petition: { topIn: 1.5, bottomIn: 1, leftIn: 1.75, rightIn: 0.5 } } });
     await goTab('Check and download');
+    fireEvent.click(screen.getByRole('button', { name: 'More checks and settings' }));
     const button = screen.getByRole('button', { name: 'Page settings of this draft' });
     expect(button.getAttribute('aria-expanded')).toBe('false');
   });
@@ -1455,7 +1481,7 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
     await goTab('Check and download');
     expect(pageText()).toContain(messageFor('citations'));
     expect(downloadButton().disabled).toBe(true);
-    await clickDownload();
+    await act(async () => { fireEvent.click(downloadButton()); });
     expect(saved).toHaveLength(0);
     expect(clicks).toHaveLength(0);
     expect(relayCalls(f)).toHaveLength(0);
@@ -1467,7 +1493,7 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
     await goTab('Check and download');
     expect(pageText()).toContain(messageFor('template_fallback'));
     expect(pageText()).not.toContain('Zeta format (made up)');
-    expect(downloadButton().disabled).toBe(false);
+    expect(openPointsButton().disabled).toBe(false);
     await clickDownload();
     expect(saved).toHaveLength(1);
   });
@@ -1500,7 +1526,7 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
     expect(screen.queryByRole('button', { name: 'Keep imported text' })).toBeNull();
 
     await goTab('Check and download');
-    expect(downloadButton().disabled).toBe(false);
+    expect(openPointsButton().disabled).toBe(false);
     expect(relayCalls(f)).toHaveLength(0);
   });
 
@@ -1523,7 +1549,7 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
     await goTab('Check and download');
     expect(pageText()).not.toContain(messageFor('import_pending'));
     expect(pageText()).not.toContain('Press "Keep imported text"');
-    expect(downloadButton().disabled).toBe(false);
+    expect(openPointsButton().disabled).toBe(false);
   });
 
   it('reads a typed .docx (deflated, as Word writes it) in the browser and keeps it on request', async () => {
@@ -1573,6 +1599,18 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
     expect(storedText(rows)).toContain('Invented docx paragraph about the order.');
     expect(storedText(rows)).not.toContain('invented-order.docx');   // the file name stays out of the draft
     expect(relayCalls(f)).toHaveLength(0);
+  });
+
+  it('shows a typed document-type answer in the Export document-details list', async () => {
+    await open(matter({
+      docTypeId: 'writ_rejoinder_affidavit',
+      docAnswers: { new_facts: 'Invented new fact raised in the counter affidavit' },
+    }));
+    await goTab('Check and download');
+    const details = screen.getAllByRole('region', { name: 'Document type' })
+      .find((one) => one.tagName === 'SECTION' && within(one).queryByText('Does the counter affidavit raise any new fact that must be answered?') !== null);
+    expect(details).toBeDefined();
+    expect(within(details as HTMLElement).getByText('Invented new fact raised in the counter affidavit')).toBeInTheDocument();
   });
 
   it('typed text survives a visit to the Export tab, in the facts and in the paste box', async () => {
@@ -2230,6 +2268,9 @@ describe('MatterWorkspace HX2: facts, left-out reasons and citations on the real
       await new Promise((r) => setTimeout(r, 50));
     });
     await openTab('Check and download');
+    // The citation check sits inside the closed "More checks and settings" fold on the shorter check screen.
+    const fold = screen.getByRole('button', { name: 'More checks and settings' });
+    if (fold.getAttribute('aria-expanded') === 'false') fireEvent.click(fold);
     const question = screen.getByText(/A citation was removed because it is not on the authorities list/);
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Open the question' }));

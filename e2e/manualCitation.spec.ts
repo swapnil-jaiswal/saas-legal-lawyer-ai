@@ -20,7 +20,6 @@ const enterMatter = async (page: Page): Promise<void> => {
   await openStep(page, 'Questions about the case');
   await expect(page.getByRole('heading', { name: 'The interview' })).toBeVisible();
   await page.getByRole('button', { name: 'Not applicable' }).click();
-  await page.getByRole('button', { name: 'Next topic' }).click();
   await openStep(page, 'The order and the facts');
   await page.getByRole('button', { name: 'Check what will be sent' }).click();
   const sheet = page.getByRole('dialog');
@@ -66,10 +65,11 @@ test('a citation confirmed by hand marks the authority and opens the download, a
   await enterMatter(page);
   await draftFactsWithCitation(page);
 
-  // The citation is in the draft but not yet confirmed: the download is stopped.
+  // The citation is in the draft but not yet confirmed: the download is stopped. The blocked paper names its
+  // blockers at the top of the check screen, in the list "To fix before Download", each with the word Blocked.
   await openTab(page, 'Export');
   const download = page.getByRole('button', { name: 'Download Word file', exact: true });
-  await expect(page.getByRole('list', { name: 'Export checks' })).toContainText('Blocked');
+  await expect(page.getByRole('list', { name: 'To fix before Download' })).toContainText('Blocked');
   await expect(download).toBeDisabled();
 
   await openTab(page, 'Authorities');
@@ -97,10 +97,21 @@ test('a citation confirmed by hand marks the authority and opens the download, a
   await expect(list).toContainText('Paragraph 12');
   await expect(list.getByRole('link', { name: 'Open source' })).toHaveAttribute('href', SOURCE_URL);
 
-  // The confirmed citation lets the download go ahead.
+  // The confirmed citation lets the download go ahead. The drafted Facts section is still unapproved, so the paper
+  // still stands open: the screen offers the deliberate "Download anyway", which asks once before it makes the file.
   await openTab(page, 'Export');
-  await expect(download).toBeEnabled();
-  const [file] = await Promise.all([page.waitForEvent('download'), download.click()]);
+  const anyway = page.getByRole('button', { name: 'Download anyway', exact: true });
+  await expect(download).toHaveCount(0);
+  await expect(anyway).toBeEnabled();
+  const [file] = await Promise.all([
+    page.waitForEvent('download'),
+    (async () => {
+      await anyway.click();
+      const ask = page.getByRole('region', { name: 'Download anyway?' });
+      await expect(ask).toBeVisible();
+      await ask.getByRole('button', { name: 'Yes, download anyway' }).click();
+    })(),
+  ]);
   expect(file.suggestedFilename()).toMatch(/\.docx$/);
 
   // No request to the relay carried the pasted passage.

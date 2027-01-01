@@ -10,7 +10,7 @@ import type { CourtTemplateV1, DefectCheck, IndexColumnKey } from './courtFormat
 import type { Basis, ChronologyEntry, MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter'
 
 const ORDER: ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures', 'impugned_order_missing', 'appeal_particulars', 'details_missing',
-  'filed_under_missing', 'required_answer_missing', 'required_date_missing', 'party_role_missing', 'party_side_missing',
+  'filed_under_missing', 'required_answer_missing', 'required_date_missing', 'earlier_petition', 'party_role_missing', 'party_side_missing',
   'sections_missing', 'verification_missing', 'verification_numbers', 'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed', 'import_pending',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left']
 const AT = '2099-01-01T00:00:00Z'
@@ -66,7 +66,7 @@ const item = (g: ReturnType<typeof exportGate>, id: ExportGateItemId) => g.items
 
 describe('exportGate', () => {
   it('a clean matter can be exported and every item passes', () => {
-    const g = exportGate(input())
+    const g = exportGate(input({ matter: { ...matter(requiredSections()), paperLayout: 2 } }))
     expect(g.canExport).toBe(true)
     expect(g.blockedBy).toEqual([])
     expect([...g.items.map((i) => i.id)].sort()).toEqual([...ORDER].sort())
@@ -223,6 +223,21 @@ describe('exportGate', () => {
     expect(item(g, 'registry_defects')?.detail).toContain('defect-1')
   })
 
+  it('passes the earlier petition item when an interview answer is written and no choice was made', () => {
+    const g = exportGate(input({ matter: { ...matter(requiredSections()), paperLayout: 2, interview: [{ key: 'earlier_proceedings',
+      answer: 'The order has not been challenged in any earlier proceeding.', notApplicable: false, answeredAt: AT }] } }))
+    const earlier = g.items.find((one) => (one.id as string) === 'earlier_petition')
+    expect(earlier?.status).toBe('pass')
+    expect(g.canExport).toBe(true)
+  })
+
+  it('warns about an unanswered earlier petition choice when an earlier case is recorded', () => {
+    const g = exportGate(input({ matter: { ...matter(requiredSections()), paperLayout: 2, earlierProceedingRefs: ['Invented case one'] } }))
+    const earlier = g.items.find((one) => (one.id as string) === 'earlier_petition')
+    expect(earlier?.status).toBe('warn')
+    expect(earlier?.detail).toEqual(['unset'])
+  })
+
   it('blockedBy lists every block in ExportGateItemId order', () => {
     const g = exportGate(input({ template: null, importPending: true,
       citationGate: { allowed: false, blocking: [], unlisted: 2 },
@@ -238,8 +253,8 @@ describe('exportGate', () => {
     for (const s of ['Zorvan', 'Quillfeather', 'Mirel', 'Tandakar', 'Please attach', 'made-up page']) expect(all).not.toContain(s)
   })
 
-  // The case details a court file prints: named before the download, advised only, and never in the way.
-  it('names every empty case detail and never blocks', () => {
+  // An old draft keeps the build it was written in: every blank is named and none stops the file.
+  it('names every empty case detail of an old draft and blocks nothing', () => {
     const g = exportGate(input({ matter: { ...matter(), caseDetails: {} } }))
     expect(item(g, 'details_missing')?.status).toBe('warn')
     expect(item(g, 'details_missing')?.detail).toEqual(['court', 'bench', 'case number', 'advocate name',
@@ -434,8 +449,8 @@ describe('exportGate: the texts the file prints', () => {
   })
 
   it('reads the written answer on an earlier petition exactly when the file prints it', () => {
-    const answered = (earlierPetition: 'filed' | 'none_filed' | undefined, refs: string[]): ReturnType<typeof exportGate> =>
-      exportGate(input({ matter: printedMatter({ earlierProceedingRefs: refs,
+    const answered = (earlierPetition: 'filed' | 'none_filed' | undefined, refs: string[], paperLayout?: 2): ReturnType<typeof exportGate> =>
+      exportGate(input({ matter: printedMatter({ earlierProceedingRefs: refs, ...(paperLayout === undefined ? {} : { paperLayout }),
         caseDetails: { ...DETAILS, ...(earlierPetition === undefined ? {} : { earlierPetition }) },
         interview: [{ key: 'earlier_proceedings', answer: `The earlier petition ${U} was withdrawn.`, notApplicable: false,
           answeredAt: AT }] }) }))
@@ -443,7 +458,11 @@ describe('exportGate: the texts the file prints', () => {
     for (const refs of [[], ['A made-up earlier matter']]) {
       expect(item(answered('filed', refs), 'citations')?.detail, String(refs.length)).toEqual(['Earlier proceedings, written answer'])
     }
-    // No choice, or a choice the record contradicts: nothing prints, so nothing is read.
+    // A new draft: with no choice the advocate's answer still prints; none_filed with a sentence answer is a
+    // conflict and prints neither line, so nothing is read.
+    expect(item(answered(undefined, [], 2), 'citations')?.detail).toEqual(['Earlier proceedings, written answer'])
+    expect(item(answered('none_filed', [], 2), 'citations')?.detail).toEqual([])
+    // An old draft: no choice, or a choice the record contradicts, prints nothing, so nothing is read.
     for (const choice of [undefined, 'none_filed'] as const) {
       expect(item(answered(choice, []), 'citations')?.detail, String(choice)).toEqual([])
     }

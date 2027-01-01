@@ -70,10 +70,10 @@ const controlStyle: CSSProperties = {
   flex: '1 1 160px',
   minWidth: 0,
   padding: '6px 8px',
-  fontSize: 16,
+  fontSize: '1rem',
 };
 
-const labelStyle: CSSProperties = { display: 'block', fontSize: 14, marginBottom: 4, flexBasis: '100%' };
+const labelStyle: CSSProperties = { display: 'block', fontSize: '0.875rem', marginBottom: 4, flexBasis: '100%' };
 
 // Decision 24: one column, so the field takes its own row and Search stands below it on every width; the hint is a
 // line under the field that the field points at with aria-describedby.
@@ -87,7 +87,7 @@ const searchFormStyle: CSSProperties = {
 
 const searchFieldStyle: CSSProperties = { ...controlStyle, flex: 'none', width: '100%' };
 
-const searchHintStyle: CSSProperties = { margin: 0, fontSize: 14, maxWidth: '100%', overflowWrap: 'anywhere' };
+const searchHintStyle: CSSProperties = { margin: 0, fontSize: '0.875rem', maxWidth: '100%', overflowWrap: 'anywhere' };
 
 // A heading that a reader moves to after the block above it: twenty pixels of room keeps the two from running together.
 const sectionHeadingStyle: CSSProperties = { margin: '20px 0 8px', display: 'flex', alignItems: 'center', gap: 8 };
@@ -113,7 +113,7 @@ const sameOverflow = (a: Readonly<Record<string, boolean>>, b: Readonly<Record<s
 
 const badgeStyle: CSSProperties = { marginRight: 8 };
 
-const attributionStyle: CSSProperties = { fontSize: 12, color: 'var(--ink-soft)', margin: '4px 0', overflowWrap: 'anywhere' };
+const attributionStyle: CSSProperties = { fontSize: '0.75rem', color: 'var(--ink-soft)', margin: '4px 0', overflowWrap: 'anywhere' };
 
 const alertStyle: CSSProperties = { margin: '6px 0', color: 'var(--danger)', overflowWrap: 'anywhere' };
 
@@ -184,6 +184,9 @@ type AuthoritiesHeldProps = Omit<AuthoritiesPanelProps, 'onSearch'> & {
    * marker is the only way an advocate can clear a citation that holds the download back.
    */
   ikNotConnected?: boolean;
+  /** The judgment whose marked passage is not yet in the petition: offers "Revise Grounds using this passage" beside the badge. */
+  reviseGroundsId?: string | null;
+  onReviseGrounds?(authorityId: string, title: string): void;
 };
 
 export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
@@ -198,6 +201,8 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
   searchHold,
   ikNotConnected,
   onManualConfirm,
+  reviseGroundsId,
+  onReviseGrounds,
 }: AuthoritiesHeldProps) => {
   const t = useT();
   const [reportOrder] = useReportOrder();
@@ -679,6 +684,15 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
                   {confirmed === null ? (
                     <button type="button" onClick={() => onOpen(entry.authority.id)}>
                       {t('authorities.open')}
+                    </button>
+                  ) : null}
+                  {entry.passages.length > 0 ? (
+                    <span className="badge badge--ok" style={badgeStyle}>{t('authorities.passage_marked')}</span>
+                  ) : null}
+                  {reviseGroundsId === entry.authority.id && onReviseGrounds !== undefined ? (
+                    <button type="button" className="btn-primary"
+                      onClick={() => onReviseGrounds(entry.authority.id, entry.authority.title)}>
+                      {t('next_step.revise_grounds')}
                     </button>
                   ) : null}
                   <button type="button" onClick={() => { listHeadingRef.current?.focus({ preventScroll: true }); onRemove(entry.authority.id); }}>

@@ -50,7 +50,7 @@
 .client-questions__note {
   display: block;
   padding-left: 32px;
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 .client-questions__field {

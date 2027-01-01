@@ -47,15 +47,20 @@ describe('a receipt on 29 September and the 15 days after it', () => {
     expect(by.counted).toMatchObject({ fromKey: 'notice_received_date', from: '1995-09-29', leftOut: '1995-10-15',
       firstDay: '1995-10-16', monthEnd: false })
   })
-  it('says near after the safe day, still near on the last day, and passed the day after', () => {
+  it('says near after the safe day, still near on the last day, disputed on the month day and passed the day after', () => {
     expect(step(values, '1995-11-12', 'complaint_by').status).toBe('near')
     expect(step(values, '1995-11-14', 'complaint_by').status).toBe('near')
-    expect(step(values, '1995-11-15', 'complaint_by').status).toBe('passed')
+    // Saketh India v. India Securities (1999): cause of action 15 October 1995, that day left out,
+    // a complaint of 15 November 1995 is in time.
+    expect(step(values, '1995-11-15', 'complaint_by').status).toBe('disputed')
+    expect(step(values, '1995-11-16', 'complaint_by').status).toBe('passed')
   })
-  it('keeps the first day for a complaint open until the last day has passed, then says closed', () => {
+  it('keeps the first day for a complaint open until the later calendar-month day has passed, then says closed', () => {
     expect(step(values, '1995-10-14', 'complaint_from').status).toBe('ahead')
     expect(step(values, '1995-11-14', 'complaint_from').status).toBe('ahead')
-    expect(step(values, '1995-11-15', 'complaint_from').status).toBe('closed')
+    // Saketh India v. India Securities (1999): a complaint of 15 November 1995 is in time.
+    expect(step(values, '1995-11-15', 'complaint_from').status).toBe('ahead')
+    expect(step(values, '1995-11-16', 'complaint_from').status).toBe('closed')
   })
 })
 

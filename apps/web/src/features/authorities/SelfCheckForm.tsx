@@ -47,37 +47,37 @@ const PROBLEM_KEY_OF = (problem: EntryProblem): string => PROBLEM_KEYS[problem] 
 // Two narrow words share a 375px screen without a sideways scroll: everything is border-box, never wider than its
 // parent, and a long citation wraps at any letter rather than pushing the page out.
 const formStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, margin: 0 };
-const headingStyle: CSSProperties = { margin: '0 0 12px', fontSize: 17, lineHeight: '24px', overflowWrap: 'anywhere' };
+const headingStyle: CSSProperties = { margin: '0 0 12px', fontSize: '1.0625rem', lineHeight: '1.5rem', overflowWrap: 'anywhere' };
 const subjectStyle: CSSProperties = {
   boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, margin: '0 0 16px', padding: 10,
   border: '1px solid var(--line)', borderRadius: 8,
 };
-const citationStyle: CSSProperties = { margin: 0, fontSize: 15, lineHeight: '22px', overflowWrap: 'anywhere' };
+const citationStyle: CSSProperties = { margin: 0, fontSize: '0.9375rem', lineHeight: '1.375rem', overflowWrap: 'anywhere' };
 const placeStyle: CSSProperties = {
-  margin: '4px 0 0', fontSize: 'var(--small-text, 13px)', lineHeight: '20px', overflowWrap: 'anywhere',
+  margin: '4px 0 0', fontSize: 'var(--small-text, 13px)', lineHeight: '1.25rem', overflowWrap: 'anywhere',
 };
 const alertStyle: CSSProperties = {
   boxSizing: 'border-box', margin: '0 0 16px', padding: '8px 10px',
-  fontSize: 14, lineHeight: '20px', overflowWrap: 'anywhere',
+  fontSize: '0.875rem', lineHeight: '1.25rem', overflowWrap: 'anywhere',
 };
 const groupStyle: CSSProperties = { border: 'none', padding: 0, margin: '0 0 16px', minWidth: 0, maxWidth: '100%' };
-const legendStyle: CSSProperties = { padding: 0, fontSize: 14, fontWeight: 600, lineHeight: '20px', marginBottom: 8 };
+const legendStyle: CSSProperties = { padding: 0, fontSize: '0.875rem', fontWeight: 600, lineHeight: '1.25rem', marginBottom: 8 };
 const fieldStyle: CSSProperties = { marginBottom: 16, minWidth: 0, maxWidth: '100%' };
-const labelStyle: CSSProperties = { display: 'block', fontSize: 'var(--small-text, 13px)', lineHeight: '20px', marginBottom: 4 };
+const labelStyle: CSSProperties = { display: 'block', fontSize: 'var(--small-text, 13px)', lineHeight: '1.25rem', marginBottom: 4 };
 const controlStyle: CSSProperties = {
   boxSizing: 'border-box', display: 'block', width: '100%', minWidth: 0, maxWidth: '100%', padding: '8px',
-  fontSize: 16,
+  fontSize: '1rem',
 };
 // A labelled radio row: 44 px on a laptop and 48 px on a phone (--tap-min, set for phones only).
 const choiceRowStyle: CSSProperties = { display: 'flex', alignItems: 'flex-start', gap: 8, minHeight: 'var(--tap-min, 44px)' };
 const choiceLabelStyle: CSSProperties = {
-  ...labelStyle, marginBottom: 0, fontSize: 15, lineHeight: '22px', display: 'inline-flex', alignItems: 'center',
+  ...labelStyle, marginBottom: 0, fontSize: '0.9375rem', lineHeight: '1.375rem', display: 'inline-flex', alignItems: 'center',
   minHeight: 'var(--tap-min, 44px)',
 };
 const buttonsStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, maxWidth: '100%' };
 const primaryStyle: CSSProperties = {
   boxSizing: 'border-box', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6,
-  flex: '1 1 160px', minWidth: 0, padding: '10px 12px', fontSize: 16, cursor: 'pointer',
+  flex: '1 1 160px', minWidth: 0, padding: '10px 12px', fontSize: '1rem', cursor: 'pointer',
 };
 const secondaryStyle: CSSProperties = { ...primaryStyle, flex: '0 1 auto' };
 

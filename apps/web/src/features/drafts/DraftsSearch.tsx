@@ -12,6 +12,7 @@ import { useT } from '../../i18n/language'
 import {
   bodySearchFields,
   draftSearchText,
+  nameSearchKeys,
   searchDraftIds,
   type DraftStateFilter,
   type NextDateFilter,
@@ -73,7 +74,7 @@ const controlStyle: CSSProperties = {
   minWidth: 0,
   minHeight: 44,
   padding: '6px 8px',
-  fontSize: 16,
+  fontSize: '1rem',
 }
 
 const clearStyle: CSSProperties = {
@@ -81,7 +82,7 @@ const clearStyle: CSSProperties = {
   minWidth: 0,
   minHeight: 44,
   padding: '6px 12px',
-  fontSize: 15,
+  fontSize: '0.9375rem',
 }
 
 // The Filters toggle shares the search line: one row holds the field, the toggle and the clear link.
@@ -91,7 +92,7 @@ const filtersToggleStyle: CSSProperties = {
   minWidth: 0,
   minHeight: 44,
   padding: '6px 12px',
-  fontSize: 15,
+  fontSize: '0.9375rem',
   background: 'none',
   border: '1px solid var(--line)',
   borderRadius: 'var(--radius)',
@@ -125,6 +126,7 @@ interface FoldedText {
   revision: number
   text: string
   court: string
+  nameKeys: string[]
 }
 
 const NEXT_CHOICES: { value: NextDateFilter; key: string }[] = [
@@ -161,16 +163,14 @@ export const DraftsSearch = ({ drafts, today, store, onOpen, onUpdateMeta, statu
   // read at, so a save reads that one draft again and not the whole store: five hundred drafts stay quick.
   const cacheRef = useRef(new Map<string, FoldedText>())
   const storeRef = useRef<DraftStore | null>(null)
-  const [bodies, setBodies] = useState<ReadonlyMap<string, string>>(new Map())
-  // The court the stored body holds, for an old draft whose list row never got one.
-  const [bodyCourts, setBodyCourts] = useState<ReadonlyMap<string, string>>(new Map())
+  // One map, set once: the text, the court and the name keys of every draft whose body has been read.
+  const [held, setHeld] = useState<ReadonlyMap<string, FoldedText>>(new Map())
 
   useEffect(() => {
     if (storeRef.current !== store) {
       storeRef.current = store
       cacheRef.current = new Map()
-      setBodies(new Map())
-      setBodyCourts(new Map())
+      setHeld(new Map())
     }
     if (store === null) return undefined
     const live = drafts.filter((draft) => !draft.deleted)
@@ -201,14 +201,14 @@ export const DraftsSearch = ({ drafts, today, store, onOpen, onUpdateMeta, statu
             diaryNotes: fields.diaryNotes,
           }),
           court: fields.court,
+          nameKeys: nameSearchKeys([draft.title, ...fields.parties]),
         })
       }
       // An entry whose draft is gone from the list is not kept: the list of the account is what the search reads.
       const liveIds = new Set(live.map((draft) => draft.id))
       for (const id of [...cache.keys()]) if (!liveIds.has(id)) cache.delete(id)
       cacheRef.current = cache
-      setBodies(new Map([...cache].map(([id, held]) => [id, held.text])))
-      setBodyCourts(new Map([...cache].map(([id, held]) => [id, held.court])))
+      setHeld(new Map(cache))
     })()
     return () => { cancelled = true }
   }, [store, drafts])
@@ -220,22 +220,25 @@ export const DraftsSearch = ({ drafts, today, store, onOpen, onUpdateMeta, statu
       const type = docTypeOf(draft)
       const metaCourt = typeof draft.court === 'string' ? draft.court : ''
       // An old draft's meta has no court: the court its case details hold is searched instead.
-      const court = metaCourt.trim() === '' ? (bodyCourts.get(draft.id) ?? '') : metaCourt
+      const fromBody = held.get(draft.id)
+      const court = metaCourt.trim() === '' ? (fromBody?.court ?? '') : metaCourt
       const metaText = draftSearchText({
         title: draft.title,
         court,
         docType: `${docTypeWords(type, t)} ${docTypeEnglish(type)} ${type}`,
         orderNote: typeof draft.orderNote === 'string' ? draft.orderNote : '',
       })
-      const bodyText = bodies.get(draft.id) ?? ''
+      const bodyText = fromBody?.text ?? ''
+      const nameKeys = fromBody?.nameKeys ?? nameSearchKeys([typeof draft.title === 'string' ? draft.title : ''])
       return {
         id: draft.id,
         docType: type,
         status: draft.status,
         nextDate: typeof draft.nextDate === 'string' ? draft.nextDate : null,
         searchText: bodyText === '' ? metaText : `${metaText} ${bodyText}`,
+        nameKeys,
       }
-    }), [drafts, bodies, bodyCourts, t])
+    }), [drafts, held, t])
 
   const typeChoices = useMemo(() => [...new Set(entries.map((entry) => entry.docType ?? V1_DOC_TYPE))]
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)), [entries])

@@ -144,17 +144,54 @@ const remainingOf = (followUps: { used: unknown; limit: unknown }): number => {
   return Math.max(0, limit - used)
 }
 
+// A reading result that has just arrived is brought into view once, with the focus on its heading, so the advocate
+// lands on the result after Confirm and send. A result already on the draft is never scrolled to again, a new result
+// under the same record (a follow-up answer or a Go on result) is a new arrival, and nothing moves while an input, a
+// textarea or an editable box has the focus (the advocate is typing somewhere): the move then waits and is remembered
+// only once it has happened.
+const NEW_RESULT_WINDOW_MS = 30_000
+const ANNOUNCED_LIMIT = 64
+// A remembered result stays remembered until its arrival window has passed, even after it has been evicted from the
+// current set: an evicted key moves to `retired` and is dropped only once its window ends.
+const announced = new Map<string, number>()
+const retired = new Map<string, number>()
+// The number of results last seen on each record id, so an answer appended later counts as a fresh arrival.
+const seenResultCounts = new Map<string, number>()
+const pruneAnnounced = (map: Map<string, number>, now: number): void => {
+  for (const [key, until] of map) if (until <= now) map.delete(key)
+}
+const isAnnounced = (key: string): boolean => announced.has(key) || retired.has(key)
+const rememberAnnounced = (key: string): void => {
+  const now = Date.now()
+  pruneAnnounced(announced, now)
+  pruneAnnounced(retired, now)
+  announced.set(key, now + NEW_RESULT_WINDOW_MS)
+  while (announced.size > ANNOUNCED_LIMIT) {
+    const oldest = announced.entries().next().value
+    if (oldest === undefined) break
+    announced.delete(oldest[0])
+    retired.set(oldest[0], oldest[1])
+  }
+}
+const typingNow = (): boolean => {
+  const active = document.activeElement
+  if (!(active instanceof HTMLElement)) return false
+  if (active.isContentEditable) return true
+  if (active.closest('[contenteditable]:not([contenteditable="false"])') !== null) return true
+  return active.tagName === 'INPUT' || active.tagName === 'TEXTAREA'
+}
+
 const pageStyle = { boxSizing: 'border-box' as const, maxWidth: '100%', minWidth: 0 }
 const sectionStyle = { ...pageStyle, marginBottom: 20 }
-const headingStyle = { fontSize: 16, margin: '0 0 6px' }
+const headingStyle = { fontSize: '1rem', margin: '0 0 6px' }
 // A section heading with its icon on the same line.
 const headingRowStyle = { ...headingStyle, display: 'flex', alignItems: 'center', gap: 6 }
-const subHeadingStyle = { fontSize: 14, margin: '10px 0 4px' }
+const subHeadingStyle = { fontSize: '0.875rem', margin: '10px 0 4px' }
 const lineStyle = { ...pageStyle, margin: '0 0 6px', overflowWrap: 'anywhere' as const }
 const controlStyle = { boxSizing: 'border-box' as const, display: 'block', width: '100%', maxWidth: 420, minWidth: 0,
-  minHeight: 44, padding: '8px 10px', fontSize: 16 }
+  minHeight: 44, padding: '8px 10px', fontSize: '1rem' }
 const buttonStyle = { boxSizing: 'border-box' as const, display: 'inline-block', maxWidth: '100%', minHeight: 44,
-  padding: '10px 16px', fontSize: 16, marginRight: 8, marginTop: 4 }
+  padding: '10px 16px', fontSize: '1rem', marginRight: 8, marginTop: 4 }
 // A button whose words sit beside an icon: the two line up on the middle of the row.
 const iconButtonStyle = { ...buttonStyle, display: 'inline-flex', alignItems: 'center', gap: 6 }
 const listStyle = { ...pageStyle, listStyle: 'none' as const, margin: 0, padding: 0 }
@@ -237,6 +274,7 @@ export const ReadingResultView: FC<ReadingResultViewProps & {
   moreSentOn = null }) => {
   const questionId = useId()
   const noteId = useId()
+  const headingRef = useRef<HTMLHeadingElement>(null)
   const lang = useUiLang()
   const [question, setQuestion] = useState('')
   // The question that was taken last, until its answer is there.
@@ -250,6 +288,81 @@ export const ReadingResultView: FC<ReadingResultViewProps & {
       setNote('')
     }
   }, [moreRequest])
+  // A result that has just arrived is shown once: its heading is scrolled into view and takes the focus. A result
+  // already on the draft, a re-render of one, and one that arrives while the advocate is typing leave the view and the
+  // focus where they are.
+  useEffect(() => {
+    const { id, createdAt, results } = record
+    const key = `${id}:${createdAt}:${results.length}`
+    // A follow-up answer is appended to a record made long ago: a record whose results have grown since it was last
+    // seen carries a fresh arrival whatever its creation time.
+    const seen = seenResultCounts.get(id)
+    seenResultCounts.set(id, results.length)
+    const grew = seen !== undefined && results.length > seen
+    if (results.length === 0 || isAnnounced(key)) return
+    const at = Date.parse(createdAt)
+    // Only a time inside the last window counts as a fresh arrival: a future time (clock skew or a damaged value)
+    // is not a just-arrived result and must not take the focus when a draft is opened.
+    const inWindow = (): boolean => {
+      if (grew) return true
+      const elapsed = Date.now() - at
+      return elapsed >= 0 && elapsed <= NEW_RESULT_WINDOW_MS
+    }
+    if (!Number.isFinite(at) || !inWindow()) return
+    let stopped = false
+    let observer: MutationObserver | null = null
+    const move = (): boolean => {
+      if (stopped) return true
+      // The arrival window can pass while the move waits; a result that waited that long is left where it is.
+      if (!inWindow()) return true
+      const heading = headingRef.current
+      if (heading === null) {
+        rememberAnnounced(key)
+        return true
+      }
+      // Nothing moves while the advocate is typing somewhere, and the arrival stays pending: it is remembered only
+      // once the move has happened, so a retry that fires while an input has focus does not use it up.
+      if (typingNow()) return false
+      // A result that arrives while its step pane is hidden is not focusable and cannot be scrolled to; the move
+      // waits until the heading is shown, so the result is not lost.
+      if (heading.closest('[hidden]') !== null) return false
+      rememberAnnounced(key)
+      if (typeof heading.scrollIntoView === 'function') heading.scrollIntoView({ block: 'start' })
+      heading.focus()
+      // The page lands on a whole pixel: a heading whose top falls between two pixels is otherwise scrolled a fraction
+      // of a pixel past the top edge, and its first line is cut by that fraction. It goes back down to the pixel above.
+      const top = typeof heading.getBoundingClientRect === 'function' ? heading.getBoundingClientRect().top : 0
+      if (top < 0 && top > -1) {
+        try {
+          window.scrollTo(0, Math.floor(window.scrollY + top))
+        } catch {
+          // A browser that will not scroll keeps the heading where scrollIntoView put it.
+        }
+      }
+      return true
+    }
+    if (move()) return
+    const stopWaiting = (): void => {
+      observer?.disconnect()
+      observer = null
+      document.removeEventListener('focusout', onLeave, true)
+    }
+    // Leaving an input is not an attribute change, so the observer alone never wakes when the advocate moves on.
+    function onLeave(): void {
+      if (!move()) return
+      stopWaiting()
+    }
+    observer = new MutationObserver(() => {
+      if (!move()) return
+      stopWaiting()
+    })
+    observer.observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['hidden', 'style', 'class'] })
+    document.addEventListener('focusout', onLeave, true)
+    return () => {
+      stopped = true
+      stopWaiting()
+    }
+  }, [record])
   // The one question that waits for the advocate's choice, and the text of the last one as it went out. Both belong
   // to this reading by its id, so a second reading of the same draft never shows them.
   const flow = useSyncExternalStore(askFlow.subscribe, askFlow.get)
@@ -329,7 +442,7 @@ export const ReadingResultView: FC<ReadingResultViewProps & {
   return (
     <div className="reading-result" style={pageStyle}>
       <section className="card" style={{ ...sectionStyle, padding: 16 }} aria-labelledby={`${questionId}-heading`}>
-        <h2 className="section-title" style={headingRowStyle} id={`${questionId}-heading`}>
+        <h2 className="section-title" style={headingRowStyle} id={`${questionId}-heading`} ref={headingRef} tabIndex={-1}>
           <Icon name="file-text" size={18} />
           {t('reading_result.heading')}
         </h2>
@@ -486,9 +599,14 @@ export const ReadingResultView: FC<ReadingResultViewProps & {
           {result.lookedAt !== null && result.lookedAt.length > 0 ? (
             <p className="muted" style={lineStyle}>{lookedAtLine(t, result.lookedAt)}</p>
           ) : null}
-          {(result as ReadingResult & { incomplete?: boolean }).incomplete === true
+          {(result as ReadingResult & { joinHeld?: boolean }).joinHeld === true ? (
+            <p className="callout callout--warn" style={lineStyle}>{t('reading_result.join_held')}</p>
+          ) : (result as ReadingResult & { incomplete?: boolean }).incomplete === true
             && (result as ReadingResult).stopped === undefined ? (
             <p className="callout callout--warn" style={lineStyle}>{t('reading_result.incomplete')}</p>
+          ) : null}
+          {result.leftOut !== undefined && result.leftOut.length > 0 ? (
+            <p style={lineStyle}>{t('reading_result.hindi_left_out', { places: describePlaces(t, result.leftOut) })}</p>
           ) : null}
           {result.task === 'review' && result.stopped !== undefined ? (
             <p className="callout callout--warn" style={lineStyle}>

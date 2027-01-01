@@ -30,7 +30,7 @@ const controlStyle: CSSProperties = {
   width: '100%',
   minWidth: 0,
   padding: '6px 8px',
-  fontSize: 16,
+  fontSize: '1rem',
 };
 
 const checkStyle: CSSProperties = {
@@ -44,7 +44,7 @@ const checkStyle: CSSProperties = {
   marginBottom: 20,
 };
 
-const clearStyle: CSSProperties = { flex: '0 0 auto', minWidth: 0, padding: '6px 12px', fontSize: 15 };
+const clearStyle: CSSProperties = { flex: '0 0 auto', minWidth: 0, padding: '6px 12px', fontSize: '0.9375rem' };
 
 // Every field keeps one line's room under its control, whether or not it holds a date to write out. The row is then
 // the same height with a date typed or not, so no control of the row moves under the finger while a date is typed.

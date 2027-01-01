@@ -132,8 +132,10 @@ const PAPERS: readonly PaperDef[] = [
       { key: 'heard_before_order', labelEn: 'Were you heard before the order was made?', answer: false },
       { key: 'grounds_to_vacate', labelEn: 'Why should the order be vacated or changed?',
         answer: 'Invented ground for the change' },
+      // The stay vacation asks its harm question in its own question panel, never in the interview topic of the
+      // same name (core interviewTopics: one question has one answer place), so this one is not an interview question.
       { key: 'urgency', labelEn: 'What harm does the order cause while it stands?',
-        answer: 'Invented harm the order causes', interview: 'urgency' },
+        answer: 'Invented harm the order causes' },
     ],
   },
 ];
@@ -292,7 +294,10 @@ const expectPaper = (xml: string, paper: PaperDef, lang: 'en' | 'hi'): void => {
   expect(block).toContain(lang === 'en' ? ENROLMENT_EN : ENROLMENT_HI);
   expect(block).toContain(lang === 'en' ? COUNSEL_EN : COUNSEL_HI);
   expect(block).toContain(`Place: ${lang === 'en' ? PLACE_EN : PLACE_HI}`);
-  expect(block).toContain(`Date: ${SIGN_DATE}`);
+  // 1.58.0: a new draft (paperLayout 2) prints its dates in words, so 2026-12-02 reads as 2 December 2026; the
+  // Hindi walk has Devanagari numerals on, so the day and the year are in Devanagari digits there.
+  const signWords = lang === 'en' ? '2 December 2026' : `२ ${hi('facts.month.december')} २०२६`;
+  expect(block).toContain(`Date: ${signWords}`);
   expect(text, 'no mask token left').not.toContain('[[');
   expect(text, 'no placeholder braces left').not.toContain('{{');
 };
@@ -389,6 +394,9 @@ const walkEnglish = async (page: Page, world: World, paper: PaperDef, width: num
         await expect(select).toHaveValue('records');
       }
     }
+    // 1.58.0: an unapproved section leaves the verdict Not ready, so the walk approves each section it drafted.
+    await card.getByRole('button', { name: en('sections.approve'), exact: true }).click();
+    await expect(card.getByRole('button', { name: en('sections.approved'), exact: true })).toBeVisible({ timeout: 15_000 });
   }
   await fits(page, width, 'the sections');
   await page.screenshot({ path: `${SHOTS}/${paper.id}-${width}-en-sections.png`, fullPage: true });
@@ -397,8 +405,12 @@ const walkEnglish = async (page: Page, world: World, paper: PaperDef, width: num
   await openTab(page, 'Export');
   await expect(page.getByRole('heading', { name: 'Export', exact: true })).toBeVisible();
   await fits(page, width, 'the check and download screen');
-  const checks = page.getByRole('list', { name: 'Export checks' });
-  await expect(checks).not.toContainText('Blocked');
+  // 1.58.0: the verdict is Ready with every section approved; the passed checks are folded and only a warning or a
+  // stop has a row in the Export checks list.
+  const verdict = page.getByRole('region', { name: en('export_panel.checks_heading') });
+  await expect(verdict).toContainText(en('polish_q2.verdict.ready'));
+  const checks = verdict.getByRole('list', { name: 'Export checks' });
+  if ((await checks.count()) > 0) await expect(checks).not.toContainText('Blocked');
   await page.screenshot({ path: `${SHOTS}/${paper.id}-${width}-en-export.png`, fullPage: true });
   const xml = await downloadDocx(page, `${paper.id}-${width}-en`, en('stagesix_check.download_button'));
   expectPaper(xml, paper, 'en');
@@ -570,12 +582,19 @@ const walkHindi = async (page: Page, world: World, paper: PaperDef, width: numbe
         await expect(one).toHaveValue('records');
       }
     }
+    // 1.58.0: an unapproved section leaves the verdict Not ready, so the walk approves each section it drafted.
+    await card.getByRole('button', { name: hi('sections.approve'), exact: true }).click();
+    await expect(card.getByRole('button', { name: hi('sections.approved'), exact: true })).toBeVisible({ timeout: 15_000 });
   }
   await fits(page, width, 'the Hindi sections');
   await openTabHi(page, 'export');
   await fits(page, width, 'the Hindi check and download screen');
-  const checks = page.getByRole('list', { name: hi('export_panel.checks_label') });
-  await expect(checks).not.toContainText(hi('export_panel.status.block'));
+  // 1.58.0: the verdict is Ready with every section approved; the passed checks are folded and only a warning or a
+  // stop has a row in the Export checks list.
+  const verdict = page.getByRole('region', { name: hi('export_panel.checks_heading') });
+  await expect(verdict).toContainText(hi('polish_q2.verdict.ready'));
+  const checks = verdict.getByRole('list', { name: hi('export_panel.checks_label') });
+  if ((await checks.count()) > 0) await expect(checks).not.toContainText(hi('export_panel.status.block'));
   await page.screenshot({ path: `${SHOTS}/${paper.id}-${width}-hi-export.png`, fullPage: true });
   const xml = await downloadDocx(page, `${paper.id}-${width}-hi`, hi('stagesix_check.download_button'));
   expectPaper(xml, paper, 'hi');

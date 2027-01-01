@@ -77,6 +77,14 @@ describe('the notes before a download', () => {
     expect(text).toContain('Party register, row 2')
   })
 
+  it('keeps every pipe of a typed answer whole in its sentence', () => {
+    const typed = note({ key: 'a', kind: 'typed_answer_unprinted', place: 'Facts', sectionId: 'facts', itemId: null,
+      detail: 'Invented question|One choice | Another' })
+    renderPanel({ notes: [typed] })
+    expect(screen.getByRole('list', { name: 'Notes' }).textContent).toContain(
+      'The answer you typed to "Invented question", One choice | Another, is not in the paper.')
+  })
+
   it('folds the notes the advocate left behind one quiet button, and gives each one back', async () => {
     const left = note({ key: 'left-one', place: 'Facts, paragraph 3', itemId: 'f-3' })
     const { onRestore } = renderPanel({ notes: [], left: [left] })
@@ -108,6 +116,19 @@ describe('the notes before a download', () => {
     // The place a check wrote as a fixed phrase is data, so it is allowed to stay as the check wrote it; the sentence
     // around it, the buttons and the heading are the catalogue's own Hindi.
     expect(englishLeft(container, ['Grounds, paragraph 2', 'Facts, paragraph 3', 'Verification'])).toEqual([])
+  })
+
+  it('says a section title for a typed answer note in Hindi, not the English title', () => {
+    const typed = note({ key: 't', kind: 'typed_answer_unprinted', place: 'Brief facts', sectionId: 'brief_facts',
+      itemId: null, detail: 'Invented question|Invented answer' })
+    const { container } = render(
+      <UiLangProvider value="hi">
+        <NotesBeforeDownloadPanel notes={[typed]} left={[]} onOpen={vi.fn()} onLeave={vi.fn()} onRestore={vi.fn()} />
+      </UiLangProvider>,
+    )
+    expect(container.textContent).toContain('संक्षिप्त तथ्य')
+    expect(container.textContent).not.toContain('Brief facts')
+    expect(englishLeft(container, ['Invented question', 'Invented answer'])).toEqual([])
   })
 
   // Final design check, item 3: the grey place line that only repeats the note's own name is dropped, while a place

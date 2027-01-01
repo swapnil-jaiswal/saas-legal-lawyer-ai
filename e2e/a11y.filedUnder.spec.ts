@@ -122,7 +122,9 @@ const draftSection = async (page: Page, world: World, title: string): Promise<Lo
   const before = modelCalls(world, 'draft_section');
   await card.getByRole('button', { name: 'Draft this section' }).click();
   await expect(page.getByRole('region', { name: 'What will be sent' })).toBeVisible();
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  // From the second preview of a draft on, the sheet shows the confirm at the top as well as in the foot; the top
+  // one is the first in reading order.
+  await page.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect.poll(() => modelCalls(world, 'draft_section')).toBe(before + 1);
   await expect(card).toContainText(NAME_A);
   return card;
@@ -133,12 +135,16 @@ const setBasis = async (card: Locator, label: string): Promise<void> => {
   await select.selectOption({ label });
 };
 
-const exportScreen = async (page: Page): Promise<{ checks: Locator; download: Locator }> => {
+const exportScreen = async (page: Page): Promise<{ checks: Locator; section: Locator; plain: Locator; anyway: Locator }> => {
   await openTab(page, 'Export');
   await expect(page.getByRole('heading', { name: 'Export', exact: true })).toBeVisible();
   return {
     checks: page.getByRole('list', { name: 'Export checks' }),
-    download: page.getByRole('button', { name: 'Download Word file', exact: true }),
+    // The checks section itself is always drawn, even when nothing needs fixing and no list stands inside it.
+    section: page.locator('section[aria-labelledby="doctype-checks-heading"]'),
+    // The one download control: a hard block shows the plain button, and open points on a released paper show "Download anyway".
+    plain: page.getByRole('button', { name: 'Download Word file', exact: true }),
+    anyway: page.getByRole('button', { name: 'Download anyway', exact: true }),
   };
 };
 
@@ -224,7 +230,8 @@ for (const width of WIDTHS) {
 
     // The blocking message on the export screen names the field and its Blocked state as a word.
     let screen = await exportScreen(page);
-    await expect(screen.download).toBeDisabled();
+    await expect(screen.plain).toBeDisabled();
+    await expect(screen.anyway).toHaveCount(0);
     const blockedRow = screen.checks.locator(':scope > li').filter({ hasText: 'Filed under' });
     await expect(blockedRow).toBeVisible();
     await expect(blockedRow.locator('.export-check-status')).toHaveText('Blocked');
@@ -239,9 +246,11 @@ for (const width of WIDTHS) {
     await again.fill(FILED_UNDER);
     await expect(again).toHaveValue(FILED_UNDER);
     screen = await exportScreen(page);
-    await expect(screen.checks).not.toContainText('Blocked');
-    await expect(screen.download).toBeEnabled();
-    await screen.download.focus();
+    await expect(screen.section).not.toContainText('Blocked');
+    // The drafted sections are not approved yet, so the paper still stands open: the deliberate "Download anyway".
+    await expect(screen.plain).toHaveCount(0);
+    await expect(screen.anyway).toBeEnabled();
+    await screen.anyway.focus();
     await page.keyboard.press('Tab');
     await page.keyboard.press('Shift+Tab');
     await expectVisibleFocus(page, 'Filed under cleared: Download');
@@ -288,13 +297,9 @@ test('Filed under in Hindi: empty, filled and the blocking message on export (12
 
   // Filled: the block clears and Download is enabled.
   await page.getByRole('tab', { name: 'जाँच और डाउनलोड', exact: true }).click();
-  await expect(checks).not.toContainText('रुका हुआ');
-  const download = page.getByRole('button', { name: 'डाउनलोड', exact: true }).or(
-    page.getByRole('button', { name: 'Word फ़ाइल डाउनलोड करें' }),
-  );
+  await expect(page.locator('section[aria-labelledby="doctype-checks-heading"]')).not.toContainText('रुका हुआ');
   await expect(page.getByRole('tab', { name: 'जाँच और डाउनलोड', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('button').filter({ hasText: /डाउनलोड/ }).first()).toBeVisible();
-  void download;
 });
 
 for (const width of [1280, 375] as const) {

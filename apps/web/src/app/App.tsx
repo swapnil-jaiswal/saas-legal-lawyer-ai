@@ -5,13 +5,14 @@ import { clearFactDetailCache } from '@arzi/core/factDetails';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { DraftMeta, DraftRecord, DraftStatus, DeviceId, IsoDate, IsoDateTime, UsageSnapshot } from '@arzi/core/types';
+import type { NextStep } from '@arzi/core/nextStep';
 import type { CourtTemplate } from '@arzi/core/template';
 import { mergeDrafts } from '@arzi/core/drafts';
 import { badStoredDate, checkBackupPayload, decryptBackup, encryptBackup, DAMAGED_FILE, looksLikeArziBackup } from '@arzi/core/backup';
 import { translate } from '@arzi/core/i18n';
 import type { PageSetLibrary } from '@arzi/core/pageFormat';
 import type { DictationStatus } from '@arzi/core/apiDictation';
-import { loadCatalogue, resolveTemplate } from '@arzi/core/courtTemplate';
+import { loadCatalogue, resolveTemplate, unconfirmedPaths } from '@arzi/core/courtTemplate';
 import { COURT_TEMPLATE_DATA, DEFAULT_COURT_TEMPLATE_ID, DELHI_HC_COURT_TEMPLATE_ID } from '@arzi/core/templateData';
 import type { CourtTemplateId } from '@arzi/core/templateData';
 import { defaultPageSetFor, draftSettingsFromSet, setOwnPageValue } from '@arzi/core/pageSets';
@@ -78,6 +79,7 @@ import { clearMyDetails, trackMyDetailsAccount } from '../features/settings/myDe
 import { hasMyDetails, loadMyDetails } from '../features/settings/myDetails';
 import { readReportOrder, writeReportOrder } from '../features/settings/reportOrderStore';
 import { AnnexureRuleSettings } from '../features/export/AnnexureRuleSettings';
+import { UnconfirmedLayoutList } from '../features/export/UnconfirmedLayoutList';
 import { PageSetsSettings } from '../features/pages/PageSetsSettings';
 import { createUiLanguageStore, applyDocumentLang } from '../lib/uiLanguage';
 import { createPageSetStore } from '../lib/pageSetStore';
@@ -197,7 +199,7 @@ const DRAFT_VIEWS: { id: DraftView; labelKey: string }[] = [
 // The switch is a row of buttons that wraps at 375 px; each is 44 px tall on a laptop and 48 px on a phone
 // (--tap-target) so a thumb can hit it.
 const viewSwitchStyle = { display: 'flex', flexWrap: 'wrap', gap: 8, margin: '0 0 12px', maxWidth: '100%' } as const;
-const viewButtonStyle = { minHeight: 'var(--tap-target, 44px)', padding: '6px 12px', fontSize: 15, cursor: 'pointer' } as const;
+const viewButtonStyle = { minHeight: 'var(--tap-target, 44px)', padding: '6px 12px', fontSize: '0.9375rem', cursor: 'pointer' } as const;
 // Item 8: the pressed view looks the same everywhere: 600 weight, --accent border and --tint fill from the shared
 // pressed rule, no underline. The buttons stay separate so a wrapped label at 375 px never breaks a joined group.
 const pressedButtonStyle = { ...viewButtonStyle, fontWeight: 600 } as const;
@@ -2293,6 +2295,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // other list starts on Brief. That Brief is a glance, not a choice (review 25): the stage kept for the draft stays
   // until the advocate picks a stage, so Continue and Due still resume where the draft was left. The glance is set
   // only once the switch has really happened (review 27).
+  // The page's scroll place before a draft was opened from a list, put back when that draft is closed.
+  const scrollBeforeDraftRef = useRef<number | null>(null);
+  const restoreScrollRef = useRef<number | null>(null);
   const openDraft = useCallback(
     (id: string, clicked?: HTMLElement | null, resume?: Stage): void => {
       // A pointer click does not move focus to a button in every browser (Safari leaves the keyboard on the
@@ -2300,12 +2305,15 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       // the page body is no control, so a draft opened with nothing focused has no opener to return to.
       const active = document.activeElement;
       const opener = clicked ?? (active instanceof HTMLElement && active !== document.body ? active : null);
+      if (!draftInFront && typeof window !== 'undefined' && typeof window.scrollY === 'number') {
+        scrollBeforeDraftRef.current = window.scrollY;
+      }
       // A question asked about one draft is never left open on another; a press refused while the unsaved-words
       // question is open closes nothing.
       switchToDraft(id, resume ?? 'brief', opener, 'list', false, view === 'due' ? 'due' : 'drafts',
         () => { setDeleteAsking(false); }, resume === undefined);
     },
-    [switchToDraft, view],
+    [switchToDraft, view, draftInFront],
   );
   // A Drafts row resumes its draft where it was left, as Continue and Due do (review 27): the stage the open draft is
   // on when its own row is pressed again (unless it was only glanced at, when the stage kept for it stays the one),
@@ -2432,6 +2440,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     setBackTo('drafts');
     setNewPaperNotice(null);
     returnFocusToOpener.current = true;
+    restoreScrollRef.current = scrollBeforeDraftRef.current;
+    scrollBeforeDraftRef.current = null;
     setDraftInFront(false);
     setTopSignal((count) => count + 1);
   }, [openById, reload]);
@@ -2447,8 +2457,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   viewRef.current = view;
   useEffect(() => {
     if (topSignal === 0) return;
+    // Closing a draft puts the page back where the list was left; any other view starts at its first line.
+    const restore = restoreScrollRef.current;
+    restoreScrollRef.current = null;
     try {
-      window.scrollTo(0, 0);
+      window.scrollTo(0, restore ?? 0);
     } catch {
       // A browser without scrolling keeps the page where it is.
     }
@@ -2468,22 +2481,22 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   }, [topSignal]);
 
   // Closing the draft returns the keyboard to the row that opened it, once the view holding it is in front again.
-  // This effect is declared after the scroll-to-top above, so the scroll runs first and the browser's own scroll to the
-  // focused row is the last word: the focused row stays in sight instead of being scrolled off the top of the page.
+  // This effect is declared after the scroll-to-top above, so the page is put back at its old scroll place first and
+  // the focus is set with preventScroll, leaving that place alone; a row no longer at that place stays off-screen.
   // When the opener is gone, reading starts at the heading of the list the close returned to (Due or Drafts).
   useEffect(() => {
     if (draftInFront || !returnFocusToOpener.current) return;
     returnFocusToOpener.current = false;
     const opener = openerRef.current;
     if (opener !== null && opener.isConnected && opener.closest('[hidden]') === null) {
-      opener.focus();
+      opener.focus({ preventScroll: true });
       // The button of the New draft form is still there but folded away after the draft is made, and takes no focus.
       if (document.activeElement === opener) return;
     }
     const heading = document.getElementById(viewRef.current === 'due' ? 'due-heading' : 'drafts-heading');
     if (heading !== null) {
       heading.setAttribute('tabindex', '-1');
-      heading.focus();
+      heading.focus({ preventScroll: true });
     }
   }, [draftInFront]);
 
@@ -2499,6 +2512,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     pendingGhostRef.current = null;
     const next = NAV.find((item) => item.id === id)?.id ?? 'due';
     setView(next);
+    // The draft is folded here, not closed: the place its list was left at is not kept for a later draft's close.
+    scrollBeforeDraftRef.current = null;
     setDraftInFront(false);
     setTopSignal((count) => count + 1);
     announce(t(viewLabelKey(next)));
@@ -2521,6 +2536,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     setPendingOpenId(null);
     pendingGhostRef.current = null;
     setView('credits');
+    // As in chooseView: a folded draft keeps no scroll place for a later draft's close.
+    scrollBeforeDraftRef.current = null;
     setDraftInFront(false);
     setTopSignal((count) => count + 1);
   }, []);
@@ -2671,6 +2688,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       if (sub !== null) lastStageRef.current.delete(`${sub}\u0000${id}`);
       stages?.forget(id);
       setView('drafts');
+      scrollBeforeDraftRef.current = null;
       setDraftInFront(false);
       focusDraftsNext.current = true;
       setTopSignal((count) => count + 1);
@@ -2692,6 +2710,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     }
   }, [editingRecord]);
   const annexureRules = useAnnexureRuleLibrary(annexureCourt?.id ?? '', annexureCourt?.name ?? '', { newId, now });
+  // The layout values the court format came with and nobody has confirmed yet: listed in Settings, where the format
+  // is chosen and changed, never on the Check and download page.
+  const unconfirmedLayout = useMemo(
+    () => (annexureCourt === null ? [] : unconfirmedPaths(annexureCourt)), [annexureCourt]);
 
   // The list and the open draft. They stay above the sign-in returns with the hooks that read them: the place the
   // address keeps, and the page title, are asked every render, signed in or not.
@@ -2700,6 +2722,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // returned, never a row guessed from the list (a draft that syncs in meanwhile is not opened in its place). A failed
   // write returns no id, so nothing stays armed to open the next draft that arrives.
   const [createdId, setCreatedId] = useState<string | null>(null);
+  // The place the Continue card opens: the step its line names, and a nonce so a second press asks again.
+  const [goStep, setGoStep] = useState<{ id: string; step: NextStep; nonce: number } | null>(null);
+  const goNonceRef = useRef(0);
   useEffect(() => {
     if (createdId === null) return;
     if (!rows.some((row) => row.id === createdId && !row.deleted)) return;
@@ -2752,6 +2777,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       : {
         id: last.id,
         title: last.title,
+        updatedAt: last.updatedAt,
+        ...(last.nextSummary === undefined ? {} : { nextSummary: last.nextSummary }),
         dueDate: last.dueDate ?? null,
         nextDate: last.nextDate ?? null,
         urgent: last.urgent === true,
@@ -2964,16 +2991,36 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // (its stage, step and scroll kept), as "Back to the draft" did. Any other draft opens on the stage it was last on
   // in this session, else on the stage kept on this device (surviving a reload), else on Brief; its Back returns to
   // Due.
+  // The place Continue named counts once: when its draft is closed or left, a later opening starts afresh.
+  const goStepDraft = openRecord?.meta.id;
+  useEffect(() => () => {
+    setGoStep((now) => (now !== null && now.id === goStepDraft ? null : now));
+  }, [goStepDraft]);
   const continueDraft = useCallback((id: string): void => {
+    // The Continue card goes to the place its line names and focuses it (gf77 point 1): the step stored with the best
+    // draft's summary. Without a summary it resumes the stored stage as before.
+    const summary = rows.find((row) => row.id === id && !row.deleted)?.nextSummary;
+    const step: NextStep | null = summary === undefined ? null
+      : { place: summary.place, stage: summary.stage, focus: summary.focus, count: summary.count,
+        key: summary.key, params: summary.params, button: null };
+    const go = (): void => {
+      if (step !== null) {
+        goNonceRef.current += 1;
+        setGoStep({ id, step, nonce: goNonceRef.current });
+      }
+    };
     if (openRecord !== null && openRecord.meta.id === id) {
       setDeleteAsking(false);
       bringDraftToFront();
+      go();
       return;
     }
     const active = document.activeElement;
-    switchToDraft(id, resumeStageOf(id), active instanceof HTMLElement ? active : null, 'list', false, 'due',
-      () => { setDeleteAsking(false); });
-  }, [openRecord, resumeStageOf, bringDraftToFront, switchToDraft]);
+    // Continue does not save a scroll place of its own; no earlier list's place is kept for this draft's close.
+    scrollBeforeDraftRef.current = null;
+    switchToDraft(id, step === null ? resumeStageOf(id) : step.stage, active instanceof HTMLElement ? active : null,
+      'list', false, 'due', () => { setDeleteAsking(false); go(); });
+  }, [openRecord, rows, resumeStageOf, bringDraftToFront, switchToDraft]);
 
   // Item 9: the stage the open draft is on, kept for Continue, and on this device so a reload resumes there. Only the
   // stage id is kept, never a word of the draft, and never in the draft itself: a stage change writes nothing to the
@@ -2995,12 +3042,14 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     stageStore?.save(drafts.openId, workspaceStage);
   }, [drafts.openId, sessionSub, account, stageStore, workspaceStage]);
 
-  // The Continue card says the stage its draft opens on: the open draft's own stage while it is open, else the stage
-  // it was last on.
+  // The Continue card says the stage its draft opens on: the stage of the stored next-step line, which is the place
+  // pressing Continue opens (4bee2263e), else the open draft's own stage, else the stage it was last on. The button
+  // never names a stage the press does not open.
   const continueLast = useMemo(
     () => (lastDraft === null ? null : {
       ...lastDraft,
-      stage: lastDraft.id === drafts.openId ? workspaceStage : resumeStageOf(lastDraft.id),
+      stage: lastDraft.nextSummary?.stage
+        ?? (lastDraft.id === drafts.openId ? workspaceStage : resumeStageOf(lastDraft.id)),
     }),
     [lastDraft, drafts.openId, workspaceStage, resumeStageOf],
   );
@@ -3040,6 +3089,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       // hold is over.
       endHold(false);
       setView(nextView);
+      scrollBeforeDraftRef.current = null;
       setDraftInFront(false);
       focusViewHeadingNext.current = true;
       setTopSignal((count) => count + 1);
@@ -3069,6 +3119,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         setView('drafts');
         openById(null);
         setWorkspaceStage('brief');
+        scrollBeforeDraftRef.current = null;
         setDraftInFront(false);
         focusViewHeadingNext.current = true;
         setTopSignal((count) => count + 1);
@@ -3180,6 +3231,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         setView('drafts');
         openById(null);
         setWorkspaceStage('brief');
+        scrollBeforeDraftRef.current = null;
         setDraftInFront(false);
         focusViewHeadingNext.current = true;
         setTopSignal((count) => count + 1);
@@ -3492,6 +3544,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         store={account.store}
         {...(opened === null ? {} : { storedVersions: JSON.stringify(opened.versions) })}
         deviceId={account.deviceId}
+        {...(goStep !== null && goStep.id === openRecord.meta.id ? { goStep: { step: goStep.step, nonce: goStep.nonce } } : {})}
         templates={workspace.templates}
         relayBaseUrl={workspace.relayBaseUrl}
         getIdToken={workspace.getIdToken}
@@ -3739,7 +3792,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         >
           <summary
             style={{
-              cursor: 'pointer', minHeight: 44, display: 'flex', alignItems: 'center', fontSize: 18,
+              cursor: 'pointer', minHeight: 44, display: 'flex', alignItems: 'center', fontSize: '1.125rem',
               fontWeight: 600, overflowWrap: 'anywhere',
             }}
           >
@@ -3758,6 +3811,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             now={now}
           />
         )}
+        {/* The layout the file prints with when nobody has confirmed it: its unconfirmed values stand under the court
+            formats, in Settings alone. */}
+        <UnconfirmedLayoutList paths={unconfirmedLayout} />
         {/* The annexure checks of one court, beside the page sets and kept on this device the same way. The court is
             the open draft's own, else the default one, so the rules that are changed here are the rules that run. */}
         {annexureCourt === null ? null : (
@@ -3892,6 +3948,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         {driveOnly ? null : (
           <ContinueCard
             last={continueLast}
+            today={day}
             plainStart={allowanceState !== null && allowanceState.kind !== 'near' && allowanceState.kind !== 'document'}
             onContinue={continueDraft}
             onNew={() => { setView('drafts'); setNewDraftOpen(true); }}

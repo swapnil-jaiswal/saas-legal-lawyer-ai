@@ -51,6 +51,12 @@ describe('FM1 point 4: numbered parties with the side named once at the right', 
     expect(texts(out.blocks).some((x) => /Petitioner:|Respondent:/.test(x))).toBe(false)
   })
 
+  it('prints a labelled hand-fill blank for the court and bench of a new draft', () => {
+    const out = run('cause_title', { m: matter({ paperLayout: 2 }) })
+    expect(texts(out.blocks)).toEqual(['Court: __________', 'Bench: __________', 'Invented Case 1', ...NUMBERED])
+    expect(out.warnings).toEqual([])
+  })
+
   it('sets the party lines at partyAlign, the side labels at sideAlign and VERSUS at the title alignment', () => {
     const t = tpl()
     const layout = t.causeTitle.partyLayout
@@ -264,6 +270,8 @@ describe('FM1: the party block numbers what prints, and nothing else', () => {
   it('prints no side label and no VERSUS for a matter with no party at all', () => {
     expect(texts(run('cause_title', { m: matter({ parties: [] }) }).blocks))
       .toEqual(['__________', '__________', 'Invented Case 1'])
+    expect(texts(run('cause_title', { m: matter({ parties: [], paperLayout: 2 }) }).blocks))
+      .toEqual(['Court: __________', 'Bench: __________', 'Invented Case 1'])
   })
 
   it('prints no VERSUS when the data has no word for it, and no petitioner label without a petitioner', () => {
@@ -466,11 +474,14 @@ describe('FM1: the declaration on an earlier petition follows the choice alone',
       .toEqual([])   // a choice written with a space is no choice at all
   })
 
-  it('never prints the cases recorded or the answer written when the advocate chose none_filed', () => {
+  it('never prints the cases recorded or the answer written when the advocate chose none_filed on an old draft', () => {
     const m = matter({ caseDetails: { earlierPetition: 'none_filed' }, earlierProceedingRefs: ['Zq case 1'],
       interview: [{ key: 'earlier_proceedings', answer: 'Zq answer', notApplicable: false, answeredAt: AT }] })
     const printed = texts(run('earlier_proceedings', { m }).blocks).join('\n')
     expect(printed).not.toMatch(/Zq case 1|Zq answer/)
+    // A new draft with a sentence answer and none_filed chosen is a conflict: neither case nor answer prints.
+    const fresh = texts(run('earlier_proceedings', { m: { ...m, paperLayout: 2 } }).blocks).join('\n')
+    expect(fresh).not.toMatch(/Zq case 1|Zq answer/)
   })
 
   it('prints the template lines alone when the template carries no statement for none_filed', () => {

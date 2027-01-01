@@ -22,8 +22,13 @@ export interface PartContext { matter: M.MatterBodyV1; template: CourtTemplateV1
   // A type that prints the court line and suit number from its own answers instead of the template's High Court
   // heading and case-number line. Absent for every type but the injunction application.
   causeTitleLines?: { court: string; suitNumber: string }
-  // The party role labels of the document type; absent means the template's own side labels.
-  partyLabels?: { petitioner: string; respondent: string; proforma?: string } }
+  // The side words of the document type; absent means the template's own side labels.
+  partyLabels?: { petitioner: string; respondent: string; proforma?: string }
+  // The switch for the proposed Hindi of the fixed English lines (hindiFixedLines.ts). Absent or false: English.
+  hindiLines?: boolean
+  // True when this file lays the memo of parties before the cause title: the memo prints the party block with its
+  // particulars there, and the cause title does not print the same block a second time.
+  memoOfPartiesFirst?: boolean }
 
 export type AnnexureStatus = 'attached' | 'not_attached' | 'scanned_not_read' | 'referenced_not_listed' | 'listed_not_referenced';
 export interface AnnexureReportItem { annexureId: string | null; label: string; status: AnnexureStatus;
@@ -52,7 +57,7 @@ export interface ImportResult { kind: ImportKind; text: string; paragraphCount: 
 export type UnzipEntryFn = (zip: Uint8Array, entry: string) => Promise<Uint8Array | null>;
 
 export type ExportGateItemId = 'citations' | 'sworn_basis' | 'revision_missing' | 'annexures' | 'impugned_order_missing' | 'appeal_particulars' | 'details_missing'
-  | 'filed_under_missing' | 'required_answer_missing' | 'required_date_missing' | 'party_role_missing'
+  | 'filed_under_missing' | 'required_answer_missing' | 'required_date_missing' | 'earlier_petition' | 'party_role_missing'
   | 'party_side_missing'
   | 'sections_missing' | 'verification_missing' | 'verification_numbers' | 'dates_unconfirmed' | 'dates_not_printed' | 'format_unconfirmed' | 'import_pending'
   | 'registry_defects' | 'doctype_unknown' | 'template_invalid'
@@ -62,7 +67,9 @@ export type ExportGateItemId = 'citations' | 'sworn_basis' | 'revision_missing' 
   // C6b: the two items of the case register. All are reported only when the caller hands over registerBlocks (the
   // switch is on and the paper is linked to a case), so with the switch off the gate reports exactly the items before.
   | 'register_undecided' | 'register_redraft' | 'register_unread';
-export interface ExportGateItem { id: ExportGateItemId; status: 'pass' | 'warn' | 'block' | 'not_checked'; detail: readonly string[];   // detail: ids, paths or short plain labels only, never matter text
+// empty: the check had nothing to compare yet (nothing entered), so it is never reported as Pass.
+export type ExportGateStatus = 'pass' | 'warn' | 'block' | 'empty' | 'not_checked';
+export interface ExportGateItem { id: ExportGateItemId; status: ExportGateStatus; detail: readonly string[];   // detail: ids, paths or short plain labels only, never matter text
   /** The paragraph a notice wording row sends the advocate to, for the link that opens it in Draft. */
   paragraph?: { sectionId: string; paragraphId: string } }
 export interface ExportGate { canExport: boolean; items: readonly ExportGateItem[]; blockedBy: readonly ExportGateItemId[] }

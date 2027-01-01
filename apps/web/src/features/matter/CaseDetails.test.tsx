@@ -5,7 +5,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { CaseDetails } from './CaseDetails';
-import type { CaseDetails as CaseDetailsValue } from '@arzi/core/matter';
+import type { CaseDetails as CaseDetailsValue, InterviewAnswer } from '@arzi/core/matter';
 
 const setup = (details: CaseDetailsValue = {}) => {
   const onChange = vi.fn<(details: CaseDetailsValue) => void>();
@@ -246,11 +246,79 @@ describe('CaseDetails: the stay application number and the earlier petition', ()
     expect(Object.keys(last())).not.toContain('earlierPetition');
   });
 
+  it('pre-fills the earlier petition answer from the written interview answer', () => {
+    render(<CaseDetails details={{}} onChange={() => undefined} paperLayout={2} interview={[{ key: 'earlier_proceedings',
+      answer: 'No', notApplicable: false,
+      answeredAt: '2026-01-05T09:00:00.000Z' }]} />);
+    expect(screen.getByRole('radio', { name: 'No earlier petition was filed' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Not answered yet' })).not.toBeChecked();
+  });
+
+  it('leaves the earlier petition unanswered when the written answer is a sentence, which settles no declaration', () => {
+    render(<CaseDetails details={{}} onChange={() => undefined} paperLayout={2} interview={[{ key: 'earlier_proceedings',
+      answer: 'The order has not been challenged in any earlier proceeding.', notApplicable: false,
+      answeredAt: '2026-01-05T09:00:00.000Z' }]} />);
+    expect(screen.getByRole('radio', { name: 'No earlier petition was filed' })).not.toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Not answered yet' })).toBeChecked();
+  });
+
+  it('keeps "Not answered yet" checked after it is chosen over a written no answer', () => {
+    const INTERVIEW = [{ key: 'earlier_proceedings' as const,
+      answer: 'No', notApplicable: false,
+      answeredAt: '2026-01-05T09:00:00.000Z' }];
+    let latest: CaseDetailsValue = {};
+    const Harness = () => {
+      const [details, setDetails] = useState<CaseDetailsValue>({});
+      return <CaseDetails details={details} onChange={(next) => { latest = next; setDetails(next); }} paperLayout={2} interview={INTERVIEW} />;
+    };
+    render(<Harness />);
+    expect(screen.getByRole('radio', { name: 'No earlier petition was filed' })).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: 'Not answered yet' }));
+    expect(screen.getByRole('radio', { name: 'Not answered yet' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'No earlier petition was filed' })).not.toBeChecked();
+    expect(Object.keys(latest)).not.toContain('earlierPetition');
+  });
+
+  it('keeps "Not answered yet" checked after it is chosen over a stored filed answer with a written no answer', () => {
+    const INTERVIEW = [{ key: 'earlier_proceedings' as const,
+      answer: 'The order has not been challenged in any earlier proceeding.', notApplicable: false,
+      answeredAt: '2026-01-05T09:00:00.000Z' }];
+    let latest: CaseDetailsValue = {};
+    const Harness = () => {
+      const [details, setDetails] = useState<CaseDetailsValue>({ earlierPetition: 'filed' });
+      return <CaseDetails details={details} onChange={(next) => { latest = next; setDetails(next); }} interview={INTERVIEW} />;
+    };
+    render(<Harness />);
+    expect(screen.getByRole('radio', { name: 'An earlier petition was filed' })).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: 'Not answered yet' }));
+    expect(screen.getByRole('radio', { name: 'Not answered yet' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'No earlier petition was filed' })).not.toBeChecked();
+    expect(Object.keys(latest)).not.toContain('earlierPetition');
+  });
+
+  it('does not show the earlier petition question on a paper that is not a writ petition or its stay application', () => {
+    render(<CaseDetails docType="notice" details={{}} onChange={() => undefined}
+      interview={[{ key: 'earlier_proceedings',
+        answer: 'The order has not been challenged in any earlier proceeding.', notApplicable: false,
+        answeredAt: '2026-01-05T09:00:00.000Z' }]} />);
+    expect(screen.queryByRole('group', { name: 'Earlier petition on this cause' })).not.toBeInTheDocument();
+  });
+
   it('shows no answer for a stored value that is neither of the two answers', () => {
     setup({ earlierPetition: 'Zq Something Else' });
     expect(screen.getByRole('radio', { name: 'No earlier petition was filed' })).not.toBeChecked();
     expect(screen.getByRole('radio', { name: 'An earlier petition was filed' })).not.toBeChecked();
     // Only the two exact values are an answer, so nothing else stands as one.
+    expect(screen.getByRole('radio', { name: 'Not answered yet' })).toBeChecked();
+  });
+
+  it('fills the radio from a written no answer on a new draft only', () => {
+    const interview: InterviewAnswer[] =
+      [{ key: 'earlier_proceedings', answer: 'No', notApplicable: false, answeredAt: '2026-01-01T00:00:00.000Z' as InterviewAnswer['answeredAt'] }];
+    const { unmount } = render(<CaseDetails details={{}} onChange={vi.fn()} paperLayout={2} interview={interview} />);
+    expect(screen.getByRole('radio', { name: 'No earlier petition was filed' })).toBeChecked();
+    unmount();
+    render(<CaseDetails details={{}} onChange={vi.fn()} interview={interview} />);
     expect(screen.getByRole('radio', { name: 'Not answered yet' })).toBeChecked();
   });
 

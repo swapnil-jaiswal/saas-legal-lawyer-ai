@@ -9,6 +9,7 @@
 import type { DraftStatus, IsoDate } from './types'
 import { isIsoDate } from './drafts'
 import { openEntries, readDiary } from './caseDiary'
+import { soundKeysOf } from './caseSoundKeys'
 
 /** The most words one query is read as, and the most characters of one word that are looked for. */
 export const MAX_TERMS = 12
@@ -170,13 +171,34 @@ export interface SearchFilters {
   state?: DraftStateFilter
 }
 
-/** One draft as the search reads it: its meta and its one folded text. */
+/** One draft as the search reads it: its meta, its one folded text and the sound keys of its title and party names. */
 export interface SearchEntry {
   id: string
   docType?: string
   status?: DraftStatus
   nextDate?: IsoDate | null
   searchText: string
+  /** Sound keys of the title's and party names' words, so a Hindi name is found by its Latin spelling and back. */
+  nameKeys?: readonly string[]
+}
+
+// The letters of a word: a title or a name typed in either script is read word by word.
+const LETTER_WORD = /[\p{L}\p{M}]+/gu
+
+/**
+ * The sound keys of every word of the title and party names, in either script, built once for a draft and searched
+ * many times. A Hindi name typed in Latin letters meets its Devanagari spelling, and a Latin name typed in
+ * Devanagari meets its Latin spelling, since soundKeysOf keys a Latin word as well as a Devanagari one.
+ */
+export const nameSearchKeys = (texts: readonly string[]): string[] => {
+  const keys = new Set<string>()
+  for (const text of texts) {
+    if (typeof text !== 'string' || text === '') continue
+    for (const word of foldSearchText(text).match(LETTER_WORD) ?? []) {
+      for (const key of soundKeysOf(word)) keys.add(key)
+    }
+  }
+  return [...keys]
 }
 
 const pad = (n: number, width: number): string => String(n).padStart(width, '0')
@@ -271,6 +293,8 @@ export const searchDraftIds = (
   // Between other words it asks for nothing of its own; typed alone it is looked for like any word.
   const names = typed.filter((term) => !VERSUS.test(term))
   const terms = names.length === 0 ? typed : names
+  // The sound keys of each typed word that holds letters, so a name in the other script is found too.
+  const termKeys = terms.map((term) => (/\p{L}/u.test(term) ? soundKeysOf(term) : []))
   // "1234 of 2024" also finds the paper that writes 1234/2024, where no word "of" stands.
   const strokes = [...foldSearchText(query).matchAll(CASE_OF_YEAR)].map((match) => `${match[1]!}/${match[2]!}`)
   const wantedType = typeof filters.docType === 'string' && filters.docType !== '' ? filters.docType : null
@@ -282,8 +306,14 @@ export const searchDraftIds = (
       continue
     }
     const text = typeof entry.searchText === 'string' ? entry.searchText : ''
+    const nameKeys = Array.isArray(entry.nameKeys) && entry.nameKeys.length > 0 ? new Set(entry.nameKeys) : null
     const stroked = strokes.length > 0 && strokes.every((number) => holds(text, number))
-    if (!terms.every((term) => holds(text, term) || (stroked && term === 'of'))) continue
+    const found = (term: string, index: number): boolean => {
+      if (holds(text, term)) return true
+      const keys = termKeys[index] ?? []
+      return nameKeys !== null && keys.some((key) => nameKeys.has(key))
+    }
+    if (!terms.every((term, index) => found(term, index) || (stroked && term === 'of'))) continue
     ids.push(entry.id)
   }
   return ids

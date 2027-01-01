@@ -58,7 +58,7 @@ const controlStyle: CSSProperties = {
   width: '100%',
   minWidth: 0,
   padding: '6px 8px',
-  fontSize: 16,
+  fontSize: '1rem',
 };
 
 export function DraftDatesFields({ fieldId, values, statuses, onChange, t }: {

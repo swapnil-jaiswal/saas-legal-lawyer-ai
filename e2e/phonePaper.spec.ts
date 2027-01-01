@@ -11,7 +11,7 @@
 // hidden behind a bar; long labels wrap inside the screen; and the panel reflows at 200 per cent text on 375 px.
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
-import { fakeWorld, openStep } from './fixtures/flow';
+import { fakeWorld, openMore, openStep } from './fixtures/flow';
 
 type Lang = 'en' | 'hi';
 const VIEWPORTS = [
@@ -116,6 +116,8 @@ const openTabLang = async (page: Page, lang: Lang, which: 'brief' | 'export'): P
 
 const openPanel = async (page: Page, lang: Lang): Promise<Locator> => {
   const w = WORDS[lang];
+  // The joined-PDF panel sits under the one fold of the shorter check screen.
+  await openMore(page);
   const open = page.getByRole('button', { name: w.pdfOpen });
   await open.click();
   await expect(open).toHaveAttribute('aria-expanded', 'true');
@@ -260,7 +262,12 @@ const auditScreen = (page: Page, width: number, height: number): Promise<ScreenA
     let lastMeasured = null;
     let lastClear = false;
     for (const el of controls) {
-      el.scrollIntoView({ block: 'center', inline: 'nearest' });
+      // A title-row control of the draft header carries scroll-margin-top: 10000px below 1024 px (557a6ff9f): the
+      // header is pinned above the viewport with only its stage strip showing, so a programmatic scroll to such a
+      // control goes to the top of the page, where the whole header lies in flow. Scroll there for it, as the app does.
+      const titleRow = el.closest('.draft-header') !== null && el.closest('.stage-stepper') === null;
+      if (titleRow) window.scrollTo(0, 0);
+      else el.scrollIntoView({ block: 'center', inline: 'nearest' });
       const box = el.getBoundingClientRect();
       const currentBars = bars();
       const name = desc(el);
@@ -672,7 +679,10 @@ for (const size of VIEWPORTS) {
       await openNewDraftLang(page, lang, `Invented keyboard paper ${at}`);
       await openTabLang(page, lang, 'export');
 
-      // Reach the panel toggle and open it with the keyboard only.
+      // Reach the panel toggle and open it with the keyboard only: the one fold of the shorter check screen
+      // ("More checks and settings") comes first and is opened with Enter.
+      await tabUntil(page, /^(More checks and settings|और जाँचें और सेटिंग)$/);
+      await page.keyboard.press('Enter');
       await tabUntil(page, new RegExp(`^${escapeRegExp(w.pdfOpen)}$`));
       await page.keyboard.press('Enter');
       const panel = page.getByRole('region', { name: w.pdfOpen });

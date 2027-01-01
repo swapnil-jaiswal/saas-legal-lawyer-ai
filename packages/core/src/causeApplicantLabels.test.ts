@@ -123,10 +123,13 @@ describe('applicant and opposite party labels for the five general applications'
   it('keeps the full built text of every excluded paper and a writ petition exactly as at 0f1c21db', () => {
     // SHA-256 of the full built text (every section's text joined with newlines) at 0f1c21db for the same fixture.
     const BASELINE: Readonly<Record<string, { en: string; hi: string }>> = {
+      // Changed in 29ad40172 "Hindi index and titles: words the app already prints": a Hindi draft prints
+      // "अनुक्रमणिका" as the index heading instead of "INDEX".
       petition: {
         en: 'd3c124e0f766cd38e8cbd7376c571e3916ba8756d98c38c6fc86582d95fbd73e',
         hi: '1b6302479743479a43de31371278d0cf5e9b9f5251d0e409037cf78a4327bd9b',
       },
+      // Changed in 29ad40172 for the Hindi index heading, as for the petition.
       stay: {
         en: '978feede0864291d070bddd70e4e25cef4ff4105c3948af6c87b7c88647becea',
         hi: '9eafaa9ce2c8f7725b7b1871ee64dba83a719884661a601169063261abe4b770',
@@ -159,12 +162,49 @@ describe('applicant and opposite party labels for the five general applications'
         hi: '34ab089a8d099b0275baba190ef565c1062e4a4fabc55d65c026cd3463919357',
       },
     };
+    // The same papers as new drafts (paperLayout 2): the new print of 1.58.0.
+    // Retaken when a new draft began to print its date in words: with that one date line put back to 2030-01-10,
+    // each text still gives the earlier hash.
+    const BASELINE_NEW: Readonly<Record<string, { en: string; hi: string }>> = {
+      petition: {
+        en: 'f18b718c093c8bcee1ba84cca16e3bf80866889e32edc690d45835c829f3c4f9',
+        hi: '63a36bfb6de9271a63752aab5139f942f014f7044c9bf30b863e1a12f5c1d206',
+      },
+      stay: {
+        en: '403bf63ee54dc11638954debf67459b0cc7bbf12b12eadbf69c2a8455094cd18',
+        hi: '9dd9466f83ba07420296ac39abe636153572e16f10a2dbc588a7cc02bdf4fd37',
+      },
+      interim_relief_application: {
+        en: '4cf10995dec93a9b490558fd91190c0f4d41f760739093c2c03eecefdb997d0b',
+        hi: 'c3a96266f049aa50f91dd79f70ab37914f4d279cd5eefbad8e285f024d7b2f15',
+      },
+      other_party_application: {
+        en: 'a18c5138904bc40df3161e1e4e5e93d3264c9e906f59f7745b782b7635b12783',
+        hi: 'fbf8b2d973a2b1477d9fb75e845b2e32525d909c4eadc6954a8b9c210354c52c',
+      },
+      interim_order_application: {
+        en: '332028e0df5e8dd3f8ce649abae63b70d2031de67bc464a862ce0818262864c0',
+        hi: '73f618b2bd552b406edf102dbf1dded7e8d27db569856fe46b5272172df704bb',
+      },
+      criminal_application: {
+        en: 'f975ffb13c59b25a29ac61fbced75a581c224352a3bfa950fbf8a4d8511b8e8d',
+        hi: '66324ecb8c4ad913bd30a272fbcace13be0338dfd5b7772b667e5e33015b3e24',
+      },
+    };
     for (const [id, expected] of Object.entries(BASELINE)) {
       for (const lang of ['en', 'hi'] as const) {
         const doc = build(matter(id as MatterBodyV1['docTypeId'], lang), id);
         const full = doc.sections.flatMap((s) => texts(s.blocks)).join('\n');
         const hash = createHash('sha256').update(full).digest('hex');
         expect(hash, `${id} ${lang}`).toBe(expected[lang]);
+      }
+    }
+    for (const [id, expected] of Object.entries(BASELINE_NEW)) {
+      for (const lang of ['en', 'hi'] as const) {
+        const doc = build(matter(id as MatterBodyV1['docTypeId'], lang, { paperLayout: 2 }), id);
+        const full = doc.sections.flatMap((s) => texts(s.blocks)).join('\n');
+        const hash = createHash('sha256').update(full).digest('hex');
+        expect(hash, `new ${id} ${lang}`).toBe(expected[lang]);
       }
     }
     // The side words printed in the excluded papers stay what they were.

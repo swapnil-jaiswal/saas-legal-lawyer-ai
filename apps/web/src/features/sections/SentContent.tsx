@@ -42,14 +42,14 @@ export interface SentContentProps {
 }
 
 const partStyle: CSSProperties = { margin: '0 0 12px', minWidth: 0, maxWidth: '100%' };
-const headingStyle: CSSProperties = { margin: '0 0 4px', fontSize: 15, fontWeight: 600, color: 'var(--ink-soft)' };
+const headingStyle: CSSProperties = { margin: '0 0 4px', fontSize: '0.9375rem', fontWeight: 600, color: 'var(--ink-soft)' };
 const textStyle: CSSProperties = {
-  margin: 0, fontSize: 18, lineHeight: '28px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxWidth: '100%',
+  margin: 0, fontSize: '1.125rem', lineHeight: '28px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxWidth: '100%',
 };
 const listStyle: CSSProperties = { margin: 0, paddingLeft: 22, maxWidth: '100%' };
 const itemStyle: CSSProperties = { ...textStyle, margin: '0 0 6px' };
 const sourceStyle: CSSProperties = {
-  display: 'block', margin: '2px 0 0', fontSize: 14, color: 'var(--ink-soft)', overflowWrap: 'anywhere',
+  display: 'block', margin: '2px 0 0', fontSize: '0.875rem', color: 'var(--ink-soft)', overflowWrap: 'anywhere',
 };
 // The exact body, in the box the preview has always shown: var(--small-text) (13 px on a laptop, 14 on a phone), a small scroll area, wrapping inside the sheet.
 const technicalStyle: CSSProperties = {
@@ -71,6 +71,8 @@ interface Group { heading: string; lines: string[] }
 interface OutgoingParts {
   /** The section the body asks for, by its id; null when the body carries none. */
   sectionId: string | null;
+  /** The document type the body belongs to, when known, so its section names use that type's own words. */
+  docTypeId: string;
   /** Confirmed facts and dates, in the order the body sends them. */
   facts: string[];
   /** The advocate's instruction for a revision; null on a fresh draft. */
@@ -104,8 +106,9 @@ const stringsIn = (value: unknown, path: string, key: string, out: { path: strin
   }
 };
 
-const parseOutgoing = (json: string, sectionName: (id: string) => string, label: (key: string) => string,
-  language: ScreenLanguage, docTypeLine: (id: string) => string, workspaceDocType = '',
+const parseOutgoing = (json: string, sectionName: (id: string, docType?: string) => string,
+  label: (key: string) => string, language: ScreenLanguage, docTypeLine: (id: string) => string,
+  workspaceDocType = '',
   contextLabels: PrintedLabelSource = { get: () => undefined },
 ): OutgoingParts | null => {
   let parsed: unknown;
@@ -201,7 +204,7 @@ const parseOutgoing = (json: string, sectionName: (id: string) => string, label:
   for (const [index, section] of listIn(parsed.context).entries()) {
     if (!isRec(section)) continue;
     const name = textIn(section.sectionId);
-    addGroup(name === '' ? label('context') : `${label('context')}: ${sectionName(name)}`,
+    addGroup(name === '' ? label('context') : `${label('context')}: ${sectionName(name, typeShown)}`,
       paragraphLines(section, `/context/${index}`, resolveContext));
   }
 
@@ -233,7 +236,7 @@ const parseOutgoing = (json: string, sectionName: (id: string) => string, label:
   ];
 
   return {
-    sectionId: sectionId === '' ? null : sectionId, facts, instruction: instruction === '' ? null : instruction, passages,
+    sectionId: sectionId === '' ? null : sectionId, docTypeId: typeShown, facts, instruction: instruction === '' ? null : instruction, passages,
     groups, also, typeNotSent: docTypeShown && !bodyNamesType ? docTypeLine(typeShown) : null,
   };
 };
@@ -244,7 +247,7 @@ export function SentContent({ json, parties = NO_PARTIES, docType = '', contextL
   // The section's own name in the interface language: the definition title looked up under its catalogue slug, so a
   // section key added by a later definition still reads its English or Hindi title rather than its raw id.
   // The words change with the language, so the parts are read again when it changes.
-  const parts = useMemo(() => parseOutgoing(json, (id) => sectionName(t, id),
+  const parts = useMemo(() => parseOutgoing(json, (id, type) => sectionName(t, id, type),
     (key) => t(`stagesix_sheet.${key}`), language, (id) => `${t('doctype.label')}: ${docTypeName(id, t)}`, docType,
     contextLabels),
     [json, t, language, docType, contextLabels]);
@@ -277,7 +280,7 @@ export function SentContent({ json, parties = NO_PARTIES, docType = '', contextL
       {parts.sectionId === null ? null : (
         <section className="sent-content__part" style={partStyle}>
           <h3 style={headingStyle}>{t('stagesix_sheet.section')}</h3>
-          <p style={textStyle}>{sectionName(t, parts.sectionId)}</p>
+          <p style={textStyle}>{sectionName(t, parts.sectionId, parts.docTypeId)}</p>
         </section>
       )}
       {parts.facts.length === 0 ? null : (
