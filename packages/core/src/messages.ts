@@ -76,7 +76,7 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   registry_defects: 'The defect list has checks that are not done. Do them, then export again.',
   // The gate names the blank places per file; the shared message says where the fields live and never names a
   // document whose fields a different file does not print.
-  details_missing: 'Fill court details in Case details (Court and counsel) and the Party register row (age, parentage and address) in Parties, under Brief, plus the sender and addressee addresses named here, or a blank line prints.',
+  details_missing: 'Fill Case details (Court and counsel) and the Party register row (age, parentage, address) in Parties, under Brief, plus sender/addressee addresses named here.',
   filed_under_missing: 'The provision this document is filed under is not filled in. Enter it in Filed under, then export again.',
   required_answer_missing: 'A required answer for this document type is empty. Fill in the answers named here, then export again.',
   required_date_missing: 'A required date for this document type is empty. Fill in the dates named here. A date of the paper itself prints as a line to fill in by hand.',
