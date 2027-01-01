@@ -12,12 +12,15 @@ export interface DocxCheckInput {
   readonly lang: 'en' | 'hi';
 }
 
+const XML_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+const decodeEntities = (text: string): string =>
+  text.replace(/&(amp|lt|gt|quot|apos);/g, (_all, name: string) => XML_ENTITIES[name] as string);
+
 export const attrsOf = (source: string): Record<string, string> => {
   const out: Record<string, string> = {};
   for (const match of source.matchAll(/([\w:.-]+)="([^"]*)"/g)) {
     const key = match[1] as string;
-    out[key] = (match[2] as string).replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-      .replace(/&quot;/g, '"').replace(/&apos;/g, "'");
+    out[key] = decodeEntities(match[2] as string);
   }
   return out;
 };
