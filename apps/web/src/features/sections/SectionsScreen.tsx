@@ -444,6 +444,7 @@ export const SectionsScreen = ({
             <p style={{ margin: '4px 0 0', fontSize: 'var(--small-text, 13px)' }}>{t('sections.basis_draft_confirm')}</p>
           </>
         )}
+        {selectable.length === 0 ? null : (
         <div role="group" aria-label={t('sections.basis_selected_title')}
           style={{ marginTop: 12, borderTop: '1px solid var(--border, #ddd)', paddingTop: 8 }}>
           <p style={{ margin: '0 0 4px', fontSize: '0.875rem', fontWeight: 600 }}>{t('sections.basis_selected_title')}</p>
@@ -505,6 +506,7 @@ export const SectionsScreen = ({
             {t('sections.basis_selected_apply')}
           </button>
         </div>
+        )}
       </div>
 
       <div style={toolbarStyle}>
