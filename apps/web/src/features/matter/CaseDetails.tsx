@@ -24,7 +24,7 @@ import { definitionFor } from '@arzi/core/buildDocument';
 import { isNewPaperLayout } from '@arzi/core/paperLayout';
 import { noSuchDate } from '@arzi/core/noSuchDate';
 import { draftCourtOf } from '@arzi/core/draftCourt';
-import { hasDraftText } from '@arzi/core/visibleText';
+import { hasVisibleText } from '@arzi/core/visibleText';
 import { useT } from '../../i18n/language';
 import { loadMyDetails, saveMyDetails } from '../settings/myDetails';
 import { Icon } from '../../ui/Icon';
@@ -203,8 +203,8 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', accountKe
 
   const rawOf = (field: keyof CaseDetailsValue): string => details[field] ?? '';
   // A value the paper would print as a blank shows its box, under the same rule the gate reads: an invisible mark
-  // alone is blank on a new draft and stays as typed on an old draft.
-  const isBlank = (field: keyof CaseDetailsValue): boolean => !hasDraftText({ paperLayout }, rawOf(field));
+  // alone is blank on every draft, old or new.
+  const isBlank = (field: keyof CaseDetailsValue): boolean => !hasVisibleText(rawOf(field));
 
   // The offer: only after a detail was typed here, only while something typed differs from what is already kept for
   // this account, and only until Keep or Not now. Loaded fresh so it never stands on another account's details.
