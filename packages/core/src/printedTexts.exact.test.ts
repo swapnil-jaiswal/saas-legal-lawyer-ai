@@ -203,14 +203,14 @@ describe('printedTexts returns exactly the texts the builder prints', () => {
     }
   })
 
-  it('reads a party name of a notice when it prints and blocks the placeholder in it', () => {
+  it('reads the printed sender line of a notice, and blocks on a placeholder in it', () => {
     const notice = definitions.find((one) => one.id === 'notice_tpa_106')
     if (notice === undefined) throw new Error('notice definition missing')
     const m = matterFor(notice)
     m.parties = m.parties.map((one, index) => (index === 0 ? { ...one, name: 'Sender { name }' } : one))
     const template = tpl()
-    expect(builtTexts(build(m, 'notice_tpa_106', template)).some((text) => text.includes('{ name }'))).toBe(true)
-    expect(printedTexts(m, 'notice_tpa_106', template).some((one) => one.text.includes('{ name }'))).toBe(true)
+    expect(builtTexts(build(m, 'notice_tpa_106', template)).some((text) => text.includes('Sender: Sender { name }'))).toBe(true)
+    expect(printedTexts(m, 'notice_tpa_106', template).some((one) => one.text.includes('Sender: Sender { name }'))).toBe(true)
     expect(item(gateOf(m, 'notice_tpa_106', template), 'placeholder_left')?.status).toBe('block')
   })
 
