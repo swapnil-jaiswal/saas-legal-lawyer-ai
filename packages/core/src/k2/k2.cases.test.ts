@@ -73,7 +73,8 @@ describe('K2 cases (1.62.0)', () => {
     const missingPhrase = /(not stated|not mentioned|not given|not recorded|not signed|does not (state|mention|give|bear)|silent on|without any date|no date|missing|उल्लेख नहीं|दर्ज नहीं|नहीं दिया|अस्पष्ट)/i;
     for (const item of K2_CASES) {
       expect(item.key.openDates, item.id).toHaveLength(1);
-      const [open] = item.key.openDates;
+      const open = item.key.openDates[0];
+      if (!open) continue;
       expect(open.expected, item.id).toBe('OPEN');
       expect(open.expected, item.id).not.toMatch(/[0-9०-९]/);
       expect(item.source, `${item.id} open from`).toContain(open.from);
