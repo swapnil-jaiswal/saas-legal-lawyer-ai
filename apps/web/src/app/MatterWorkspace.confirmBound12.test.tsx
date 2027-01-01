@@ -166,9 +166,9 @@ describe('Review 12, 1: an open box of the section is read-only while its reques
     await press(screen.getByRole('button', { name: 'Edit sections' }));
     expect(boxIn('Grounds').value).toBe(GROUNDS_P1);
     await redraft('Grounds', 'Shorter');
-    // Grounds is the second section of the draft (Facts is drafted before it): Confirm and send stands at the top too.
-    expect(screen.getAllByRole('button', { name: 'Confirm and send' })).toHaveLength(2);
-    await press((await screen.findAllByRole('button', { name: 'Confirm and send' }))[0]!);
+    // The first preview in a draft has Confirm and send at the foot alone.
+    expect(screen.getAllByRole('button', { name: 'Confirm and send' })).toHaveLength(1);
+    await press(await screen.findByRole('button', { name: 'Confirm and send' }));
     await waitFor(() => expect(sentBodies).toHaveLength(1));
     expect(release).not.toBeNull();
   };
