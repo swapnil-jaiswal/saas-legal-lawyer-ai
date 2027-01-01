@@ -176,6 +176,17 @@ describe('K2 cases (1.62.0)', () => {
     }
   });
 
+  it('writes the Hindi sources mostly in Devanagari with Hindi sentence endings', () => {
+    for (const item of K2_CASES.filter((entry) => entry.language === 'hi')) {
+      const devanagari = (item.source.match(/[\u0900-\u097F]/g) ?? []).length;
+      const latin = (item.source.match(/[A-Za-z]/g) ?? []).length;
+      expect(devanagari, item.id).toBeGreaterThan(latin * 5);
+      const lines = item.source.split('\n');
+      const hindiLines = lines.filter((line) => /[\u0900-\u097F]/.test(line) && line.trim().endsWith('।'));
+      expect(hindiLines.length, item.id).toBeGreaterThanOrEqual(20);
+    }
+  });
+
   it('proves every key from sentence is a substring of its source', () => {
     for (const { item, entry } of allEntries()) {
       expect(entry.from.length, `${item.id}/${entry.id}`).toBeGreaterThan(10);
