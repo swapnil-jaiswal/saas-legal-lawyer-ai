@@ -85,7 +85,8 @@ describe('K7 rule helpers', () => {
     expect(neededLead(rule(), selfTest({ chanceRate: 0.5 }))).toBe(4)
     expect(neededLead(rule(), selfTest({ chanceRate: 0.75 }))).toBe(5)
     expect(neededLead(rule(), selfTest({ chanceRate: 1 }))).toBe(6)
-    expect(neededLead(rule({ minWonMinusLost: 5 }), selfTest({ chanceRate: 0.25 }))).toBe(5)
+    // The saved floor field is not part of the lead formula: max(4, chance level of the 6 cases).
+    expect(neededLead(rule({ minWonMinusLost: 5 }), selfTest({ chanceRate: 0.25 }))).toBe(4)
   })
 
   it('reads a case majority with a tie as same, ignoring same entries', () => {

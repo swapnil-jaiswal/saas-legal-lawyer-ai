@@ -102,6 +102,29 @@ describe('K7 verdict table', () => {
     )).toThrow()
   })
 
+  it('the needed lead is 4 of 6 or above chance, whatever minWonMinusLost says', () => {
+    const cases = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6']
+    const fiveOne = votesFor(cases, 'grounds-main', ['new side', 'new side', 'new side', 'new side', 'new side', 'old side'])
+    const better = verdict(
+      rule({ Grounds: 'grounds-main' }, { minWonMinusLost: 5 }),
+      [],
+      fiveOne,
+      selfTest({ planted: 8, caught: 8, chancePairs: 4, chanceRate: 0.25, passed: true }),
+    )[0]!
+    expect(better.wonMinusLost).toBe(4)
+    expect(better.outcome).toBe('clearly better')
+
+    const fourOld = votesFor(['c1', 'c2', 'c3', 'c4'], 'grounds-main', ['old side', 'old side', 'old side', 'old side'])
+    const worse = verdict(
+      rule({ Grounds: 'grounds-main' }, { minWonMinusLost: 5 }),
+      [],
+      fourOld,
+      selfTest({ planted: 8, caught: 8, chancePairs: 4, chanceRate: 0.25, passed: true }),
+    )[0]!
+    expect(worse.wonMinusLost).toBe(-4)
+    expect(worse.outcome).toBe('worse')
+  })
+
   it('row 2: counts by cases, sums both drafts for K4 errors and makes a case majority with a tie as same', () => {
     const k5: K5Verdict[] = [
       // c1: two drafts, both new side -> new side
