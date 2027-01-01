@@ -196,6 +196,12 @@ export const SectionsScreen = ({
   const selectedBasisId = useId();
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
   const [bulkBasis, setBulkBasis] = useState<Basis | ''>('');
+  // The same section id (and paragraph id) appears in several papers, so a tick or a chosen basis for selected
+  // paragraphs belongs to the open document only and is cleared when the advocate switches paper.
+  useEffect(() => {
+    setPicked(new Set());
+    setBulkBasis('');
+  }, [document]);
   const oneBasis = oneBasisOfSections(sections);
   // Catalogue order is the order on the page: filter, never sort. The same section key appears in many definitions,
   // so the open paper's own specs are the ones the screen reads below.
