@@ -100,6 +100,17 @@ describe('K5 blind judge input/output table', () => {
     expect(readAnswer('CHOICE: maybe\nQUOTE: ' + OLD_LINE, req).choice).toBe('same');
   });
 
+  it('row 5 choice same and unreadable answers carry no quote', () => {
+    const req = buildRequest(CASE_EN, QUESTION, OLD_DRAFT, NEW_DRAFT, 'old-new');
+    expect(readAnswer(answerText('same', OLD_LINE), req)).toEqual({
+      questionId: QUESTION.id,
+      choice: 'same',
+      quote: '',
+    });
+    expect(readAnswer('CHOICE: maybe\nQUOTE: ' + OLD_LINE, req).quote).toBe('');
+    expect(readAnswer(answerText('X', CHANGED_LINE), req).quote).toBe('');
+  });
+
   it('row 3 a lowercase choice letter is read as X or Y', () => {
     const req = buildRequest(CASE_EN, QUESTION, OLD_DRAFT, NEW_DRAFT, 'old-new');
     expect(readAnswer('CHOICE: x\nQUOTE: ' + OLD_LINE, req)).toEqual({
