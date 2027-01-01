@@ -24,7 +24,7 @@ describe('earlier petition screens: words in both languages', () => {
     expect(partiesWords['parties.case.earlier_print_question']!.en).toBe('Print that no earlier petition was filed?');
     expect(partiesWords['parties.case.earlier_print_yes']!.en).toBe('Yes, print it');
     expect(exportPanelWords['export_panel.earlier.conflict_none_answer']!.en)
-      .toBe('Earlier petition: you chose none, but the answer in the Brief names one.');
+      .toBe('Earlier petition: you chose none, but the Brief also has a written answer. Make the two agree.');
     expect(exportPanelWords['export_panel.earlier.conflict_none_recorded']!.en)
       .toBe('Earlier petition: you chose none, but an earlier case is recorded.');
   });

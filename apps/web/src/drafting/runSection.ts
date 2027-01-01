@@ -238,8 +238,11 @@ export const runSection: RunSection = async (input, deps) => {
   // no words — its marker taken out, or its citation replaced by the placeholder and nothing else — is dropped, so an
   // empty revision is never written; the questions that took its words away are kept below.
   // A paragraph whose words come back exactly as they stood is the one in force, byte for byte: its text, basis
-  // (or explicit not set), fact ids, label, citations, confirmation and edited mark. A changed word clears them, as
-  // an edit of a paragraph does, keeping only an explicit not set.
+  // (or explicit not set), fact ids, label, citations, confirmation and edited mark. Where only punctuation changed,
+  // the returned text is saved and the rest stays as it stood. A changed word clears them, as an edit of a paragraph
+  // does, keeping only an explicit not set.
+  const spacing = (text: string): string =>
+    text.replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, '').replace(/\s+/gu, ' ').trim();
   const reviseOnly = request.task === 'revise_section';
   const previousById = new Map(previous.map((p) => [p.id, p]));
   const savedParagraphs = core.unmaskDeep(paragraphs.filter((p) => hasWording(p.text)), map)
@@ -247,7 +250,8 @@ export const runSection: RunSection = async (input, deps) => {
       const text = settlePartyMarks(p.text, map);
       const held = reviseOnly ? previousById.get(p.id) : undefined;
       if (held === undefined) return { ...p, text };
-      if (!wordsChanged(held.text, text)) return held;
+      if (spacing(held.text) === spacing(text)) return held;
+      if (!wordsChanged(held.text, text)) return { ...held, text };
       return { ...p, text, ...(held.basisNotSet === true ? { basisNotSet: true as const } : {}) };
     });
   const questions = core.unmaskDeep([...grounded.questions, ...citeQuestions], map);

@@ -46,3 +46,13 @@ describe('a future-date question whose date has wider spacing', () => {
     expect(kept('Is 1\u00A0November 2026 a future date?')).toEqual([])
   })
 })
+
+describe('a date after a sign outside the basic plane', () => {
+  it.each([
+    ['\u{1F600} 1 November 2026', '1 November 2026'],
+    ['\u{1F4C5} १५ दिसंबर २०२६', '१५ दिसंबर २०२६'],
+    ['\u{1F600}\u{1F600} 15 December 2026 \u{1F600}', '15 December 2026'],
+  ])('quotes the whole date as typed: %s', (text, whole) => {
+    expect(statedDates(text).map((one) => (one as { original?: string }).original)).toEqual([whole])
+  })
+})

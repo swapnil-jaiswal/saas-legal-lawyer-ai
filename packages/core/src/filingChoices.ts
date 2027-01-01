@@ -54,6 +54,25 @@ export const earlierPetitionQuestion = (m: MatterBodyV1): boolean => {
   return m.caseDetails?.earlierQuestionDismissed !== typed;
 };
 
+// What the file goes by: the stored choice, or, while the question above stands open and no earlier case is recorded,
+// the declaration as the file printed it before the question existed. The question can change it: a No stored for that
+// answer prints no declaration.
+export const earlierPetitionInForce = (m: MatterBodyV1): EarlierPetitionChoice | null => {
+  const stored = earlierPetitionChoice(m);
+  if (stored !== null) return stored;
+  return earlierPetitionQuestion(m) && !(m.earlierProceedingRefs ?? []).some((ref) => hasVisibleText(ref))
+    ? 'none_filed' : null;
+};
+
+// The advocate answered No to printing the declaration, so the paper says nothing about an earlier petition: the
+// checks say so in words of their own, and the file never goes out silent on it.
+export const earlierPetitionNothingStated = (m: MatterBodyV1): boolean => {
+  if (!isNewPaperLayout(m) || earlierPetitionInForce(m) !== null) return false;
+  const typed = earlierPetitionPlainNoAnswer(m.interview);
+  return typed !== null && m.caseDetails?.earlierQuestionDismissed === typed
+    && !(m.earlierProceedingRefs ?? []).some((ref) => hasVisibleText(ref));
+};
+
 // A new draft that stores none_filed while the record names an earlier case or the written answer says more than a
 // plain no: the declaration and the record disagree, so the download stops instead of printing nothing in silence.
 // The detail names the cause so the panel can say which place disagrees: a fuller typed answer in the Brief comes
@@ -158,7 +177,7 @@ export const deponentEntry = (m: MatterBodyV1, printedName: string | null | unde
 // this, so no word of the declaration reaches the page without a check.
 export type EarlierPetitionStatement = 'unset' | 'conflict' | EarlierPetitionChoice;
 export const earlierPetitionStatement = (m: MatterBodyV1): EarlierPetitionStatement => {
-  const choice = earlierPetitionChoice(m);
+  const choice = earlierPetitionInForce(m);
   if (choice === null) return 'unset';
   const answered = m.interview.some((given) => given.key === 'earlier_proceedings' && !given.notApplicable && hasVisibleText(given.answer));
   // A new draft with none_filed chosen counts a written answer as a record unless that answer is itself the plain
@@ -181,11 +200,12 @@ export const earlierPetitionRefsPrinted = (m: MatterBodyV1): readonly string[] =
 
 // The written answer about an earlier petition prints with a filed choice, with the none_filed statement and with no
 // choice made on a new draft, except that an answer which produced the none_filed choice is not printed again as its
-// own paragraph; an old draft prints it only where the advocate declared one. A conflicting choice prints nothing in
+// own paragraph, and a bare no with no choice made never prints as a paragraph; an old draft prints it only where the advocate declared one. A conflicting choice prints nothing in
 // either.
 export const earlierPetitionAnswerPrinted = (m: MatterBodyV1): boolean => {
   const statement = earlierPetitionStatement(m);
   if (!isNewPaperLayout(m)) return statement === 'filed';
-  if (statement === 'none_filed' && earlierPetitionChoiceFromInterview(m.interview) === 'none_filed') return false;
+  if ((statement === 'none_filed' || statement === 'unset')
+    && earlierPetitionPlainNoAnswer(m.interview) !== null) return false;
   return statement !== 'conflict';
 };

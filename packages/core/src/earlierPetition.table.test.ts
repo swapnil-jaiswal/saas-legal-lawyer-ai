@@ -96,12 +96,14 @@ interface Row {
 }
 
 const ROWS: readonly Row[] = [
-  { name: "typed No, no choice", declaration: false, typed: 'plain', ref: false, question: true,
+  { name: "typed No, no choice", declaration: true, typed: null, ref: false, question: true,
     over: (l) => ({ interview: answer(plainNo(l)) }) },
   { name: 'then Yes, print it', declaration: true, typed: null, ref: false, question: false,
     over: (l) => ({ interview: answer(plainNo(l)), caseDetails: { earlierPetition: 'none_filed' } }) },
-  { name: 'typed नहीं, Hindi', declaration: false, typed: 'plain', ref: false, question: true,
+  { name: 'typed नहीं, Hindi', declaration: true, typed: null, ref: false, question: true,
     over: () => ({ interview: answer('नहीं') }) },
+  { name: 'typed No, then No to the question', declaration: false, typed: null, ref: false, question: false,
+    over: (l) => ({ interview: answer(plainNo(l)), caseDetails: { earlierQuestionDismissed: plainNo(l) } }) },
   { name: 'typed no-earlier-not-filed sentence', declaration: false, typed: NOT_PLAIN, ref: false, question: false,
     over: () => ({ interview: answer(NOT_PLAIN) }) },
   { name: 'choice none + recorded earlier case', declaration: false, typed: null, ref: false, question: false,

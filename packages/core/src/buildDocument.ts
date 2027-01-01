@@ -13,7 +13,7 @@ import type { DocSectionDef, DocTypeDefinition, ResolvedSlot, SectionKey } from 
 import { affidavitVerificationClauseOf, petitionGroundsRoman, revisionInForce } from './sections';
 import type { VerificationClausePart } from './sections';
 import { CHRONOLOGY_COLUMN_FIELD, chronologyDateText, printedChronology, unconfirmedChronology } from './printedTexts';
-import { earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
+import { earlierPetitionAnswerPrinted, earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { ALL_DEFINITIONS, requiredDateKind } from './doctypes';
 import { isIsoDate } from './drafts';
 import { appealDateRows, appealParticularsView } from './doctypes/appeals';
@@ -1044,8 +1044,9 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     if (statement !== 'unset') return partSection('earlier_proceedings', null);
     warnings.push({ code: 'earlier_petition_unset', detail: null });
     const refs = earlierPetitionRefsPrinted(m);
-    // An old draft prints the recorded references alone, as 1.57.0 did; a new draft also prints the answer written.
-    const said = isNewPaperLayout(m) ? m.interview.filter((given) => given.key === 'earlier_proceedings'
+    // An old draft prints the recorded references alone, as 1.57.0 did; a new draft also prints the answer written,
+    // but never a bare no.
+    const said = isNewPaperLayout(m) && earlierPetitionAnswerPrinted(m) ? m.interview.filter((given) => given.key === 'earlier_proceedings'
       && !given.notApplicable && hasVisibleText(given.answer)) : [];
     if (refs.length === 0 && said.length === 0) return null;
     const align = t.parts.earlierProceedings.align;

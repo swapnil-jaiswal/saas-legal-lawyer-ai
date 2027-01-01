@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { deponentEntry, deponentOnRegisterFor, earlierPetitionAnswerPrinted, earlierPetitionChoice, earlierPetitionNoneConflict, earlierPetitionNoneConflictDetail, earlierPetitionQuestion, earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices'
+import { deponentEntry, deponentOnRegisterFor, earlierPetitionAnswerPrinted, earlierPetitionChoice, earlierPetitionNoneConflict, earlierPetitionNoneConflictDetail, earlierPetitionNothingStated, earlierPetitionQuestion, earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices'
 import { definitionFor } from './buildDocument'
 import type { InterviewAnswer, MatterBodyV1, Party } from './matter'
 
@@ -107,12 +107,22 @@ describe('earlierPetitionStatement', () => {
 
   it.each([
     'No', 'No.', 'None', 'None filed', 'Nil', 'नहीं', 'नहीं।', 'कोई नहीं',
-  ])('opens a question and declares nothing for a plain no typed when the choice was not made: %j', (text) => {
+  ])('opens a question and keeps the declaration of before for a plain no typed when the choice was not made: %j', (text) => {
     const m = matter({ paperLayout: 2, interview: [{ ...answer, answer: text }] })
     expect(earlierPetitionChoice(m)).toBeNull()
-    expect(earlierPetitionStatement(m)).toBe('unset')
+    expect(earlierPetitionStatement(m)).toBe('none_filed')
     expect(earlierPetitionQuestion(m)).toBe(true)
-    expect(earlierPetitionAnswerPrinted(m)).toBe(true)
+    expect(earlierPetitionAnswerPrinted(m)).toBe(false)
+    expect(earlierPetitionNothingStated(m)).toBe(false)
+    // A recorded earlier case: nothing is declared, and the bare no does not print.
+    const recorded = { ...m, earlierProceedingRefs: ['Invented W.P. No. 9 of 2025'] }
+    expect(earlierPetitionStatement(recorded)).toBe('unset')
+    expect(earlierPetitionAnswerPrinted(recorded)).toBe(false)
+    // No to the question: nothing is declared, nothing prints, and the checks can say so.
+    const off = { ...m, caseDetails: { earlierQuestionDismissed: text } }
+    expect(earlierPetitionStatement(off)).toBe('unset')
+    expect(earlierPetitionAnswerPrinted(off)).toBe(false)
+    expect(earlierPetitionNothingStated(off)).toBe(true)
   })
 
   it('keeps the question away after No for the same typed answer, and brings it back when the answer changes', () => {

@@ -252,8 +252,11 @@ const plainForReadingWithMap = (raw: string): { text: string; originalOf: (start
       const width = char.length
       for (const piece of char.normalize('NFD')) {
         if (drop.test(piece) || piece === '\u093C') continue
-        starts.push(at)
-        ends.push(at + width)
+        // One entry for each index of the text: a sign outside the basic plane takes two.
+        for (let unit = 0; unit < piece.length; unit += 1) {
+          starts.push(at)
+          ends.push(at + width)
+        }
       }
       at += width
     }

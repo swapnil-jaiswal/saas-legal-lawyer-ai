@@ -1056,6 +1056,21 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
       } catch {
         keptAs = null;
       }
+      // The advocate may have typed, or a write or an answer may have started, while the drafts were read: the same
+      // rules as above hold again before the screen takes up the other text.
+      if (!mountedRef.current) return;
+      if (busyRef.current) {
+        reloadWantedRef.current = true;
+        return;
+      }
+      if (pendingRef.current) {
+        setNotice(AUTOSAVE_ELSEWHERE);
+        return;
+      }
+      if (baseRef.current !== before || answerOnWay(before.meta.id)) {
+        void reloadRef.current();
+        return;
+      }
     }
     // Taken up, so the line that said a change was on its way goes away with it, and so does the badge of words
     // this editor no longer holds unsaved.

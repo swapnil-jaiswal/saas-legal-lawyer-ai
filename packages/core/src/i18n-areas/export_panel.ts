@@ -57,9 +57,10 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.check.required_answer_missing': { en: 'Required answers', hi: 'ज़रूरी उत्तर' },
   'export_panel.check.required_date_missing': { en: 'Required dates', hi: 'ज़रूरी तिथियाँ' }, // translator: check
   'export_panel.check.earlier_petition': { en: 'Earlier petition', hi: 'पूर्व याचिका' },
-  'export_panel.earlier.conflict_none_answer': { en: 'Earlier petition: you chose none, but the answer in the Brief names one.', hi: 'पूर्व याचिका: आपने “कोई नहीं” चुना, पर ब्रीफ़ का उत्तर एक नाम लेता है।' }, // translator: check
+  'export_panel.earlier.conflict_none_answer': { en: 'Earlier petition: you chose none, but the Brief also has a written answer. Make the two agree.', hi: 'पूर्व याचिका: आपने “कोई नहीं” चुना, पर ब्रीफ़ में एक लिखित उत्तर भी है। दोनों को एक जैसा करें।' }, // translator: check
   'export_panel.earlier.conflict_none_recorded': { en: 'Earlier petition: you chose none, but an earlier case is recorded.', hi: 'पूर्व याचिका: आपने “कोई नहीं” चुना, पर एक पूर्व मामला दर्ज है।' }, // translator: check
   'export_panel.earlier.question_note': { en: 'Earlier petition: the Brief answer says no earlier petition was filed. Choose whether the declaration is printed.', hi: 'पूर्व याचिका: ब्रीफ़ का उत्तर कहता है कि पहले कोई याचिका दाख़िल नहीं हुई। चुनें कि घोषणा छपे या नहीं।' }, // translator: check
+  'export_panel.earlier.none_stated': { en: 'Earlier petition: this paper says nothing about earlier petitions, because you chose not to print the declaration. To print it, choose it in Case details.', hi: 'पूर्व याचिका: यह दस्तावेज़ पूर्व याचिकाओं के बारे में कुछ नहीं कहता, क्योंकि आपने घोषणा न छापना चुना। इसे छापने के लिए मामले के विवरण में चुनें।' }, // translator: check
   'export_panel.action.open_question_on_brief': { en: 'Open the question on the Brief', hi: 'ब्रीफ़ पर प्रश्न खोलें' }, // translator: check
   'export_panel.check.party_role_missing': { en: 'Party roles', hi: 'पक्षकारों की भूमिका' },
   // translator: check

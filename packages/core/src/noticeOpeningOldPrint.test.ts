@@ -98,6 +98,18 @@ describe('a notice opening typed in the body without a stored choice prints as a
   })
 })
 
+describe('a typed date line with the date line of the app added', () => {
+  it('keeps the serving sentence after the typed date line', () => {
+    const m = withNoticeOpeningChoice(make('notice_ni_138', ['4 May 2030', ...BODY]), 'date', 'print')
+    const out = lines(build(m, 'notice_ni_138'))
+    const typed = out.indexOf('4 May 2030')
+    const serving = out.findIndex((line) => line.startsWith('Under instructions from'))
+    expect(typed).toBeGreaterThan(out.findIndex((line) => line.startsWith('Dated: ')))
+    expect(serving).toBeGreaterThan(typed)
+    expect(out.indexOf('The cheque was issued for an invented debt.')).toBeGreaterThan(serving)
+  })
+})
+
 describe('a notice opening with every found part set to print', () => {
   it('each line of Arzi and each typed line stands once, in the order date, To, greeting, sentence, typed text', () => {
     for (const doc of ['notice_ni_138', 'notice_tpa_106']) {

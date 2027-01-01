@@ -11,7 +11,7 @@ import type { CaseDetails, DocumentId } from './matter';
 import type { DocBlock, DocParagraph, DocRun, DocTable, ExportWarning } from './document';
 import type { InterviewKey, MatterBodyV1, Party, PartyRole } from './matter';
 import type { PartContext, PartValues } from './export';
-import { deponentEntry, deponentOnRegister, deponentOnRegisterFor, earlierPetitionAnswerPrinted, earlierPetitionChoice, earlierPetitionStatement, otherPartyDeponentIsAdded } from './filingChoices';
+import { deponentEntry, deponentOnRegister, deponentOnRegisterFor, earlierPetitionAnswerPrinted, earlierPetitionInForce, earlierPetitionStatement, otherPartyDeponentIsAdded } from './filingChoices';
 import { formatPaperDate, labelsByCount, paperChoicesOf } from './paperChoices';
 import { caseNumberFor } from './caseNumber';
 import { draftNumerals } from './draftLanguage';
@@ -638,7 +638,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
     // nothing. The warnings on a missing or conflicting choice belong to buildDocument.
     case 'earlier_proceedings': {
       const spec = t.parts.earlierProceedings;
-      const choice = earlierPetitionChoice(ctx.matter);
+      const choice = earlierPetitionInForce(ctx.matter);
       if (choice === 'filed') {
         return done(block(spec, answers('earlier_proceedings', spec.align, ctx.matter.earlierProceedingRefs)));
       }

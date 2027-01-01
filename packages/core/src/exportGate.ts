@@ -33,7 +33,7 @@ import { appealParticularsView } from './doctypes/appeals';
 import { impugnedAnnexuresOf, requiresImpugnedAnnexure } from './indexPlan';
 import { hasDraftText, hasVisibleText } from './visibleText';
 import { paragraphPrints, printsAfterCleanup } from './paragraphPrints';
-import { deponentEntry, deponentOnRegister, deponentOnRegisterFor, earlierPetitionNoneConflictDetail, earlierPetitionQuestion, earlierPetitionStatement } from './filingChoices';
+import { deponentEntry, deponentOnRegister, deponentOnRegisterFor, earlierPetitionNoneConflictDetail, earlierPetitionNothingStated, earlierPetitionQuestion, earlierPetitionStatement } from './filingChoices';
 import { counterAffidavitVerificationWarnings } from './counterAffidavitCheck';
 import { requiredDateKind } from './doctypes';
 import { amountText, demandAmountBlank, demandFigures, demandState, DEMAND_AMOUNT_BLANK, isBlankAppDemand, markedFigures, toAsciiDigits } from './noticeDemand';
@@ -90,7 +90,7 @@ const AMOUNT_DEMAND_NOTE = (): string => UI_CATALOGUE['export_panel.detail.amoun
   ?? 'Check the amount in the demand yourself';
 // The check of a new draft's notice body: a demand whose sum is still a blank blocks, the sum is compared only when
 // the one marked figure stands in the demand itself, and with nothing entered at all the check says Nothing entered,
-// never Pass.
+// never Pass. Both the demanded amount typed in its box and the figure in the demand must be the cheque amount.
 const newBodyChequeDemand = (m: MatterBodyV1, paragraphs: readonly string[]): { status: 'pass' | 'warn' | 'block' | 'empty'; detail: readonly string[] } => {
   const raw = (key: string): string => {
     const value = docAnswerOf(m.docAnswers, key)
@@ -103,12 +103,16 @@ const newBodyChequeDemand = (m: MatterBodyV1, paragraphs: readonly string[]): { 
   if (chequeRaw === '') return { status: 'empty', detail: [] };
   const figures = demandFigures(paragraphs)
   const figure = figures.length === 1 ? figures[0] : undefined
-  const demandedRaw = demandRaw !== '' ? demandRaw : chequeRaw
   if (figure !== undefined && figure.value !== null) {
-    const demanded = readAmount(toAsciiDigits(demandedRaw))
-    if (demanded.complete && demanded.value !== null) {
-      if (Math.round(demanded.value * 100) === figure.value) return { status: 'pass', detail: [] };
-      return { status: 'warn', detail: [amountText(demandedRaw), amountText(figure.text)] };
+    const cheque = readAmount(toAsciiDigits(chequeRaw))
+    const demanded = demandRaw === '' ? cheque : readAmount(toAsciiDigits(demandRaw))
+    if (cheque.complete && cheque.value !== null && demanded.complete && demanded.value !== null) {
+      const sum = Math.round(cheque.value * 100)
+      if (figure.value !== sum) return { status: 'warn', detail: [amountText(chequeRaw), amountText(figure.text)] };
+      if (Math.round(demanded.value * 100) !== sum) {
+        return { status: 'warn', detail: [amountText(chequeRaw), amountText(demandRaw)] };
+      }
+      return { status: 'pass', detail: [] };
     }
   }
   return { status: 'warn', detail: [AMOUNT_DEMAND_NOTE()] };
@@ -1073,6 +1077,8 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
   const earlierWarning = earlierStatement === 'conflict' || (earlierStatement === 'unset' && earlierRefsRecorded);
   // A new draft with a plain no typed and no stored choice: an open question for the advocate, a note and no stop.
   const earlierQuestion = earlierPetitionQuestion(input.matter);
+  // The declaration was turned off and nothing else speaks of an earlier petition: a warning, never silence.
+  const earlierSilent = earlierPetitionNothingStated(input.matter);
   // A new draft that stores none_filed against a recorded case or a fuller written answer: the download stops, naming
   // both places, until one side is changed.
   const earlierStop = earlierPetitionNoneConflictDetail(input.matter);
@@ -1132,10 +1138,10 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     required_date_missing: { status: requiredDates.status, detail: requiredDates.detail },
     // The earlier-petition choice is missing while an answer or a recorded case speaks of earlier proceedings, or the
     // choice contradicts the recorded cases: a warning only, and the detail names the state, never matter text.
-    earlier_petition: { status: earlierStop ? 'block' : earlierWarning || earlierQuestion ? 'warn' : 'pass',
+    earlier_petition: { status: earlierStop ? 'block' : earlierWarning || earlierQuestion || earlierSilent ? 'warn' : 'pass',
       detail: earlierStop !== null ? [earlierStop]
         : earlierWarning ? [earlierStatement === 'conflict' ? 'conflict' : 'unset']
-          : earlierQuestion ? ['question'] : [] },
+          : earlierQuestion ? ['question'] : earlierSilent ? ['none_stated'] : [] },
     // A named party without a role is held back before the file is written: the cause title could not print it
     // under a role the advocate never picked. Each line names the party and the repair.
     party_role_missing: { status: partyRoles.length > 0 ? 'block' : 'pass', detail: partyRoles },

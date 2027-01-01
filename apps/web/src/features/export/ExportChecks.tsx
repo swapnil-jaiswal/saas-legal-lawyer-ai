@@ -835,6 +835,8 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; defi
         {sentence === '' ? null : <p style={lineStyle}>{sentence}</p>}
         {earlierStop === null ? null : <p style={lineStyle}>{t(earlierStop)}</p>}
         {earlierQuestion ? <p style={noteStyle}>{t('export_panel.earlier.question_note')}</p> : null}
+        {item.id === 'earlier_petition' && item.detail.includes('none_stated')
+          ? <p style={noteStyle}>{t('export_panel.earlier.none_stated')}</p> : null}
         {earlierQuestion && onRepair !== undefined ? (
           <button type="button" style={linkButtonStyle} onClick={() => { onRepair('entry', 'questions'); }}>
             {t('export_panel.action.open_question_on_brief')}
@@ -1127,7 +1129,10 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
     && item.detail.includes('question'))
     ? [{ key: 'earlier_question', text: t('export_panel.earlier.question_note'),
       ...(onRepair === undefined ? {} : { act: (): void => { onRepair('entry', 'questions'); } }) }]
-    : [];
+    : gate.items.some((item) => item.id === 'earlier_petition' && item.detail.includes('none_stated'))
+      ? [{ key: 'earlier_none_stated', text: t('export_panel.earlier.none_stated'),
+        ...(onRepair === undefined ? {} : { act: (): void => { onRepair('entry', 'case'); } }) }]
+      : [];
   const openRows: { key: string; text: string; act?: () => void }[] = [...earlierQuestionRow, ...missingFirst, ...openPoints.map((point, index) => ({
     key: openList[index]?.key ?? point.key,
     text: openList[index]?.text ?? '',

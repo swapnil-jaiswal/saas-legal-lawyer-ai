@@ -388,7 +388,8 @@ export const applyNoticeOpening = (
     // just a lone opening sentence other than the app's own salutation set after the typed lines inside the body.
     const movableAt = noticeOpeningWantedParts(matter).length > 0
       ? (typed.salutationLine !== null && after.length === 1 && after[0] !== appSalutation ? 0
-        : typed.dateLine !== null && after.length === 1 && after[0] !== appSalutation ? 0 : -1)
+        : typed.salutationLine === null && typed.dateLine !== null && after.length > 0
+          && after[after.length - 1] !== appSalutation ? after.length - 1 : -1)
       : typed.salutationLine !== null ? (after.length === 1 ? 0 : -1)
         : typed.dateLine !== null && after.length > 0 && after[after.length - 1] !== appSalutation
           ? after.length - 1 : -1;
