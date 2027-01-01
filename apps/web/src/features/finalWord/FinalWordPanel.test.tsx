@@ -10,14 +10,20 @@ import { readFinalWordSetting } from './finalWordSetting';
 const DRAFT = '1. The shop was sealed on 12.03.2030.\n2. The fee was Rs. 500/-.\n3. The seal stands.';
 const EDITED = '1. The shop was sealed on 21.03.2030.\n2. The fee was Rs. 500/-.\n3. The seal stands.';
 const docx = (name = 'edited.docx') => new File(['x'], name);
-const show = (over: { file?: string | null; draft?: string | null; facts?: readonly string[]; comparedWith?: string;
+const show = (over: { file?: string | null; draft?: string | null; facts?: readonly string[]; names?: readonly string[]; comparedWith?: string;
   refusal?: EditedRead; draftRefusal?: DraftRead } = {}) => {
   const props = {
     readFile: vi.fn(async (_file: File): Promise<EditedRead> => (over.refusal !== undefined ? over.refusal
       : over.file === undefined ? { text: EDITED } : over.file === null ? { refusal: 'not_read' } : { text: over.file })),
-    readDraft: vi.fn(async (): Promise<DraftRead> => (over.draftRefusal !== undefined ? over.draftRefusal
-      : over.draft === undefined ? { text: DRAFT, ...(over.facts === undefined ? {} : { facts: over.facts }) }
-        : over.draft === null ? null : { text: over.draft })),
+    readDraft: vi.fn(async (): Promise<DraftRead> => {
+      if (over.draftRefusal !== undefined) return over.draftRefusal;
+      if (over.draft === null) return null;
+      return {
+        text: over.draft === undefined ? DRAFT : over.draft,
+        ...(over.facts === undefined ? {} : { facts: over.facts }),
+        ...(over.names === undefined ? {} : { names: over.names }),
+      };
+    }),
     ...(over.comparedWith === undefined ? {} : { comparedWith: over.comparedWith }),
     onClose: vi.fn(),
   };
@@ -58,6 +64,17 @@ describe('FinalWordPanel', () => {
     expect(await screen.findByRole('heading', { name: 'Look at these places (1)' })).toBeInTheDocument();
     expect(screen.getAllByText(/21\.03\.2030/).length).toBeGreaterThan(0);
     expect(screen.queryByText('Not in your confirmed facts')).toBeNull();
+  });
+  it('passes the draft names to the comparison so a changed case name is looked at', async () => {
+    show({ draft: '1. Ravi Kumar signed.', file: '1. Rohan Mehta signed.', names: ['Ravi Kumar', 'रवि कुमार'] });
+    choose(docx());
+    expect(await screen.findByRole('heading', { name: 'Look at these places (1)' })).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('Ravi Kumar');
+    cleanup();
+    show({ draft: '1. रवि कुमार ने हस्ताक्षर किए।', file: '1. रोहन मेहता ने हस्ताक्षर किए।', names: ['Ravi Kumar', 'रवि कुमार'] });
+    choose(docx());
+    expect(await screen.findByRole('heading', { name: 'Look at these places (1)' })).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('रवि कुमार');
   });
   it('keeps the sentence about proof beside an empty result', async () => {
     show({ file: DRAFT });
@@ -199,7 +216,7 @@ describe('FinalWordPanel', () => {
   it('says in its limits what is listed and what is still not read', () => {
     show();
     const limits = screen.getByText(/Finding nothing is no proof/);
-    expect(limits).toHaveTextContent('Every change, addition or removal of words is listed word by word');
+    expect(limits).toHaveTextContent('The file is compared paragraph by paragraph, not word by word');
     expect(limits).not.toHaveTextContent('Changed names, other changed words and removed paragraphs are not listed');
     expect(limits).toHaveTextContent('The Word reader puts each table cell on its own line, so a change moved between cells is shown on its own line');
     expect(limits).toHaveTextContent('Sums written in words, such as “five thousand rupees”, are compared');

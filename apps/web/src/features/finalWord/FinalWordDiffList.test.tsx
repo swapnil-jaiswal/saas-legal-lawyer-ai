@@ -47,6 +47,22 @@ describe('FinalWordDiffList', () => {
     expect(details).toHaveTextContent('2. The fee was held in the treasury.');
   });
 
+  it('folds page-shaped paragraphs under the page group in English and Hindi', () => {
+    const report = compareFinalWord('1. The order was passed.', '1. The order was passed.\nPage 2', { facts: [] });
+    const { container } = render(<FinalWordDiffList report={report} />);
+    const details = container.querySelector('details');
+    expect(details).not.toBeNull();
+    expect(details!.open).toBe(false);
+    expect(within(details!).getByText('May be page lines (1)')).toBeInTheDocument();
+    expect(details).toHaveTextContent('Page 2');
+    cleanup();
+    const { container: hiContainer } = renderHindi(<FinalWordDiffList report={report} />);
+    const hiDetails = hiContainer.querySelector('details');
+    expect(hiDetails).not.toBeNull();
+    expect(within(hiDetails!).getByText('शायद पृष्ठ पंक्तियाँ (1)')).toBeInTheDocument();
+    expect(hiDetails).toHaveTextContent('Page 2');
+  });
+
   it('says when there is no difference', () => {
     const report = compareFinalWord(PRODUCED, PRODUCED, { facts: [] });
     render(<FinalWordDiffList report={report} />);
@@ -58,7 +74,7 @@ describe('FinalWordDiffList', () => {
 
 describe('FinalWordDiffList: report with noDraft false', () => {
   it('shows the empty list instead of the no-draft message', () => {
-    render(<FinalWordDiffList report={{ noDraft: false, differences: [], check: 0, other: 0 }} />);
+    render(<FinalWordDiffList report={{ noDraft: false, differences: [], check: 0, other: 0, page: 0 }} />);
     expect(screen.getByText('No difference between the draft and the Word file was found.'))
       .toBeInTheDocument();
     expect(screen.queryByText(/was not made by the app/)).toBeNull();
@@ -78,6 +94,7 @@ describe('FinalWordDiffList: report with noDraft false', () => {
           ],
           check: 1,
           other: 0,
+          page: 0,
         }}
       />,
     );

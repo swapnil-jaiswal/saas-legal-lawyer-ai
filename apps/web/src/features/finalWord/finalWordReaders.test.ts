@@ -5,7 +5,7 @@ import { emptyMatter } from '@arzi/core/matterOps';
 import type { MatterBodyV1, Paragraph } from '@arzi/core/matter';
 import { parseCourtTemplate, unconfirmedPaths } from '@arzi/core/courtTemplate';
 import { COURT_TEMPLATE_DATA } from '@arzi/core/templateData';
-import { readDraftAsFile, readEditedFile } from './finalWordReaders';
+import { confirmedFactsOf, readDraftAsFile, readEditedFile } from './finalWordReaders';
 import { writeZipStore } from '../../export/zip';
 
 const NOW = '2030-12-12T10:00:00.000Z';
@@ -52,6 +52,28 @@ describe('finalWordReaders', () => {
       expect(text).toContain('stands here');
     }
     await expect(readDraftAsFile(inputFor(matterWith('The name [[PARTY]] stands here.')))).rejects.toThrow('hidden name');
+  });
+  it('returns the party names and aliases in English and Hindi for the case list', () => {
+    const matter = {
+      ...emptyMatter(),
+      parties: [
+        { id: 'p1', role: 'petitioner', order: 1, name: 'Meera Kulkarni',
+          aliases: ['M. Kulkarni', 'मीरा कुलकर्णी'], description: 'Invented party', age: '40',
+          parentage: 'daughter of Invented Elder', address: '1 Invented Lane' },
+        { id: 'p2', role: 'other_person', order: 2, name: 'Ravi Kumar',
+          aliases: ['रवि कुमार'], description: 'Invented party', age: '40',
+          parentage: 'son of Invented Elder', address: '2 Invented Lane' },
+      ],
+      facts: [
+        { id: 'f1', text: 'The fee was kept.', source: 'bare_facts', status: 'confirmed',
+          quote: null, createdAt: NOW },
+      ],
+    } as unknown as MatterBodyV1;
+    const confirmed = confirmedFactsOf(inputFor(matter));
+    expect(confirmed.facts).toEqual(['The fee was kept.']);
+    expect(confirmed.names).toEqual([
+      'Meera Kulkarni', 'M. Kulkarni', 'मीरा कुलकर्णी', 'Ravi Kumar', 'रवि कुमार',
+    ]);
   });
   it('reads the draft through its own Word file, one paragraph a line with its number, and downloads nothing', async () => {
     const url = vi.spyOn(URL, 'createObjectURL');
