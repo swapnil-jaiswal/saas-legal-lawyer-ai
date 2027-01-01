@@ -941,7 +941,9 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       // revision is written again as a new revision, even when its words are the same, so the review can close.
       if (unchanged && !verificationRuleNeedsReview(current, definition)
         && current.sections[sectionId]?.status !== 'stale') return current;
-      return appendRevision(current, sectionId, [{ id: deps.newId(), text: clause, factIds: [], basis: null }],
+      // A fresh revision of the same words keeps the basis the advocate chose for the clause.
+      return appendRevision(current, sectionId, [{ id: deps.newId(), text: clause, factIds: [],
+        basis: printed[0]?.basis ?? null }],
         { instruction: null, model: null, promptVersion: verificationRulePromptVersion(current, definition),
           at: deps.now() });
     };

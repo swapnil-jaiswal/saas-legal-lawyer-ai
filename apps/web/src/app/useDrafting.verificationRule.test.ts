@@ -18,9 +18,10 @@ const AT = '2030-01-10T10:00:00.000Z';
 const CLAUSE = 'I, the deponent above named, do hereby verify that the contents of paragraph 1 of the facts and '
   + 'paragraph 1 of the affidavit are true to my personal knowledge.';
 
-const draftOf = (sectionId: string, paras: [string, string, Basis | null][]): SectionDraft => ({
+const draftOf = (sectionId: string, paras: [string, string, Basis | null][],
+  promptVersion: string | null = null): SectionDraft => ({
   sectionId, status: 'approved', currentRev: 1, staleBecause: null,
-  revisions: [{ rev: 1, createdAt: AT, instruction: null, model: null, promptVersion: null,
+  revisions: [{ rev: 1, createdAt: AT, instruction: null, model: null, promptVersion,
     paragraphs: paras.map(([id, text, basis]) => ({ id, text, factIds: [], basis })) }],
 });
 
