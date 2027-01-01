@@ -164,7 +164,7 @@ const CASE_3_SOURCE = `IN THE COURT OF THE ADDITIONAL SESSIONS JUDGE, MIRAGRAM (
 Criminal Appeal No. l45/2O22
 Appellant: Dinesh Patel
 Respondent: State of Miragram (invented)
-JUDGMENT
+ORDER
 1. This appeal challenges the jud gment dated 21 January 2022 of the trial Court.
 2. The trial Court convicted the appellant under Section 9 of the Miragram Public Order Act (invented).
 3. The prosecution case is that the appellant blocked the gate of the municipal store on 5 December 2021.
