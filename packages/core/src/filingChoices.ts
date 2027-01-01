@@ -118,14 +118,24 @@ export const earlierPetitionNoneConflict = (m: MatterBodyV1): boolean =>
 export const deponentOnRegister = (m: Pick<MatterBodyV1, 'parties'>): Party | null =>
   realParties(m.parties).filter((p) => p.role === 'deponent' && p.roleChosen !== false).sort(byRegisterOrder)[0] ?? null;
 
+// The impleadment question "Is the person to be added making this application?" (a yes/no question: its button
+// stores boolean true for Yes, boolean false for No, and nothing when not chosen). A new draft reads that stored
+// value alone: any other stored text is not chosen. An old draft keeps the earlier reading of typed text.
+export const madeByNewParty = (
+  m: Pick<MatterBodyV1, 'parties'> & { docAnswers?: MatterBodyV1['docAnswers']; paperLayout?: unknown },
+): 'yes' | 'no' | null => {
+  const answer = docAnswerOf(m.docAnswers, 'made_by_new_party');
+  if (isNewPaperLayout(m)) return answer === true ? 'yes' : answer === false ? 'no' : null;
+  if (answer === true || (typeof answer === 'string' && PLAIN_YES.test(answer))) return 'yes';
+  return answer === false ? 'no' : null;
+};
+
 // True when the impleadment application's answer says the person to be added is making the application and no named
 // other_person row is recorded, so a party recorded with the deponent role is that person to be added. A separate
 // deponent-role party (an authorised signatory when the answer is No, or a second party beside an other_person row)
 // is not the added side.
-export const otherPartyDeponentIsAdded = (m: Pick<MatterBodyV1, 'parties'> & { docAnswers?: MatterBodyV1['docAnswers'] }): boolean => {
-  const answer = docAnswerOf(m.docAnswers, 'made_by_new_party');
-  const yes = answer === true || (typeof answer === 'string' && PLAIN_YES.test(answer));
-  if (!yes) return false;
+export const otherPartyDeponentIsAdded = (m: Pick<MatterBodyV1, 'parties'> & { docAnswers?: MatterBodyV1['docAnswers']; paperLayout?: unknown }): boolean => {
+  if (madeByNewParty(m) !== 'yes') return false;
   return !realParties(m.parties).some((party) => party.role === 'other_person' && party.roleChosen !== false
     && hasVisibleText(party.name));
 };
@@ -148,7 +158,7 @@ export const deponentForDocument = (m: Pick<MatterBodyV1, 'parties'>, document: 
 // petitioner signs it. The impleadment application names the added person as the deponent when its answer says the
 // added person makes the application. A paper that offers a deponent role keeps asking for it, and a paper with no
 // sworn section has no deponent.
-export const deponentOnRegisterFor = (m: Pick<MatterBodyV1, 'parties'> & { docAnswers?: MatterBodyV1['docAnswers'] },
+export const deponentOnRegisterFor = (m: Pick<MatterBodyV1, 'parties'> & { docAnswers?: MatterBodyV1['docAnswers']; paperLayout?: unknown },
   definition: DocTypeDefinition | null): Party | null => {
   const recorded = deponentOnRegister(m);
   if (recorded !== null || definition === null) return recorded;
@@ -156,9 +166,7 @@ export const deponentOnRegisterFor = (m: Pick<MatterBodyV1, 'parties'> & { docAn
   // On the impleadment application the answer that the person to be added is making the application names that
   // person as the deponent, so the register entry of the added party is the one the affidavit prints.
   if (definition.id === 'other_party_application') {
-    const answer = docAnswerOf(m.docAnswers, 'made_by_new_party');
-    const yes = answer === true || (typeof answer === 'string' && PLAIN_YES.test(answer));
-    if (yes) {
+    if (madeByNewParty(m) === 'yes') {
       const added = realParties(m.parties)
         .filter((party) => party.role === 'other_person' && party.roleChosen !== false && hasVisibleText(party.name))
         .sort(byRegisterOrder);
