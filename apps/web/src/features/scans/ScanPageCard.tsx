@@ -150,9 +150,10 @@ export const ScanPageCard: FC<ScanPageCardProps> = (props) => {
       <figcaption className="scans__compare-label">{t(one === 'grey' ? 'scans.colour_grey' : 'scans.colour_bw')}</figcaption>
     </figure>
   ));
-  // Whenever the advocate chooses black and white for this page, the one warning line stands beside the grey picture.
+  // Whenever the advocate chooses black and white for this page, the one warning line stands at once; the grey
+  // picture joins it as soon as it is ready.
   const greyReady = pictures.grey.status === 'ready' ? pictures.grey.address : null;
-  const chosenBw = colour === 'black_white' && greyReady !== null;
+  const chosenBw = colour === 'black_white';
   const button = (action: 'turn_left' | 'turn_right' | 'earlier' | 'later' | 'remove', off: boolean, onClick: () => void) => (
     <button
       type="button"
@@ -188,7 +189,7 @@ export const ScanPageCard: FC<ScanPageCardProps> = (props) => {
       {chosenBw && (
         <div className="scans__kept-grey" data-testid="scan-kept-grey">
           <span>{t('scans.kept_grey_warning')}</span>
-          <img className="scans__img scans__kept-grey-pic" src={greyReady} alt={t('scans.picture_grey_alt', { n })} />
+          {greyReady !== null && <img className="scans__img scans__kept-grey-pic" src={greyReady} alt={t('scans.picture_grey_alt', { n })} />}
         </div>
       )}
       <div
