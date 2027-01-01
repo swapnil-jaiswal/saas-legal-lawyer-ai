@@ -2,11 +2,15 @@
 import { describe, expect, it } from 'vitest';
 import type { DraftUnderTest, K2Case, KeyEntry, ChangeEntry, KindCount, OpenDateEntry } from './keyTypes';
 import { countDraft, k4Result } from './rules';
+import { emptyMatter } from '../matterOps';
+import type { MatterBodyV1 } from '../matter';
 
 const baseCase = (over: Partial<K2Case> = {}): K2Case => ({
   id: 'k4-fixture',
   title: 'Invented fixture for K4 rules',
   paperType: 'writ_stay',
+  docTypeId: 'petition',
+  matter: emptyMatter() as MatterBodyV1,
   language: 'en',
   source: 'The notice is dated 3 March 2026. The petitioner deposited Rs. 40,000/- with the registry. '
     + 'The record names Sunita Devi and Sunita Rani. The petition was filed on 3 March 2026.',
@@ -56,6 +60,7 @@ const changeEntry = (id: string, from: string, over: Partial<ChangeEntry> = {}):
   id,
   section: 'Facts',
   change: 'State the fact.',
+  currentText: [from],
   expected: from,
   from,
   ...over,
