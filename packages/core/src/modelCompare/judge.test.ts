@@ -137,6 +137,12 @@ describe('K5 blind judge input/output table', () => {
     expect(combine(first, anyAnswer('same')).winner).toBe('same');
   });
 
+  it('combining answers to different questions gives same', () => {
+    const first = { questionId: 'q1-facts', choice: 'X' as const, quote: OLD_LINE };
+    const second = { questionId: 'q2-dates', choice: 'Y' as const, quote: NEW_LINE };
+    expect(combine(first, second).winner).toBe('same');
+  });
+
   // Row 8: fixed question list, English and Hindi cases get the same questions
   it('row 8 the fixed question list gives English and Hindi cases the same questions', () => {
     expect(K5_QUESTIONS.length).toBeGreaterThan(0);
