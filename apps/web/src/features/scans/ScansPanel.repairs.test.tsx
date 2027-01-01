@@ -19,7 +19,7 @@ const PDF = new Uint8Array([37, 80, 68, 70]);
 const good: BuildScanPdf = async (pages, options) => ({ ok: true, bytes: PDF, facts: { bytes: 18_000_000, pages: pages.map(() => ({ dpi: 300, hadText: false })), options } });
 const picture: PagePicture = async (page, edits) => `data:image/png;base64,${page.id}-${edits.turn}`;
 
-const show = (over: Partial<ScansPanelProps> = {}) => {
+const show = (over: Partial<ScansPanelProps> & { onHeld?: (held: boolean) => void } = {}) => {
   const open = vi.fn<OpenScanFile>(async (file) => ({ ok: true, pages: pagesOf(file.name, 2), close: () => undefined }));
   const build = vi.fn<BuildScanPdf>(good);
   const save = vi.fn();
@@ -32,10 +32,11 @@ const file = (name: string, size = 4) => { const f = new File([new Uint8Array(4)
 const press = (name: string) => { fireEvent.click(screen.getByRole('button', { name })); };
 const onPage = (action: string, n: number) => en('scans.on_page', { action: en(`scans.${action}`), n });
 const names = () => screen.queryAllByTestId('scan-page').map((card) => within(card).getByTestId('scan-page-from').textContent);
-const withPages = async (over: Partial<ScansPanelProps> = {}) => {
+const withPages = async (over: Partial<ScansPanelProps> & { onHeld?: (held: boolean) => void } = {}) => {
   const all = show(over);
   choose(file('one.pdf'));
   await waitFor(() => { expect(names()).toHaveLength(2); });
+  await waitFor(() => { expect(screen.getByRole('button', { name: en('scans.make') })).toBeEnabled(); });
   return all;
 };
 
@@ -105,6 +106,7 @@ describe('what is said', () => {
     });
     choose(file('one.pdf'));
     await waitFor(() => { expect(names()).toHaveLength(12); });
+    await waitFor(() => { expect(screen.getByRole('button', { name: en('scans.make') })).toBeEnabled(); });
     press(en('scans.make'));
     const status = () => screen.getByRole('status');
     act(() => { report(1); });
@@ -200,9 +202,12 @@ describe('putting a removed page back', () => {
 });
 
 describe('the words that were missing', () => {
-  it('ties the colour help to the colour choices', async () => {
+  it('ties the warning line to each page’s colour choices', async () => {
     await withPages();
-    expect(screen.getByRole('group', { name: en('scans.colour') })).toHaveAccessibleDescription(en('scans.colour_help'));
+    await waitFor(() => {
+      expect(screen.getAllByRole('group', { name: en('scans.colour_page', { n: 1 }) })[0])
+        .toHaveAccessibleDescription(en('scans.colour_compare'));
+    });
   });
   it('reads Hindi digits in the size box as the same numbers', () => {
     expect(readLimit('२०')).toBe(20);
@@ -215,6 +220,111 @@ describe('the words that were missing', () => {
   });
 });
 
+describe('prepared pages when leaving the draft', () => {
+  it('tells the host that pages are held and holds the tab close, until the made PDF is downloaded', async () => {
+    const held: boolean[] = [];
+    await withPages({ onHeld: (value) => held.push(value) });
+    expect(held.at(-1)).toBe(true);
+    const closing = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(closing);
+    expect(closing.defaultPrevented).toBe(true);
+    press(en('scans.make'));
+    await screen.findByRole('button', { name: en('scans.download') });
+    press(en('scans.download'));
+    await waitFor(() => { expect(held.at(-1)).toBe(false); });
+    const after = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(after);
+    expect(after.defaultPrevented).toBe(false);
+  });
+});
+
+describe('making waits for the pictures', () => {
+  it('holds Make until every page’s chosen picture is drawn, even one never drawn before, and counts those still being prepared', async () => {
+    const waiting: (() => void)[] = [];
+    const picture: PagePicture = async (page, edits, colour) => {
+      await new Promise<void>((done) => { waiting.push(done); });
+      return `data:image/png;base64,${page.id}-${edits.turn}-${colour}`;
+    };
+    show({ picture });
+    choose(file('one.pdf'));
+    await waitFor(() => { expect(names()).toHaveLength(2); });
+    const make = () => screen.getByRole('button', { name: en('scans.make') });
+    expect(make()).toBeDisabled();
+    expect(screen.getByText(en('scans.make_picture_wait', { n: 2, total: 2 }))).toBeInTheDocument();
+    await act(async () => {
+      for (let round = 0; round < 60; round += 1) {
+        while (waiting.length > 0) waiting.shift()!();
+        await Promise.resolve();
+      }
+    });
+    await waitFor(() => { expect(make()).toBeEnabled(); });
+  });
+  it('waits for a turned page’s picture and keeps Grey pressable while it is drawn', async () => {
+    const waiting: (() => void)[] = [];
+    const picture: PagePicture = async (page, edits, colour) => {
+      if (edits.turn === 90) await new Promise<void>((done) => { waiting.push(done); });
+      return `data:image/png;base64,${page.id}-${edits.turn}-${colour}`;
+    };
+    await withPages({ picture });
+    const make = () => screen.getByRole('button', { name: en('scans.make') });
+    const first = screen.getAllByTestId('scan-page')[0]!;
+    await waitFor(() => { expect(within(first).getByLabelText(en('scans.colour_bw'))).toBeEnabled(); });
+    expect(make()).toBeEnabled();
+    press(onPage('turn_right', 1));
+    await waitFor(() => { expect(waiting.length).toBeGreaterThan(0); });
+    expect(make()).toBeDisabled();
+    const card = screen.getAllByTestId('scan-page')[0]!;
+    expect(within(card).getByLabelText(en('scans.colour_grey'))).toBeEnabled();
+    await act(async () => {
+      for (let round = 0; round < 4; round += 1) {
+        while (waiting.length > 0) waiting.shift()!();
+        await Promise.resolve();
+      }
+    });
+    await waitFor(() => { expect(make()).toBeEnabled(); });
+  });
+  it('names a page whose chosen picture failed, offers Grey, and makes after Grey is chosen', async () => {
+    const picture: PagePicture = async (page, edits, colour) => {
+      if (colour === 'black_white' && edits.turn === 90 && page.pageNumber === 2) throw new Error('no');
+      return `data:image/png;base64,${page.id}-${edits.turn}-${colour}`;
+    };
+    const all = await withPages({ picture });
+    const card = () => screen.getAllByTestId('scan-page')[1]!;
+    const bw = within(card()).getByLabelText(en('scans.colour_bw'));
+    await waitFor(() => { expect(bw).toBeEnabled(); });
+    fireEvent.click(bw);
+    press(onPage('turn_right', 2));
+    await waitFor(() => { expect(screen.getByText(en('scans.make_picture_failed', { n: 2 }))).toBeInTheDocument(); });
+    expect(screen.getByRole('button', { name: en('scans.make') })).toBeDisabled();
+    const grey = within(card()).getByLabelText(en('scans.colour_grey'));
+    expect(grey).toBeEnabled();
+    fireEvent.click(grey);
+    await waitFor(() => { expect(screen.getByRole('button', { name: en('scans.make') })).toBeEnabled(); });
+    press(en('scans.make'));
+    await screen.findByRole('button', { name: en('scans.download') });
+    expect(all.build.mock.calls[0]![0].map((p) => p.colour)).toEqual(['grey', 'grey']);
+  });
+  it('offers a retry when a page’s grey picture fails, and does not tell the advocate to choose Grey', async () => {
+    let fails = true;
+    const picture: PagePicture = async (page, edits, colour) => {
+      if (colour === 'grey' && page.pageNumber === 2 && fails) throw new Error('no');
+      return `data:image/png;base64,${page.id}-${edits.turn}-${colour}`;
+    };
+    show({ picture });
+    choose(file('one.pdf'));
+    await waitFor(() => { expect(screen.getByText(en('scans.make_picture_failed_grey', { n: 2 }))).toBeInTheDocument(); });
+    expect(screen.queryByText(en('scans.make_picture_failed', { n: 2 }))).toBeNull();
+    expect(screen.getByRole('button', { name: en('scans.make') })).toBeDisabled();
+    fails = false;
+    press(en('scans.on_page', { action: en('scans.retry_picture'), n: 2 }));
+    await waitFor(() => { expect(screen.getByRole('button', { name: en('scans.make') })).toBeEnabled(); });
+    expect(screen.queryByText(en('scans.make_picture_failed_grey', { n: 2 }))).toBeNull();
+  });
+  it('shows the loss warning beside All pages black and white', async () => {
+    await withPages();
+    expect(screen.getByText('Pale stamps and signatures can vanish in black and white. Look at each page.')).toBeInTheDocument();
+  });
+});
 describe('making', () => {
   it('starts one making when Make is pressed twice', async () => {
     const build = vi.fn<BuildScanPdf>(() => new Promise(() => undefined));

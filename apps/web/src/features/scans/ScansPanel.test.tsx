@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { translate } from '@arzi/core/i18n';
 import { DEFAULT_OPTIONS, NO_EDITS } from '@arzi/core/scans/contract';
-import type { BuiltScan, OpenedScan, ScanPage } from '@arzi/core/scans/contract';
+import type { BuiltScan, OpenedScan, PageEdits, ScanColour, ScanPage, ScanPaper } from '@arzi/core/scans/contract';
 import type { BuildScanPdf, OpenScanFile, PagePicture, ScansPanelProps } from '../../scans/contractScans';
 import { ScansPanel } from './ScansPanel';
 import { readScansSetting } from './scansSetting';
@@ -34,10 +34,11 @@ const file = (name: string, size = 4) => { const f = new File([new Uint8Array(4)
 const press = (name: string) => { fireEvent.click(screen.getByRole('button', { name })); };
 const onPage = (action: string, n: number) => en('scans.on_page', { action: en(`scans.${action}`), n });
 const names = () => screen.queryAllByTestId('scan-page').map((card) => within(card).getByTestId('scan-page-from').textContent);
-const withPages = async (over: Partial<ScansPanelProps> = {}) => {
+const withPages = async (over: Partial<ScansPanelProps> = {}, waitMake = true) => {
   const all = show(over);
   choose(file('one.pdf'));
   await waitFor(() => { expect(names()).toHaveLength(2); });
+  if (waitMake) await waitFor(() => { expect(screen.getByRole('button', { name: en('scans.make') })).toBeEnabled(); });
   return all;
 };
 
@@ -86,9 +87,22 @@ describe('choosing files', () => {
   });
   it('shows a picture of each page, and says so when one can’t be drawn', async () => {
     let first = '';
-    await withPages({ picture: async (page) => { if (first === '' || first === page.id) { first = page.id; throw new Error('no'); } return 'data:image/png;base64,ok'; } });
-    expect(await screen.findByRole('img', { name: en('scans.picture_alt', { n: 2 }) })).toHaveAttribute('src', 'data:image/png;base64,ok');
+    await withPages({ picture: async (page) => { if (first === '') { first = page.id; throw new Error('no'); } return 'data:image/png;base64,ok'; } }, false);
+    expect(await screen.findByRole('img', { name: en('scans.picture_grey_alt', { n: 2 }) })).toHaveAttribute('src', 'data:image/png;base64,ok');
     expect(screen.getByText(en('scans.picture_failed'))).toBeInTheDocument();
+  });
+  it('draws the pictures on the chosen paper, and draws them again when the paper changes', async () => {
+    const seen: string[] = [];
+    const picture = (async (_page: ScanPage, _edits: PageEdits, colour: ScanColour, paper: ScanPaper) => {
+      seen.push(`${colour}:${paper}`);
+      return `data:image/png;base64,${paper}-${colour}`;
+    }) as unknown as PagePicture;
+    await withPages({ picture });
+    expect(await screen.findByAltText(en('scans.picture_grey_alt', { n: 1 }))).toHaveAttribute('src', expect.stringContaining('legal'));
+    await waitFor(() => { expect(seen).toContain('grey:legal'); expect(seen).toContain('black_white:legal'); });
+    fireEvent.click(screen.getByLabelText(en('scans.paper_a4')));
+    expect(await screen.findByAltText(en('scans.picture_grey_alt', { n: 1 }))).toHaveAttribute('src', expect.stringContaining('a4'));
+    expect(seen).toContain('black_white:a4');
   });
 });
 
@@ -108,6 +122,7 @@ describe('the pages', () => {
     expect(names()).toEqual(['one.pdf, page 2 of 2']);
     press(en('scans.put_back'));
     expect(names()).toEqual(['one.pdf, page 1 of 2', 'one.pdf, page 2 of 2']);
+    await waitFor(() => { expect(screen.getByRole('button', { name: en('scans.make') })).toBeEnabled(); });
     press(en('scans.make'));
     await screen.findByRole('button', { name: en('scans.download') });
     expect(all.build.mock.calls[0]![0].map((p) => p.edits.turn)).toEqual([90, 0]);
@@ -119,6 +134,7 @@ describe('the pages', () => {
     fireEvent.change(screen.getByLabelText(en('scans.tilt')), { target: { value: '-2.5' } });
     fireEvent.change(screen.getByLabelText(en('scans.cut_top')), { target: { value: '10' } });
     fireEvent.change(screen.getByLabelText(en('scans.cut_left')), { target: { value: '5' } });
+    await waitFor(() => { expect(screen.getByRole('button', { name: en('scans.make') })).toBeEnabled(); });
     press(en('scans.make'));
     await screen.findByRole('button', { name: en('scans.download') });
     const [pages, options] = all.build.mock.calls[0]!;
@@ -131,11 +147,11 @@ describe('the pages', () => {
     const drawn: string[] = [];
     const picture: PagePicture = async (page) => { drawn.push(page.id); return `data:image/png;base64,${page.id}-${drawn.length}`; };
     await withPages({ picture });
-    await waitFor(() => { expect(drawn).toHaveLength(2); });
+    await waitFor(() => { expect(drawn).toHaveLength(4); });
     press(onPage('remove', 1));
     press(en('scans.put_back'));
-    await waitFor(() => { expect(drawn).toHaveLength(3); });
-    expect(drawn[2]).toBe(drawn[0]);
+    await waitFor(() => { expect(drawn).toHaveLength(6); });
+    expect(drawn[4]).toBe(drawn[0]);
   });
   it('stops saying that a file is being read once it is added', async () => {
     await withPages();
@@ -155,12 +171,141 @@ describe('the pages', () => {
   });
 });
 
+describe('colour by page', () => {
+  it('shows both versions of each page with the warning before a choice is made', async () => {
+    expect(en('scans.colour_compare')).toBe('Black and white can lose pencil, stamps and light ink. Compare before you choose.');
+    expect(hi('scans.colour_compare')).toMatch(/[\u0900-\u097F]/);
+    const seen: string[] = [];
+    await withPages({ picture: async (page, _edits, colour) => { seen.push(colour); return `data:image/png;base64,${page.id}-${colour}`; } });
+    expect(await screen.findByAltText(en('scans.picture_grey_alt', { n: 1 }))).toHaveAttribute('src', expect.stringContaining('-grey'));
+    expect(await screen.findByAltText(en('scans.picture_bw_alt', { n: 1 }))).toHaveAttribute('src', expect.stringContaining('-black_white'));
+    expect(seen).toContain('grey');
+    expect(seen).toContain('black_white');
+    expect(screen.getAllByText(en('scans.colour_compare'))).toHaveLength(2);
+    expect(screen.getAllByLabelText(en('scans.colour_bw'))).toHaveLength(2);
+  });
+  it('starts every page grey and makes only the page chosen black and white', async () => {
+    const all = await withPages();
+    const card = screen.getAllByTestId('scan-page')[1]!;
+    const pick = within(card).getByLabelText(en('scans.colour_bw'));
+    await waitFor(() => { expect(pick).toBeEnabled(); });
+    fireEvent.click(pick);
+    press(en('scans.make'));
+    await screen.findByRole('button', { name: en('scans.download') });
+    expect(all.build.mock.calls[0]![0].map((p) => p.colour)).toEqual(['grey', 'black_white']);
+  });
+  it('has one button for all pages that asks nothing and can be undone', async () => {
+    const all = await withPages();
+    await waitFor(() => { expect(screen.getByRole('button', { name: en('scans.all_bw') })).toBeEnabled(); });
+    press(en('scans.all_bw'));
+    press(en('scans.make'));
+    await screen.findByRole('button', { name: en('scans.download') });
+    expect(all.build.mock.calls[0]![0].map((p) => p.colour)).toEqual(['black_white', 'black_white']);
+    press(en('scans.undo'));
+    press(en('scans.make'));
+    await screen.findByRole('button', { name: en('scans.download') });
+    expect(all.build.mock.calls.at(-1)![0].map((p) => p.colour)).toEqual(['grey', 'grey']);
+  });
+  it('a second All that changes nothing keeps the first Undo', async () => {
+    const all = await withPages();
+    await waitFor(() => { expect(screen.getByRole('button', { name: en('scans.all_bw') })).toBeEnabled(); });
+    press(en('scans.all_bw'));
+    press(en('scans.all_bw'));
+    press(en('scans.make'));
+    await screen.findByRole('button', { name: en('scans.download') });
+    expect(all.build.mock.calls[0]![0].map((p) => p.colour)).toEqual(['black_white', 'black_white']);
+    press(en('scans.undo'));
+    press(en('scans.make'));
+    await screen.findByRole('button', { name: en('scans.download') });
+    expect(all.build.mock.calls.at(-1)![0].map((p) => p.colour)).toEqual(['grey', 'grey']);
+  });
+  it('turns off the colour choices and All until both pictures of a page are drawn, and says why', async () => {
+    const waiting: ((address: string) => void)[] = [];
+    const all = show({ open: async (f) => ({ ok: true, pages: pagesOf(f.name, 2), close: () => undefined }), picture: () => new Promise((done) => { waiting.push(() => done('data:image/png;base64,ok')); }) });
+    choose(file('one.pdf'));
+    await waitFor(() => { expect(names()).toHaveLength(2); });
+    const card = screen.getAllByTestId('scan-page')[0]!;
+    expect(within(card).getByLabelText(en('scans.colour_bw'))).toBeDisabled();
+    expect(within(card).getByText(en('scans.colour_wait'))).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: en('scans.all_bw') })).toBeDisabled();
+    expect(screen.getByText(en('scans.all_colour_wait'))).toBeInTheDocument();
+    // Only one picture is decoded at a time: the second asks only after the first has answered.
+    expect(waiting).toHaveLength(1);
+    await act(async () => { waiting[0]!('data:image/png;base64,ok'); });
+    await waitFor(() => { expect(waiting.length).toBeGreaterThan(1); });
+    void all;
+  });
+  it('undoes only the pages All changed and nobody chose again, and also a page taken out meanwhile', async () => {
+    const all = await withPages();
+    const cards = () => screen.getAllByTestId('scan-page');
+    await waitFor(() => { expect(within(cards()[0]!).getByLabelText(en('scans.colour_bw'))).toBeEnabled(); });
+    // All, then page 2 is chosen grey again: Undo must leave page 2 grey and restore page 1.
+    press(en('scans.all_bw'));
+    await waitFor(() => { expect(within(cards()[1]!).getByLabelText(en('scans.colour_bw'))).toBeEnabled(); });
+    fireEvent.click(within(cards()[1]!).getByLabelText(en('scans.colour_grey')));
+    press(en('scans.undo'));
+    press(en('scans.make'));
+    await screen.findByRole('button', { name: en('scans.download') });
+    expect(all.build.mock.calls[0]![0].map((p) => p.colour)).toEqual(['grey', 'grey']);
+    // The bug the review named: page 2 was already black and white before All, changed to grey after; Undo must not put it back.
+    cleanup();
+    const second = await withPages();
+    await waitFor(() => { expect(within(cards()[1]!).getByLabelText(en('scans.colour_bw'))).toBeEnabled(); });
+    fireEvent.click(within(cards()[1]!).getByLabelText(en('scans.colour_bw')));
+    press(en('scans.all_bw'));
+    fireEvent.click(within(cards()[1]!).getByLabelText(en('scans.colour_grey')));
+    press(en('scans.undo'));
+    press(en('scans.make'));
+    await screen.findByRole('button', { name: en('scans.download') });
+    expect(second.build.mock.calls[0]![0].map((p) => p.colour)).toEqual(['grey', 'grey']);
+    // All, remove page 1, Undo, Put it back: page 1 is grey again.
+    cleanup();
+    const third = await withPages();
+    await waitFor(() => { expect(screen.getByRole('button', { name: en('scans.all_bw') })).toBeEnabled(); });
+    press(en('scans.all_bw'));
+    press(onPage('remove', 1));
+    press(en('scans.undo'));
+    press(en('scans.put_back'));
+    await waitFor(() => { expect(screen.getByRole('button', { name: en('scans.make') })).toBeEnabled(); });
+    press(en('scans.make'));
+    await screen.findByRole('button', { name: en('scans.download') });
+    expect(third.build.mock.calls[0]![0].map((p) => p.colour)).toEqual(['grey', 'grey']);
+  });
+  it('offers All again after a file is added, and its new pages start grey', async () => {
+    const all = await withPages();
+    await waitFor(() => { expect(screen.getByRole('button', { name: en('scans.all_bw') })).toBeEnabled(); });
+    press(en('scans.all_bw'));
+    choose(file('two.pdf'));
+    await waitFor(() => { expect(names()).toHaveLength(4); });
+    const cards = screen.getAllByTestId('scan-page');
+    expect(within(cards[2]!).getByLabelText(en('scans.colour_grey'))).toBeChecked();
+    const allButton = screen.getByRole('button', { name: en('scans.all_bw') });
+    await waitFor(() => { expect(allButton).toBeEnabled(); });
+    press(en('scans.all_bw'));
+    await waitFor(() => { expect(screen.getByRole('button', { name: en('scans.make') })).toBeEnabled(); });
+    press(en('scans.make'));
+    await screen.findByRole('button', { name: en('scans.download') });
+    expect(all.build.mock.calls[0]![0].map((p) => p.colour)).toEqual(['black_white', 'black_white', 'black_white', 'black_white']);
+  });
+  it('announces a colour choice, All and Undo', async () => {
+    await withPages();
+    const card = screen.getAllByTestId('scan-page')[0]!;
+    await waitFor(() => { expect(within(card).getByLabelText(en('scans.colour_bw'))).toBeEnabled(); });
+    fireEvent.click(within(card).getByLabelText(en('scans.colour_bw')));
+    expect(screen.getByRole('status')).toHaveTextContent(en('scans.colour_changed', { n: 1, colour: en('scans.colour_bw') }));
+    press(en('scans.all_bw'));
+    expect(screen.getByRole('status')).toHaveTextContent(en('scans.all_bw_done'));
+    press(en('scans.undo'));
+    expect(screen.getByRole('status')).toHaveTextContent(en('scans.undo_done'));
+  });
+});
+
 describe('the finished PDF', () => {
   it('makes it with the chosen settings, shows the list and downloads it', async () => {
     const all = await withPages();
-    fireEvent.click(screen.getByLabelText(en('scans.colour_grey')));
     fireEvent.click(screen.getByLabelText(en('scans.paper_a4')));
     fireEvent.change(screen.getByLabelText(en('scans.limit')), { target: { value: '20' } });
+    await waitFor(() => { expect(screen.getByRole('button', { name: en('scans.make') })).toBeEnabled(); });
     press(en('scans.make'));
     expect(await screen.findByText(en('scans.ready', { pages: 2, size: '18' }))).toBeInTheDocument();
     expect(all.build.mock.calls[0]![1]).toEqual({ colour: 'grey', paper: 'a4', sizeLimitMb: 20 });

@@ -1,18 +1,18 @@
 import { GREY_QUALITIES } from '@arzi/core/scans/contract'
-import type { GreyPlane, PageEdits, PageFacts, ScanOptions, ScanPage } from '@arzi/core/scans/contract'
-import { dpiOf, drawLongSide, packBits, placePicture } from '@arzi/core/scans/layout'
+import type { PageEdits, PageFacts, ScanColour, ScanOptions, ScanPage } from '@arzi/core/scans/contract'
+import { dpiOf, packBits, placePicture } from '@arzi/core/scans/layout'
 import type { PlacedPage } from '@arzi/core/scans/layout'
-import { isPhoto } from '@arzi/core/scans/photo'
-import { applyEdits, countLostInk, toBlackWhite } from '@arzi/core/scans/pixels'
 import type { BuildScanDeps, BuildScanPdf } from './contractScans'
+import { oneAtATime } from './decodeOne'
+import { makeFullPage, releasePlane } from './pagePlane'
 import { planeCanvas } from './planeCanvas'
 
 /** One finished page, kept until the PDF is saved: its bits or its JPEG, and where it stands. */
 type Pressed =
   | { kind: 'bits'; width: number; height: number; place: PlacedPage; bytes: Uint8Array; deflated: boolean; facts: PageFacts }
-  | { kind: 'grey'; place: PlacedPage; jpeg: Uint8Array; facts: PageFacts }
+  | { kind: 'grey'; place: PlacedPage; jpeg: Uint8Array; facts: PageFacts; quality: number }
 
-const encodeJpegOnCanvas = async (plane: GreyPlane, quality: number): Promise<Uint8Array> => {
+const encodeJpegOnCanvas = async (plane: { width: number; height: number; data: Uint8Array }, quality: number): Promise<Uint8Array> => {
   const canvas = planeCanvas(plane)
   try {
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality))
@@ -42,29 +42,46 @@ const deflateOf = async (bytes: Uint8Array, deps?: BuildScanDeps): Promise<Uint8
   return deflateOnStream(bytes)
 }
 
-/** One page: drawn once, cleaned up, and pressed. The picture is let go when this returns. */
-const pressPage = async (page: ScanPage, edits: PageEdits, options: ScanOptions, quality: number, deps?: BuildScanDeps): Promise<Pressed> => {
-  const drawn = await page.render(drawLongSide(page.aspect, edits, options.paper))
-  const plane = applyEdits(drawn, edits)
-  const place = placePicture(plane.width / plane.height, options.paper)
+/**
+ * One page: drawn once at full size by the one shared maker, edited and pressed in the colour the advocate chose for
+ * this page. The picture is let go as soon as its JPEG or its bits are made.
+ */
+const pressPage = (
+  page: ScanPage, edits: PageEdits, options: ScanOptions, colour: ScanColour, quality: number, deps?: BuildScanDeps,
+): Promise<Pressed> => oneAtATime(async () => {
+  const kept = { grey: false };
+  const plane = await makeFullPage(page, edits, options.paper, colour, kept);
+  const width = plane.width
+  const height = plane.height
+  const place = placePicture(width / height, options.paper)
+  const shown: ScanColour = kept.grey ? 'grey' : colour
   const facts: PageFacts = {
-    dpi: page.nativeLongSide === null ? null : dpiOf(plane.width, place.width),
+    dpi: page.nativeLongSide === null ? null : dpiOf(width, place.width),
     hadText: page.hasText,
+    colour: shown,
+    ...(kept.grey ? { keptGrey: true } : {}),
     ...(page.undrawnNote === true ? { undrawnNote: true } : {}),
     ...(page.undrawnField === true ? { undrawnField: true } : {}),
   }
-  // Straightening smooths grain away and adds white corners, so a tilted page is judged as it was before that.
-  if (options.colour === 'black_white' && isPhoto(edits.tilt === 0 ? plane : applyEdits(drawn, { ...edits, tilt: 0 }))) facts.keptGrey = true
-  if (options.colour === 'grey' || facts.keptGrey === true) {
-    const jpeg = await (deps?.encodeJpeg ?? encodeJpegOnCanvas)(plane, quality)
-    return { kind: 'grey', place, jpeg, facts }
+  const encode = deps?.encodeJpeg ?? encodeJpegOnCanvas
+  if (shown === 'grey') {
+    let jpeg: Uint8Array
+    try {
+      jpeg = await encode(plane, quality)
+    } finally {
+      releasePlane(plane)
+    }
+    return { kind: 'grey', place, jpeg, facts, quality }
   }
-  const binary = toBlackWhite(plane)
-  if (countLostInk(plane, binary) > 0) facts.lostInk = true
-  const raw = packBits(binary)
+  let raw: Uint8Array
+  try {
+    raw = packBits(plane)
+  } finally {
+    releasePlane(plane)
+  }
   const deflated = await deflateOf(raw, deps)
-  return { kind: 'bits', width: plane.width, height: plane.height, place, bytes: deflated ?? raw, deflated: deflated !== null, facts }
-}
+  return { kind: 'bits', width, height, place, bytes: deflated ?? raw, deflated: deflated !== null, facts }
+})
 
 /** The pressed pages as one PDF. */
 const assemble = async (pages: readonly Pressed[]): Promise<Uint8Array> => {
@@ -92,11 +109,11 @@ const assemble = async (pages: readonly Pressed[]): Promise<Uint8Array> => {
 export const buildScanPdf: BuildScanPdf = async (pages, options, progress, deps) => {
   const pressed: Pressed[] = []
   const best = GREY_QUALITIES[0]!
-  for (const [index, { page, edits }] of pages.entries()) {
+  for (const [index, { page, edits, colour }] of pages.entries()) {
     if (progress.isCancelled()) return { ok: false, reason: 'cancelled' }
     progress.onPage(index + 1)
     try {
-      pressed.push(await pressPage(page, edits, options, best, deps))
+      pressed.push(await pressPage(page, edits, options, colour ?? options.colour, best, deps))
     } catch {
       return { ok: false, reason: 'page_failed', page: index + 1 }
     }
@@ -109,16 +126,18 @@ export const buildScanPdf: BuildScanPdf = async (pages, options, progress, deps)
   // JPEG of each page is held, not three. The pages are pressed in the order of GREY_QUALITIES, so the file is the same.
   const limit = options.sizeLimitMb === null ? null : options.sizeLimitMb * 1_000_000
   let bytes = await assemble(pressed)
+  // The quality each page was pressed at in the file that is kept, so the report can name pages made lower in quality.
+  let keptQuality = pressed.map((one) => (one.kind === 'grey' ? one.quality : best))
   if (progress.isCancelled()) return { ok: false, reason: 'cancelled' }
   if (limit !== null && pressed.some((one) => one.kind === 'grey')) {
     for (let pick = 1; pick < GREY_QUALITIES.length && bytes.length > limit; pick += 1) {
       const quality = GREY_QUALITIES[pick]!
-      for (const [index, { page, edits }] of pages.entries()) {
+      for (const [index, { page, edits, colour }] of pages.entries()) {
         if (pressed[index]!.kind !== 'grey') continue
         if (progress.isCancelled()) return { ok: false, reason: 'cancelled' }
         progress.onPage(index + 1)
         try {
-          pressed[index] = await pressPage(page, edits, options, quality, deps)
+          pressed[index] = await pressPage(page, edits, options, colour ?? options.colour, quality, deps)
         } catch {
           return { ok: false, reason: 'page_failed', page: index + 1 }
         }
@@ -127,8 +146,12 @@ export const buildScanPdf: BuildScanPdf = async (pages, options, progress, deps)
       const assembled = await assemble(pressed)
       if (progress.isCancelled()) return { ok: false, reason: 'cancelled' }
       // Each step down is smaller, so the file kept is the smallest made when no step meets the limit.
-      if (assembled.length < bytes.length) bytes = assembled
+      if (assembled.length < bytes.length) {
+        bytes = assembled
+        keptQuality = pressed.map((one) => (one.kind === 'grey' ? one.quality : best))
+      }
     }
   }
-  return { ok: true, bytes, facts: { bytes: bytes.length, pages: pressed.map((p) => p.facts), options: { ...options } } }
+  const facts = pressed.map((p, i) => (keptQuality[i]! < best ? { ...p.facts, loweredQuality: true } : p.facts))
+  return { ok: true, bytes, facts: { bytes: bytes.length, pages: facts, options: { ...options } } }
 }

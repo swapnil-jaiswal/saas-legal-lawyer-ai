@@ -3,7 +3,8 @@
 // Decisions
 //  1. Everything happens in this browser. Nothing is stored, logged or sent, and the chosen files are never changed.
 //  2. No court rule is guessed. The size limit has no default (null, and the screen says so), and paper and colour are
-//     the advocate's choice. The app names what it measured, never that a court will accept the file.
+//     the advocate's choice. Every page is grey unless the advocate chooses black and white for that page. The app
+//     names what it measured, never that a court will accept the file.
 //  3. A picture is never enlarged: extra pixels would only hide a poor scan. It is brought down to 300 dpi at most.
 //  4. Resolution is never lowered to meet the size limit. Grey pictures may be pressed harder, in the steps of
 //     GREY_QUALITIES; when the last step is still too large the file is made and named as over the limit.
@@ -33,9 +34,10 @@ export interface ScanOptions {
   /** Decimal MB, as the join counts them. null means no limit was given. */
   sizeLimitMb: number | null
 }
-export const DEFAULT_OPTIONS: ScanOptions = { colour: 'black_white', paper: 'legal', sizeLimitMb: null }
+export const DEFAULT_OPTIONS: ScanOptions = { colour: 'grey', paper: 'legal', sizeLimitMb: null }
 
 export const SCAN_DPI = 300
+/** Measured at 200 dpi on A4: 0.8 keeps 8-point print clean; lower steps are only for the size limit. */
 export const GREY_QUALITIES: readonly number[] = [0.8, 0.6, 0.4]
 /** The most pages held at once, over all files. */
 export const MAX_SCAN_PAGES = 300
@@ -72,7 +74,8 @@ export interface ScanPage {
 
 export type OpenedScan = { ok: true; pages: ScanPage[]; close(): void } | { ok: false; reason: ScanRefusal }
 
-export interface ChosenPage { page: ScanPage; edits: PageEdits }
+/** colour is the advocate's choice for this page; when absent, the options' colour (grey by default) is used. */
+export interface ChosenPage { page: ScanPage; edits: PageEdits; colour?: ScanColour }
 
 /** What was measured of one finished page. dpi is null when the original's own detail isn't known. */
 export interface PageFacts {
@@ -80,10 +83,12 @@ export interface PageFacts {
   hadText: boolean
   undrawnNote?: boolean
   undrawnField?: boolean
-  /** Black and white may have left out pale writing or a pale stamp on this page. Grey keeps them. */
-  lostInk?: boolean
-  /** The page was to be black and white, but it looks like a photo or has writing in the dark, so it stays grey. */
+  /** The colour this page was saved in. */
+  colour?: ScanColour
+  /** The page was chosen black and white, but a dark edge shadow could not be told from a solid mark, so it is kept grey. */
   keptGrey?: boolean
+  /** True when the size limit made this page's grey picture lower in quality. */
+  loweredQuality?: boolean
 }
 
 export interface ScanPdfFacts { bytes: number; pages: readonly PageFacts[]; options: ScanOptions }

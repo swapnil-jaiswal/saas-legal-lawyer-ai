@@ -48,7 +48,7 @@ describe('the finished PDF', () => {
     const data = new Uint8Array(width * 26).fill(255)
     data[0] = 0
     const page = chosen({ aspect: 16 / 26, nativeLongSide: 26, render: async () => ({ width, height: 26, data }) })
-    const doc = await PDFDocument.load((await made([page])).bytes)
+    const doc = await PDFDocument.load((await made([page], { colour: 'black_white' })).bytes)
     const [image] = imagesOf(doc)
     expect(image!.dict.get(PDFName.of('BitsPerComponent'))?.toString()).toBe('1')
     expect(image!.dict.get(PDFName.of('ColorSpace'))?.toString()).toBe('/DeviceGray')
@@ -92,7 +92,7 @@ describe('the resolution', () => {
   })
   it('says nothing about the dpi of a page that doesn’t tell it, and remembers its typed text', async () => {
     const { facts } = await made([chosen({ kind: 'pdf', nativeLongSide: null, hasText: true })])
-    expect(facts.pages).toEqual([{ dpi: null, hadText: true }])
+    expect(facts.pages).toEqual([{ dpi: null, hadText: true, colour: 'grey' }])
   })
 })
 
@@ -159,29 +159,45 @@ describe('stopping and failing', () => {
   })
 })
 
-describe('the pages that may have lost pale writing', () => {
-  const width = 600
-  const height = 840
-  const palePlane = (): GreyPlane => {
-    const data = new Uint8Array(width * height)
-    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) data[y * width + x] = y % 24 < 3 ? 242 : 250
-    return { width, height, data }
-  }
-  const darkPlane = (): GreyPlane => {
-    const data = new Uint8Array(width * height).fill(245)
-    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) if (y % 40 < 4 && x % 30 < 6) data[y * width + x] = 40
-    return { width, height, data }
-  }
-  const picture = (render: () => GreyPlane) => chosen({ aspect: width / height, nativeLongSide: 840, render: async () => render() })
-
-  it('marks a black and white page that may have lost pale writing, and a clear page not at all', async () => {
-    const { facts } = await made([picture(palePlane), picture(darkPlane)])
-    expect(facts.pages.map((p) => p.lostInk === true)).toEqual([true, false])
+describe('every page grey unless the advocate chooses black and white', () => {
+  const jpeg = (doc: PDFDocument) => imagesOf(doc).map((image) => image.dict.get(PDFName.of('Filter'))?.toString())
+  it('makes a page grey by default, whatever is on it', async () => {
+    const { facts, bytes } = await made([chosen()])
+    expect(facts.pages[0]!.colour).toBe('grey')
+    expect(jpeg(await PDFDocument.load(bytes))).toEqual(['/DCTDecode'])
   })
-
-  it('never marks a grey page, because grey keeps pale writing and pale stamps', async () => {
-    const { facts } = await made([picture(palePlane)], { colour: 'grey' })
-    expect(facts.pages[0]!.lostInk).toBeUndefined()
+  it('makes a page black and white only when that page is chosen so, and keeps the order', async () => {
+    const pages = [{ ...chosen(), colour: 'black_white' as const }, chosen()]
+    const { facts, bytes } = await made(pages)
+    expect(facts.pages.map((one) => one.colour)).toEqual(['black_white', 'grey'])
+    expect(jpeg(await PDFDocument.load(bytes))).toEqual(['/FlateDecode', '/DCTDecode'])
+  })
+  it('leaves a page grey when the size limit cannot be met, and never forces black and white', async () => {
+    const { facts, bytes } = await made([chosen({ nativeLongSide: 4200 })], { sizeLimitMb: 0.01 })
+    expect(facts.pages[0]!.colour).toBe('grey')
+    expect('lostInk' in facts.pages[0]!).toBe(false)
+    expect(bytes.length).toBeGreaterThan(10_000)
+  })
+  it('keeps a page grey when ink in a dark edge patch cannot be told from a solid mark, and marks the facts', async () => {
+    const width = 200
+    const height = 300
+    const data = new Uint8Array(width * height)
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) data[y * width + x] = x < 80 ? (y >= 148 && y <= 152 && x >= 10 && x <= 70 ? 20 : 60) : 235
+    }
+    const page = chosen({ aspect: width / height, nativeLongSide: height, render: async () => ({ width, height, data }) }, NO_EDITS)
+    const { facts, bytes } = await made([{ ...page, colour: 'black_white' }])
+    expect(facts.pages[0]!.colour).toBe('grey')
+    expect(facts.pages[0]!.keptGrey).toBe(true)
+    expect(jpeg(await PDFDocument.load(bytes))).toEqual(['/DCTDecode'])
+  })
+  it('lets go of the full-size page as soon as it is pressed, in either colour', async () => {
+    for (const colour of ['grey', 'black_white'] as const) {
+      const plane: GreyPlane = { width: 16, height: 16, data: new Uint8Array(256).fill(255) }
+      const page = chosen({ aspect: 1, nativeLongSide: 16, render: async () => plane }, NO_EDITS)
+      await made([{ ...page, colour }])
+      expect(plane.data.length, colour).toBe(0)
+    }
   })
 })
 
@@ -213,6 +229,13 @@ describe('after the join of the fixes', () => {
     expect(result).toEqual({ ok: false, reason: 'cancelled' });
   });
 
+  it('marks in the facts the pages whose grey picture the size limit made lower in quality', async () => {
+    const pages = Array.from({ length: 20 }, () => chosen())
+    const lowered = await made(pages, { colour: 'grey', sizeLimitMb: 1.5 })
+    expect(lowered.facts.pages.every((one) => one.loweredQuality === true)).toBe(true)
+    const fits = await made([chosen()], { colour: 'grey', sizeLimitMb: 20 })
+    expect(fits.facts.pages.some((one) => one.loweredQuality === true)).toBe(false)
+  })
   it('stops when Stop is pressed during the last page of a lower quality pass, and reports that pass', async () => {
     const places: number[] = []
     let presses = 0
@@ -230,38 +253,4 @@ describe('after the join of the fixes', () => {
   })
 })
 
-describe('a photo with shadow or grain among black and white pages', () => {
-  const [width, height] = [510, 840]
-  const drawn = (tone: (x: number, y: number) => number) => (): GreyPlane => {
-    const data = new Uint8Array(width * height)
-    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) data[y * width + x] = y % 40 < 4 && x % 30 < 6 ? tone(x, y) * 0.2 : tone(x, y)
-    return { width, height, data }
-  }
-  const page = (render: () => GreyPlane, edits = NO_EDITS) => chosen({ aspect: width / height, nativeLongSide: height, render: async () => render() }, edits)
-  const clean = drawn(() => 245)
-  const shaded = drawn((x) => 238 - (148 * x) / width)
-  const bits = (doc: PDFDocument) => doc.getPages().map((one) => one.node.Resources()!.lookup(PDFName.of('XObject'), PDFDict))
-    .map((found) => (doc.context.lookup(found.get(found.keys()[0]!)) as PDFRawStream).dict.get(PDFName.of('BitsPerComponent'))?.toString())
 
-  it('stays grey and is named, and the clean page stays one bit a pixel', async () => {
-    const { bytes, facts } = await made([page(clean), page(shaded)])
-    expect(facts.pages.map((one) => one.keptGrey === true)).toEqual([false, true])
-    expect(facts.pages[1]!.lostInk).toBeUndefined()
-    expect(bits(await PDFDocument.load(bytes))).toEqual(['1', '8'])
-  })
-  it('is judged before it is straightened, and a clean page that is straightened stays black and white', async () => {
-    const tilted = { ...NO_EDITS, tilt: 3 }
-    const { facts } = await made([page(drawn(() => 200), tilted), page(shaded, tilted)])
-    expect(facts.pages.map((one) => one.keptGrey === true)).toEqual([false, true])
-  })
-  it('is not named when the advocate chose grey', async () => {
-    expect((await made([page(shaded)], { colour: 'grey' })).facts.pages[0]!.keptGrey).toBeUndefined()
-  })
-  it('is pressed harder to meet the size limit, and the black and white pages are drawn only once', async () => {
-    const plain = page(clean)
-    const drawing = vi.spyOn(plain.page, 'render')
-    const { bytes } = await made([plain, ...Array.from({ length: 10 }, () => page(shaded))], { sizeLimitMb: 0.75 })
-    expect(bytes.length).toBeLessThanOrEqual(750_000)
-    expect(drawing).toHaveBeenCalledTimes(1)
-  })
-})
