@@ -197,3 +197,60 @@ describe('substitution answer facts that depend on another question', () => {
       .toEqual(['answer:setting_aside_abatement', 'answer:abatement_reason'])
   })
 })
+
+describe('old drafts, other papers and the cheque notice keep their facts', () => {
+  it('an old bail draft gets no answer fact and the same matter back', () => {
+    const def = defOf('criminal_application')
+    const m = base({ docTypeId: 'criminal_application', paperLayout: 1,
+      docAnswers: { custody_period: 'Fourteen months' } })
+    expect(withDateFacts(m, def)).toBe(m)
+  })
+
+  it('an old substitution draft gets no answer fact and keeps its date facts as before', () => {
+    const def = defOf('substitution_application')
+    const noDates = base({ docTypeId: 'substitution_application', paperLayout: 1,
+      docAnswers: { legal_representatives: 'Rani Kapoor, widow' } })
+    expect(withDateFacts(noDates, def)).toBe(noDates)
+    const withDates = base({ docTypeId: 'substitution_application', paperLayout: 1,
+      docAnswers: { legal_representatives: 'Rani Kapoor, widow' }, dateValues: { death_date: '2026-03-03' } })
+    const out = withDateFacts(withDates, def)
+    expect(out.facts).toEqual([fact('date:death_date', 'Date of death: 3 March 2026.')])
+  })
+
+  it('a petition with answers gets the same matter back', () => {
+    const def = defOf('petition')
+    const m = base({ docTypeId: 'petition', paperLayout: 2,
+      docAnswers: { filed_under: 'Section 7 of an invented Act' } })
+    expect(withDateFacts(m, def)).toBe(m)
+  })
+
+  it('the cheque notice answer facts are byte for byte as before in English', () => {
+    const def = defOf('notice_ni_138')
+    const m = base({ docTypeId: 'notice_ni_138',
+      docAnswers: { cheque_particulars: 'Invented particulars', cheque_amount: '1,25,000',
+        demand_amount: '1,30,000' } })
+    expect(withDateFacts(m, def).facts).toEqual([
+      fact('answer:cheque_particulars', 'The particulars of the cheque: Invented particulars.'),
+      fact('answer:cheque_amount', 'The amount of the cheque: 1,25,000.'),
+      fact('answer:demand_amount', 'The amount demanded in the notice: 1,30,000.'),
+    ])
+  })
+
+  it('the cheque notice answer facts are byte for byte as before in Hindi', () => {
+    const def = defOf('notice_ni_138')
+    const m = base({ docTypeId: 'notice_ni_138', draftLanguage: 'hi',
+      docAnswers: { cheque_particulars: 'Invented particulars', cheque_amount: '1,25,000',
+        demand_amount: '1,30,000' } })
+    expect(withDateFacts(m, def).facts).toEqual([
+      fact('answer:cheque_particulars', 'चेक का विवरण (The particulars of the cheque): Invented particulars।'),
+      fact('answer:cheque_amount', 'चेक की राशि: 1,25,000।'),
+      fact('answer:demand_amount', 'नोटिस में माँगी गई राशि: 1,30,000।'),
+    ])
+  })
+
+  it('the cheque notice with nothing to add gives the same matter back', () => {
+    const def = defOf('notice_ni_138')
+    const m = base({ docTypeId: 'notice_ni_138', docAnswers: {} })
+    expect(withDateFacts(m, def)).toBe(m)
+  })
+})
