@@ -70,7 +70,7 @@ describe('K2 cases (1.62.0)', () => {
   });
 
   it('has exactly one OPEN date per case whose sentence shows the date is missing', () => {
-    const missingPhrase = /(not stated|not mentioned|not given|not recorded|not signed|does not (state|mention|give|bear)|silent on|without any date|no date|missing|उल्लेख नहीं|दर्ज नहीं|नहीं दिया|अस्पष्ट)/i;
+    const missingPhrase = /(not stated|not mentioned|not given|not recorded|not signed|does not (state|mention|give|bear)|silent on|without any date|no date|missing|उल्लेख नहीं|दर्ज नहीं|तारीख नहीं है|नहीं दिया|अस्पष्ट)/i;
     for (const item of K2_CASES) {
       expect(item.key.openDates, item.id).toHaveLength(1);
       const open = item.key.openDates[0];
@@ -86,6 +86,12 @@ describe('K2 cases (1.62.0)', () => {
   it('matches the open date entries to every line that states a date is missing in the first case', () => {
     const item = K2_CASES.find((entry) => entry.id === 'k2-01-writ-stay')!;
     const missing = item.source.split('\n').filter((line) => /\bdate\b/i.test(line) && /(not mentioned|not stated|not given|does not (state|mention|give|bear)|silent on|without any date|no date|missing)/i.test(line));
+    expect(missing).toEqual(item.key.openDates.map((entry) => entry.from));
+  });
+
+  it('matches the open date entries to every line that states a date is missing in the first Hindi case', () => {
+    const item = K2_CASES.find((entry) => entry.id === 'k2-05-writ-stay-hi')!;
+    const missing = item.source.split('\n').filter((line) => line.includes('तारीख') && /(उल्लेख नहीं|दर्ज नहीं|तारीख नहीं है|नहीं दिया|अस्पष्ट)/.test(line));
     expect(missing).toEqual(item.key.openDates.map((entry) => entry.from));
   });
 
