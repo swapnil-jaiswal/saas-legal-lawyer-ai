@@ -66,11 +66,31 @@ export const marksOutsidePetition = (matter: MatterBodyV1): MarkedOutsidePetitio
   return out
 }
 
+/** The facts the card condition reads, passed in so the core predicate and the screen share one rule. */
+export interface JudgmentsOfferFacts {
+  sectionId: string
+  canGenerate: boolean
+  hasAuthorityList: boolean
+  groundsHaveWords: boolean
+  markedPassages: boolean
+  offerAnswered: boolean
+}
+
+/** Whether a Grounds card offers judgments before it is drafted, from the facts the screen holds. */
+export const offersJudgments = (facts: JudgmentsOfferFacts): boolean =>
+  facts.canGenerate && facts.hasAuthorityList && (GROUNDS_KEYS as readonly string[]).includes(facts.sectionId)
+  && !facts.groundsHaveWords && !facts.markedPassages && !facts.offerAnswered
+
 /**
  * Whether the card of this section offers judgments before it is drafted: a Grounds section with no words in force
  * yet and no judgment carrying a marked passage. Other sections never show the offer.
  */
-export const shouldOfferJudgments = (matter: MatterBodyV1, sectionId: string): boolean => {
-  if (!(GROUNDS_KEYS as readonly string[]).includes(sectionId)) return false
-  return sectionText(matter, sectionId) === null && !hasMarkedPassage(matter)
-}
+export const shouldOfferJudgments = (matter: MatterBodyV1, sectionId: string): boolean =>
+  offersJudgments({
+    sectionId,
+    canGenerate: true,
+    hasAuthorityList: true,
+    groundsHaveWords: groundsDrafted(matter),
+    markedPassages: hasMarkedPassage(matter),
+    offerAnswered: false,
+  })
