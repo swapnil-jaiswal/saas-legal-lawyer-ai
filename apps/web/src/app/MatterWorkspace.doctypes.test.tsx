@@ -346,7 +346,7 @@ describe('a new draft of another type, from empty to a downloaded file', () => {
     fireEvent.click(within(card).getByRole('button', { name: /^Draft this section / }));
     await screen.findByRole('region', { name: 'What will be sent' });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      fireEvent.click(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
     });
     await tick(200);
     await settle();
