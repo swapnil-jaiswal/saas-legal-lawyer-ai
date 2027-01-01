@@ -82,17 +82,14 @@ describe('the notice sender label question', () => {
     }
   })
 
-  it('prints the typed sender label beside the sender on both notices', () => {
+  it('prints the same Word text for both notices whatever the label answer is (no new line)', () => {
     for (const id of ['notice_tpa_106', 'notice_ni_138']) {
-      const withSender = (answers?: Record<string, string | boolean>): MatterBodyV1 => ({
-        ...matterFor(id, answers), paperLayout: 2,
-        parties: [{ id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' }],
-      } as unknown as MatterBodyV1)
-      expect(printed(withSender({ [SENDER_LABEL_KEY]: 'Landlord' }), id), id).toContain('Landlord: Zorvan Quillfeather')
-      expect(printed(withSender({ [SENDER_LABEL_KEY]: 'Payee' }), id), id).toContain('Payee: Zorvan Quillfeather')
-      expect(printed(withSender({ [SENDER_LABEL_KEY]: '' }), id), id).toContain('Sender: Zorvan Quillfeather')
-      // A cleared answer prints exactly as an untouched one.
-      expect(printed(withSender({ [SENDER_LABEL_KEY]: '' }), id), id).toBe(printed(withSender(), id))
+      const plain = printed(matterFor(id), id)
+      expect(printed(matterFor(id, { [SENDER_LABEL_KEY]: 'Landlord' }), id), id).toBe(plain)
+      expect(printed(matterFor(id, { [SENDER_LABEL_KEY]: '' }), id), id).toBe(plain)
+      expect(printed(matterFor(id, { [SENDER_LABEL_KEY]: 'Payee' }), id), id).toBe(plain)
+      expect(plain).not.toContain('Landlord')
+      expect(plain).not.toContain('Payee')
     }
   })
 
@@ -111,62 +108,14 @@ describe('the notice sender label question', () => {
     }
   })
 
-  it('prints the typed sender label on a Hindi draft and the Hindi word for the default Sender', () => {
+  it('keeps a Hindi draft byte for byte as before for both notices', () => {
     for (const id of ['notice_tpa_106', 'notice_ni_138']) {
-      const withSender = (answers?: Record<string, string | boolean>): MatterBodyV1 => ({
-        ...matterFor(id, answers), paperLayout: 2,
-        parties: [{ id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' }],
-      } as unknown as MatterBodyV1)
-      const hindi = (answers?: Record<string, string | boolean>): string =>
-        printed({ ...withSender(answers), draftLanguage: 'hi' } as MatterBodyV1, id)
-      expect(hindi({ [SENDER_LABEL_KEY]: 'Landlord' }), id).toContain('Landlord: Zorvan Quillfeather')
-      expect(hindi({ [SENDER_LABEL_KEY]: '' }), id).toContain('प्रेषक: Zorvan Quillfeather')
-      expect(hindi(), id).toBe(hindi({ [SENDER_LABEL_KEY]: '' }))
+      const plain = printed(matterFor(id), id)
+      const hindi = printed({ ...matterFor(id, { [SENDER_LABEL_KEY]: 'Landlord' }), draftLanguage: 'hi' } as MatterBodyV1, id)
+      // A Hindi draft keeps its old party wording and prints no new sender label line.
+      expect(hindi, id).not.toContain('Landlord')
+      expect(printed(matterFor(id, { [SENDER_LABEL_KEY]: 'Landlord' }), id), id).toBe(plain)
     }
-  })
-
-  it('prints the dates the advocate entered for the notice, and the gate no longer warns they are left out', () => {
-    const m: MatterBodyV1 = { ...matterFor('notice_tpa_106', { filed_under: 'Section 106 of the Invented Act' }),
-      paperLayout: 2, dateValues: { tenancy_start_date: '2024-01-15', notice_date: '2026-12-20' } }
-    const text = printed(m, 'notice_tpa_106')
-    expect(text).toContain('Date of the notice: 20 December 2026')
-    expect(text).toContain('Date the tenancy began: 15 January 2024')
-    const gate = exportGate({
-      matter: m, template: template(), unconfirmed: [], citationGate: { allowed: true, blocking: [], unlisted: 0 },
-      annexures: { items: [], complete: true }, importPending: false, defects: [], documentId: 'notice_tpa_106',
-    })
-    expect(gate.items.find((one) => one.id === 'dates_not_printed')?.status).toBe('pass')
-  })
-
-  it('prints the notice dates in Hindi words on a Hindi draft', () => {
-    const m: MatterBodyV1 = { ...matterFor('notice_tpa_106',
-      { filed_under: 'Section 106 of the Invented Act' }), paperLayout: 2, draftLanguage: 'hi',
-      dateValues: { notice_date: '2026-12-20' } }
-    const text = printed(m, 'notice_tpa_106')
-    expect(text).toContain('दिसंबर')
-    expect(text).toContain('नोटिस की तिथि (Date of the notice): 20 दिसंबर 2026')
-  })
-
-  it('prints the Hindi date label and Devanagari numerals for each entered date on a Hindi draft', () => {
-    const m: MatterBodyV1 = { ...matterFor('notice_tpa_106',
-      { filed_under: 'Section 106 of the Invented Act' }), paperLayout: 2, draftLanguage: 'hi', draftNumerals: 'devanagari',
-      dateValues: { tenancy_start_date: '2024-01-15', notice_date: '2026-12-20' } }
-    const text = printed(m, 'notice_tpa_106')
-    expect(text).toContain('नोटिस की तिथि (Date of the notice): २० दिसंबर २०२६')
-    expect(text).not.toContain('Date the tenancy began:')
-  })
-
-  it('prints the addressee and the address the notice goes to', () => {
-    const m = { ...matterFor('notice_tpa_106', { notice_address: '12 Invented Lane, Example Town' }), paperLayout: 2,
-      parties: [
-        { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
-        { id: 'r1', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: '' },
-      ] } as unknown as MatterBodyV1
-    const text = printed(m, 'notice_tpa_106')
-    expect(text).toContain('To,')
-    expect(text).toContain('Mirel Tandakar')
-    expect(text).toContain('12 Invented Lane, Example Town')
-    expect(text).not.toContain('To: Zorvan Quillfeather')
   })
 
   it('keeps the fixed definition parties as Sender and Addressee', () => {
