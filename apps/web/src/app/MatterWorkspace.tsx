@@ -25,7 +25,7 @@
 import { UiLangProvider, showInLang, useMessage, useT, useUiLang } from '../i18n/language';
 import { noticeOpeningChoices, withNoticeOpeningChoice, NOTICE_OPENING_PARTS } from '@arzi/core/noticeParties';
 import type { NoticeOpeningPart } from '@arzi/core/noticeParties';
-import { chequeSumMismatch, chequeSumConfirmed, withChequeSumConfirmed } from '@arzi/core/chequeSum';
+import { chequeDemandCheck, chequeDemandConfirmed, withChequeDemandConfirmed } from '@arzi/core/chequeSum';
 import { indiaDateText } from '../i18n/indiaDate';
 // N5: a failed relay call, in the advocate's words, with Try again only where a press can help.
 import { RelayFaultNotice } from '../ui/RelayFaultNotice';
@@ -3761,14 +3761,14 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         });
       }
     }
-    // A demand that is not simply the cheque amount: what explains it is asked here, under the notice text.
-    const mismatch = sectionId === 'notice_body' ? chequeSumMismatch(matter) : null;
-    if (mismatch !== null && mismatch.reason !== null) {
+    // A demand that is not certainly the cheque amount: the advocate compares the two here, under the notice text.
+    const demandCheck = sectionId === 'notice_body' ? chequeDemandCheck(matter) : null;
+    if (demandCheck !== null && demandCheck.status === 'ask') {
       notices.push({
-        text: t(`sections.cheque_sum.question.${mismatch.reason}`, { cheque: mismatch.cheque, other: mismatch.demanded }),
+        text: t('sections.cheque_sum.question', { cheque: demandCheck.cheque, demand: demandCheck.demand }),
         choices: [{ part: 'cheque_sum', label: t('sections.cheque_sum.label'),
-          keepLabel: t('sections.cheque_sum.no'), printLabel: t(`sections.cheque_sum.yes.${mismatch.reason}`),
-          choice: chequeSumConfirmed(matter, mismatch) ? 'print' : 'keep' }],
+          keepLabel: t('sections.cheque_sum.no'), printLabel: t('sections.cheque_sum.yes'),
+          choice: chequeDemandConfirmed(matter, demandCheck) ? 'print' : 'keep' }],
       });
     }
     if (matter.docTypeId !== 'writ_rejoinder_affidavit') return notices;
@@ -3797,7 +3797,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // One choice under the notice text: stored per part, the typed text itself is never changed.
   const onNoticeChoice = useCallback((part: string, choice: 'keep' | 'print'): void => {
     if (part === 'cheque_sum') {
-      autosave.editWith((current) => withChequeSumConfirmed(current, choice === 'print'));
+      autosave.editWith((current) => withChequeDemandConfirmed(current, choice === 'print'));
       return;
     }
     const known = NOTICE_OPENING_PARTS.find((one) => one === part);

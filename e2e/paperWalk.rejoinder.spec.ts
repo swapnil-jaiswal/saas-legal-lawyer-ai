@@ -35,6 +35,8 @@ const ADVOCATE = 'Adv. L. Wrenfield';
 const ENROLMENT = 'Invented enrolment 0000/2026';
 const COUNSEL_FOR = 'the petitioner';
 const PLACE = 'Invented Qorvath';
+// The party who swears the affidavit: the affidavit's opening line prints these from the party register.
+const DEPONENT_PARTICULARS = { age: 'Invented age 41', parentage: 'son of Invented Father', address: 'Invented Lane' };
 // The same, in Hindi, for the Hindi walk.
 const NAME_A_HI = 'ज़ोरवन क्विलफ़ेदर';
 const NAME_B_HI = 'मिरेल टंडकर';
@@ -109,8 +111,21 @@ const hindi = (): { title: string; sides: readonly string[]; headings: readonly 
   dateLabel: 'Date',
 });
 
-test.skip((process.env.VITE_NEW_PAPERS ?? '').trim().toLowerCase() !== 'on', 'the new papers are switched off in this build');
 test.use({ deviceScaleFactor: 1 });
+// The paper is also offered on live without VITE_NEW_PAPERS: VITE_READY_PAPERS or VITE_TRY_PAPERS naming it is
+// enough for the walk to run. A paper named by the trial list alone is offered in a browser carrying the trial mark.
+const NEW_ON = (process.env.VITE_NEW_PAPERS ?? '').trim().toLowerCase() === 'on';
+const READY_VALUE = (process.env.VITE_READY_PAPERS ?? '').trim().toLowerCase();
+const TRY_VALUE = (process.env.VITE_TRY_PAPERS ?? '').trim().toLowerCase();
+const namesPaper = (value: string): boolean => value.split(/[\s,]+/).includes(DOC);
+const READY_OFFERS = READY_VALUE === 'on' || (READY_VALUE !== 'try' && namesPaper(READY_VALUE));
+const TRY_OFFERS = TRY_VALUE === 'on' || TRY_VALUE === 'try' || namesPaper(TRY_VALUE) || READY_VALUE === 'try';
+const OFFERS_PAPER = NEW_ON || READY_OFFERS || TRY_OFFERS;
+const NEEDS_TRIAL_MARK = !NEW_ON && !READY_OFFERS && TRY_OFFERS;
+test.skip(!OFFERS_PAPER, 'the new papers are switched off in this build');
+test.beforeEach(async ({ page }) => {
+  if (NEEDS_TRIAL_MARK) await page.addInitScript("try { localStorage.setItem('arzi.try', '1'); } catch {}");
+});
 test.beforeAll(async () => { await mkdir(SHOTS, { recursive: true }); });
 
 const modelCalls = (world: World, task: string): number =>
@@ -217,7 +232,7 @@ const enterFacts = async (page: Page, world: World, bareFacts: string): Promise<
   await page.getByRole('button', { name: 'Check what will be sent' }).click();
   const sheet = page.getByRole('dialog');
   await expect(sheet.getByRole('heading', { name: 'This is what will be sent' })).toBeVisible();
-  await sheet.getByRole('button', { name: 'Confirm and send' }).click();
+  await sheet.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect(sheet).toBeHidden();
   await expect.poll(() => modelCalls(world, 'extract')).toBe(1);
   await openTab(page, 'Entry');
@@ -242,7 +257,7 @@ const draftSectionsEn = async (page: Page, world: World): Promise<void> => {
     await expect(card).toBeVisible();
     await card.getByRole('button', { name: 'Draft this section' }).click();
     await expect(page.getByRole('region', { name: 'What will be sent' })).toBeVisible();
-    await page.getByRole('button', { name: 'Confirm and send' }).click();
+    await page.getByRole('button', { name: 'Confirm and send' }).first().click();
     await expect.poll(() => modelCalls(world, 'draft_section')).toBe(before + 1);
     // The request just sent by this card names this card's own section.
     const justSent = world.sent.slice(sentBefore)
@@ -259,6 +274,9 @@ const draftSectionsEn = async (page: Page, world: World): Promise<void> => {
       await select.selectOption({ label: en('sections.basis.records') });
       await expect(select).toHaveValue('records');
     }
+    // An unapproved section leaves the verdict Not ready, so the walk approves each section it drafted.
+    await card.getByRole('button', { name: en('sections.approve'), exact: true }).click();
+    await expect(card.getByRole('button', { name: en('sections.approved'), exact: true })).toBeVisible({ timeout: 15_000 });
   }
 };
 
@@ -286,7 +304,7 @@ test('the rejoinder affidavit walks from a new draft to its Word file and keeps 
 
   // A new draft of this paper, opened on its Brief.
   await createDraftEn(page, TITLE_EN);
-  await addParty(page, NAME_A, 'Petitioner');
+  await addParty(page, NAME_A, 'Petitioner', DEPONENT_PARTICULARS);
   await addParty(page, NAME_B, 'Respondent');
   await fillCourtAndDates(page);
   await answerQuestionsEn(page);
@@ -306,11 +324,12 @@ test('the rejoinder affidavit walks from a new draft to its Word file and keeps 
   const [file] = await Promise.all([page.waitForEvent('download'), download.click()]);
   const { text } = await docText(file, 'rejoinder.docx');
 
+  // The advocate block prints the paper's own Date in words (a new draft, paperLayout 2), not the ISO box value.
   expectPaperText(text, english(), {
-    advocate: ADVOCATE, enrolment: ENROLMENT, counselFor: COUNSEL_FOR, place: PLACE, date: PAPER_DATE,
+    advocate: ADVOCATE, enrolment: ENROLMENT, counselFor: COUNSEL_FOR, place: PLACE, date: '2 December 2026',
   });
   // The advocate block prints the paper's own Date, not the Date of filing.
-  expect(text, 'the filing date does not feed the advocate block').not.toContain(`Date: ${FILING_DATE}`);
+  expect(text, 'the filing date does not feed the advocate block').not.toContain('Date: 1 December 2026');
   // Each of the three drafted sections prints its own invented words under its own heading, the verification included.
   expectSectionsInOrder(text, SECTIONS.map(([, key], at) => ({
     heading: HEADINGS_EN[at] as string,
@@ -430,7 +449,8 @@ const openTabHi = async (page: Page, which: 'entry' | 'sections' | 'export'): Pr
   await expect(page.getByRole('tab', { name, exact: true })).toHaveAttribute('aria-selected', 'true');
 };
 
-const addPartyHi = async (page: Page, name: string, role: 'petitioner' | 'respondent'): Promise<void> => {
+const addPartyHi = async (page: Page, name: string, role: 'petitioner' | 'respondent',
+  particulars?: { age: string; parentage: string; address: string }): Promise<void> => {
   await openStepHi(page, hi('stagesix_brief.step.parties'));
   await page.getByRole('button', { name: hi('parties.register.add') }).click();
   const dialog = page.getByRole('dialog');
@@ -438,6 +458,15 @@ const addPartyHi = async (page: Page, name: string, role: 'petitioner' | 'respon
   await page.getByLabel(hi('stagesix_parties.choose_role')).last()
     .selectOption({ label: hi(`parties.role.${role}`) });
   await page.getByLabel(hi('parties.register.name'), { exact: true }).last().fill(name);
+  // Age, parentage and address live in the sheet's fold, which starts closed.
+  if (particulars !== undefined) {
+    const fold = dialog.getByRole('button', { name: hi('stagesix_parties.address_details') });
+    if ((await fold.getAttribute('aria-expanded')) !== 'true') await fold.click();
+    await expect(fold).toHaveAttribute('aria-expanded', 'true');
+    await page.getByLabel(hi('parties.register.age'), { exact: true }).last().fill(particulars.age);
+    await page.getByLabel(hi('parties.register.parentage'), { exact: true }).last().fill(particulars.parentage);
+    await page.getByLabel(hi('parties.register.address'), { exact: true }).last().fill(particulars.address);
+  }
   await dialog.getByRole('button', { name: hi('stagesix_parties.close') }).click();
   await expect(dialog).toBeHidden();
 };
@@ -491,7 +520,7 @@ const enterFactsHi = async (page: Page, world: World): Promise<void> => {
   await page.getByRole('button', { name: hi('polish_entry.check_sent') }).click();
   const sheet = page.getByRole('dialog');
   await expect(sheet.getByRole('heading', { name: hi('polish_q5.sheet_title') })).toBeVisible();
-  await sheet.getByRole('button', { name: hi('masking.confirm') }).click();
+  await sheet.getByRole('button', { name: hi('masking.confirm') }).first().click();
   await expect(sheet).toBeHidden();
   await expect.poll(() => modelCalls(world, 'extract')).toBe(1);
   await openTabHi(page, 'entry');
@@ -521,7 +550,7 @@ const draftSectionsHi = async (page: Page, world: World): Promise<void> => {
     await card.getByRole('button', { name: `${hi('stagesix_paper.draft_section')} ${title}`, exact: true }).click();
     const preview = page.getByRole('region', { name: hi('sections.preview.heading') });
     await expect(preview).toBeVisible();
-    await preview.getByRole('button', { name: hi('sections.preview.confirm') }).click();
+    await preview.getByRole('button', { name: hi('sections.preview.confirm') }).first().click();
     await expect.poll(() => modelCalls(world, 'draft_section')).toBe(before + 1);
     // The request just sent by this card names this card's own section.
     const justSent = world.sent.slice(sentBefore)
@@ -538,6 +567,9 @@ const draftSectionsHi = async (page: Page, world: World): Promise<void> => {
       await select.selectOption('records');
       await expect(select).toHaveValue('records');
     }
+    // An unapproved section leaves the verdict Not ready, so the walk approves each section it drafted.
+    await card.getByRole('button', { name: hi('sections.approve'), exact: true }).click();
+    await expect(card.getByRole('button', { name: hi('sections.approved'), exact: true })).toBeVisible({ timeout: 15_000 });
   }
 };
 
@@ -550,7 +582,7 @@ test('the rejoinder affidavit in Hindi prints its Hindi headings and side words'
   await signIn(page);
   await switchToHindi(page);
   await createDraftHi(page, TITLE_HI);
-  await addPartyHi(page, NAME_A_HI, 'petitioner');
+  await addPartyHi(page, NAME_A_HI, 'petitioner', DEPONENT_PARTICULARS);
   await addPartyHi(page, NAME_B_HI, 'respondent');
   await fillCourtAndDatesHi(page);
   await answerQuestionsHi(page);
@@ -566,10 +598,13 @@ test('the rejoinder affidavit in Hindi prints its Hindi headings and side words'
   const { text } = await docText(file, 'rejoinder-hi.docx');
 
   const expectedHi = hindi();
+  // The advocate block prints the paper's own Date in words (a new draft, paperLayout 2), not the ISO box value.
   expectPaperText(text, expectedHi, {
-    advocate: ADVOCATE_HI, enrolment: ENROLMENT_HI, counselFor: COUNSEL_FOR_HI, place: PLACE_HI, date: PAPER_DATE,
+    advocate: ADVOCATE_HI, enrolment: ENROLMENT_HI, counselFor: COUNSEL_FOR_HI, place: PLACE_HI,
+    date: `2 ${hi('facts.month.december')} 2026`,
   });
-  expect(text, 'the filing date does not feed the advocate block').not.toContain(`Date: ${FILING_DATE}`);
+  expect(text, 'the filing date does not feed the advocate block')
+    .not.toContain(`Date: 1 ${hi('facts.month.december')} 2026`);
   // Each of the three drafted sections prints its own invented Hindi words under its own heading, verification included.
   expectSectionsInOrder(text, SECTIONS.map(([, key], at) => ({
     heading: expectedHi.headings[at] as string,
@@ -594,7 +629,7 @@ test('the rejoinder affidavit fits a 390 px phone with no sideways scroll', asyn
 
   await createDraftEn(page, 'Invented phone rejoinder affidavit');
   await expectNoHorizontalScroll(page, 390, 'the new rejoinder draft');
-  await addParty(page, NAME_A, 'Petitioner');
+  await addParty(page, NAME_A, 'Petitioner', DEPONENT_PARTICULARS);
   await addParty(page, NAME_B, 'Respondent');
   await expectNoHorizontalScroll(page, 390, 'the parties step');
 

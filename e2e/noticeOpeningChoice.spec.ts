@@ -18,7 +18,7 @@ const WIDTHS = [1280, 375] as const;
 const TYPED_DATE = '4 May 2030';
 const ARZI_DATE = 'Dated: 10 November 2026';
 const BODY_LINE = 'The cheque was issued for an invented debt.';
-const LAST_LINE = 'Pay within fifteen days.';
+const LAST_LINE = 'You are hereby called upon to pay Rs. 1,25,000 within 15 days of receipt of this notice.';
 
 const occurrences = (text: string, needle: string): number => text.split(needle).length - 1;
 
@@ -191,58 +191,52 @@ for (const width of WIDTHS) {
       await expect(page.getByText(/Your text already has/)).toHaveCount(0);
     });
 
-    test('a demand below the cheque amount stops the download until a part payment is confirmed', async ({ page }) => {
+    test('a demand that is not the cheque amount stops the download until the advocate has compared the two', async ({ page }) => {
       const title = `Invented balance notice ${String(width)}`;
-      await setupNotice(page, title, [BODY_LINE,
-        'You are hereby called upon to pay Rs. 1,00,000 within 15 days of receipt of this notice.']);
+      const demand = 'You are hereby called upon to pay Rs. 1,00,000 with costs of Rs. 5,500 within 15 days of receipt of this notice.';
+      await setupNotice(page, title, [BODY_LINE, demand]);
       await openTab(page, 'Export');
-      const stop = en('export_panel.message.cheque_demand_stop_part', { other: '1,00,000', cheque: '125000' });
-      await expect(page.getByText(stop, { exact: true }).first()).toBeVisible();
+      const stop = (cheque: string) => page.getByText(en('export_panel.message.cheque_demand_stop', { demand, cheque }), { exact: true });
+      await expect(stop('1,25,000').first()).toBeVisible();
+      await expectNoHorizontalScroll(page, width, 'demand stop on Export');
       await expect(page.getByRole('button', { name: 'Download Word file', exact: true })).toBeDisabled();
       // The second button of the stop leads to the demand in the notice text, where the question stands.
       await page.getByRole('button', { name: /^Repair in Draft/ }).first().click();
       await expect(page.getByRole('tab', { name: 'Draft', exact: true })).toHaveAttribute('aria-selected', 'true');
-      const question = (await openNoticeCard(page)).locator('#cheque-sum-question');
-      await expect(question).toBeVisible();
+      const card = await openNoticeCard(page);
+      await expect(card.getByText(en('sections.cheque_sum.question', { demand, cheque: '1,25,000' }), { exact: true })).toBeVisible();
+      const question = card.locator('#cheque-sum-question');
+      const yes = question.getByRole('radio', { name: en('sections.cheque_sum.yes'), exact: true });
       await expect(question.getByRole('radio', { name: en('sections.cheque_sum.no'), exact: true })).toBeChecked();
-      await question.getByRole('radio', { name: en('sections.cheque_sum.yes.part') }).click();
-      await expectNoHorizontalScroll(page, width, 'part payment question on Draft');
+      await yes.click();
+      await expect(yes).toBeChecked();
+      await expectNoHorizontalScroll(page, width, 'demand question on Draft');
+      if (process.env.SHOTS !== undefined) await question.locator('xpath=..').screenshot({ path: `${process.env.SHOTS}/question-${String(width)}.png` });
       await openTab(page, 'Export');
-      await expect(page.getByText(stop, { exact: true })).toHaveCount(0);
+      await expect(stop('1,25,000')).toHaveCount(0);
+      await expect(page.getByText(en('export_panel.message.cheque_demand_confirmed', { cheque: '1,25,000' }), { exact: true }).first()).toBeVisible();
       expect(await downloadText(page)).toContain('1,00,000');
-      // Another cheque amount: the confirmation no longer counts.
+      // Taken back: the download stops again. Given again, it ends with another cheque amount.
+      await openTab(page, 'Draft');
+      await question.getByRole('radio', { name: en('sections.cheque_sum.no'), exact: true }).click();
+      await openTab(page, 'Export');
+      await expect(stop('1,25,000').first()).toBeVisible();
+      await openTab(page, 'Draft');
+      await yes.click();
       await openTab(page, 'Brief');
       await openStep(page, 'Questions about the case');
       await page.getByLabel('The amount of the cheque', { exact: true }).fill('150000');
       await openTab(page, 'Export');
-      await expect(page.getByText(en('export_panel.message.cheque_demand_stop_part',
-        { other: '1,00,000', cheque: '150000' }), { exact: true }).first()).toBeVisible();
+      await expect(stop('1,50,000').first()).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Download Word file', exact: true })).toBeDisabled();
     });
 
-    test('another sum beside the cheque amount stops the download until it is said to be interest or costs', async ({ page }) => {
-      const title = `Invented costs notice ${String(width)}`;
-      await setupNotice(page, title, [BODY_LINE,
-        'You are hereby called upon to pay Rs. 1,25,000 with costs of Rs. 5,500 within 15 days of receipt of this notice.']);
+    test('a demand of exactly the cheque amount asks nothing', async ({ page }) => {
+      await setupNotice(page, `Invented exact notice ${String(width)}`, [BODY_LINE,
+        'You are hereby called upon to pay Rs. 1,25,000/- (Rupees one lakh twenty five thousand only) within 15 days of receipt of this notice.']);
+      await expect((await openNoticeCard(page)).locator('#cheque-sum-question')).toHaveCount(0);
       await openTab(page, 'Export');
-      const sums = { other: '1,25,000 + 5,500', cheque: '125000' };
-      const stop = page.getByText(en('export_panel.message.cheque_demand_stop_extra', sums), { exact: true });
-      await expect(stop.first()).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Download Word file', exact: true })).toBeDisabled();
-      await page.getByRole('button', { name: /^Repair in Draft/ }).first().click();
-      const question = (await openNoticeCard(page)).locator('#cheque-sum-question');
-      const yes = question.getByRole('radio', { name: en('sections.cheque_sum.yes.extra') });
-      await yes.click();
-      await expect(yes).toBeChecked();
-      await expectNoHorizontalScroll(page, width, 'other sums question on Draft');
-      await openTab(page, 'Export');
-      await expect(stop).toHaveCount(0);
-      await expect(page.getByText(en('export_panel.message.cheque_demand_extra', sums), { exact: true }).first()).toBeVisible();
-      expect(await downloadText(page)).toContain('5,500');
-      // Taken back: the download stops again.
-      await openTab(page, 'Draft');
-      await question.getByRole('radio', { name: en('sections.cheque_sum.no'), exact: true }).click();
-      await openTab(page, 'Export');
-      await expect(stop.first()).toBeVisible();
+      expect(await downloadText(page)).toContain('1,25,000/-');
     });
 
     test('a typed date line asks once, keeps mine only, prints both when chosen and keeps the choice after a reload',

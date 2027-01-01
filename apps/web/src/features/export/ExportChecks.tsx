@@ -780,7 +780,8 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; defi
     || item.id === 'cheque_demand_unclear' ? repairsOf(item, blocksDetail) : [];
   const repair = repairs[0];
   // The two amount-check sentinels are already said in the row's sentence: they are never shown as a label.
-  const detailLabels = item.id === 'cheque_demand_amount'
+  // A demand that waits for the advocate is said in the row's sentence too, beside the cheque amount.
+  const detailLabels = item.id === 'cheque_demand_amount' && item.status === 'block' ? [] : item.id === 'cheque_demand_amount'
     ? item.detail.filter((label) => label !== 'enter_cheque_amount' && label !== 'demand_amount_blank')
     : item.detail;
   const sideWord = (side: string): string => {

@@ -8,7 +8,6 @@ import type { CourtTemplateV1 } from './courtFormat'
 import type { MatterBodyV1 } from './matter'
 
 const template = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
-const SOFT = 'Check the amount in the demand yourself'
 const body = (text: string): MatterBodyV1 => ({
   ...emptyMatter(), paperLayout: 2,
   docTypeId: 'notice_ni_138',
@@ -39,6 +38,8 @@ const paras = (texts: readonly string[]): MatterBodyV1 => {
   return { ...base, sections: { ...base.sections, notice_body: { ...draft, revisions: [{ ...first,
     paragraphs: texts.map((text, at) => ({ id: `nb-${String(at + 1)}`, text, factIds: [], basis: null })) }] } } }
 }
+// A demand that is not certainly the cheque amount waits for the advocate, shown whole beside the cheque amount.
+const waits = (cheque: string, text: string) => ({ id: 'cheque_demand_amount', status: 'block', detail: [cheque, text] })
 
 describe('the section 138 notice demand', () => {
   it('warns, never blocks, a notice whose body has no demand for payment within 15 days', () => {
@@ -54,10 +55,9 @@ describe('the section 138 notice demand', () => {
     expect(item(body('You are hereby called upon to pay the amount of the cheque, Rs. 1,25,000, to my client within 15 days of the receipt of this notice.'), 'cheque_demand_missing')?.status).toBe('pass')
   })
 
-  it('stops and names both sums when the demand paragraph names another figure', () => {
-    const m = body('You are hereby called upon to pay the amount of the cheque, Rs. 1,30,000, to my client within 15 days of the receipt of this notice.')
-    expect(item(m, 'cheque_demand_amount')).toEqual({ id: 'cheque_demand_amount', status: 'block',
-      detail: ['1,25,000', '1,30,000'] })
+  it('stops and shows the demand when it names another figure', () => {
+    const text = 'You are hereby called upon to pay the amount of the cheque, Rs. 1,30,000, to my client within 15 days of the receipt of this notice.'
+    expect(item(body(text), 'cheque_demand_amount')).toEqual(waits('1,25,000', text))
   })
 })
 
@@ -93,18 +93,16 @@ describe('the section 138 notice amount: one marked figure, the app blank paragr
   it('reads the body when both answers agree, and stops on another marked figure', () => {
     const m = withAnswers(paras([clearBody('Rs. 9,00,000')]), { cheque_amount: '5,00,000', demand_amount: '5,00,000',
       filed_under: 'Section 138 of the Negotiable Instruments Act' })
-    expect(item(m, 'cheque_demand_amount')).toEqual({ id: 'cheque_demand_amount', status: 'block',
-      detail: ['5,00,000', '9,00,000'] })
+    expect(item(m, 'cheque_demand_amount')).toEqual(waits('5,00,000', clearBody('Rs. 9,00,000')))
   })
 
-  it('reads Hindi रु. and the 1, 25, 000 form by value', () => {
+  it('stops on another sum after रु. and on a sum written with spaces', () => {
     const hi = withAnswers(paras([clearBody('रु. 9,00,000')]), { cheque_amount: '5,00,000',
       filed_under: 'Section 138 of the Negotiable Instruments Act' })
-    expect(item(hi, 'cheque_demand_amount')).toEqual({ id: 'cheque_demand_amount', status: 'block',
-      detail: ['5,00,000', '9,00,000'] })
+    expect(item(hi, 'cheque_demand_amount')).toEqual(waits('5,00,000', clearBody('रु. 9,00,000')))
     const spaced = withAnswers(paras([clearBody('Rs. 1, 25, 000')]), { cheque_amount: '1,25,000',
       filed_under: 'Section 138 of the Negotiable Instruments Act' })
-    expect(item(spaced, 'cheque_demand_amount')?.status).toBe('pass')
+    expect(item(spaced, 'cheque_demand_amount')?.status).toBe('block')
   })
 
   // Decision (gf535): a figure outside the demand no longer decides; only the figure in the demand itself counts.
@@ -132,11 +130,11 @@ describe('the section 138 notice amount: one marked figure, the app blank paragr
     expect(gate(blankBody).blockedBy).toContain('cheque_demand_amount')
   })
 
-  it('never takes the end of an ordinary word for a blank sum', () => {
+  it('never takes the end of an ordinary word for a blank sum: the whole demand is shown instead', () => {
     for (const words of ['manufacturers of textiles', 'suppliers of spare parts', 'partners and dealers in yarn']) {
       const m = withAnswers(paras([`You are hereby called upon to pay ₹50,000 for goods supplied by my clients, who are ${words}, within 15 days of receipt of this notice.`]),
         { cheque_amount: '50,000', filed_under: 'Section 138 of the Negotiable Instruments Act' })
-      expect(gate(m).blockedBy, words).not.toContain('cheque_demand_amount')
+      expect(item(m, 'cheque_demand_amount')?.detail[0], words).toBe('50,000')
     }
   })
   it('blocks every blank that can be seen after the currency mark', () => {
@@ -180,7 +178,7 @@ describe('the section 138 notice amount: one marked figure, the app blank paragr
     expect(item(filled, 'cheque_demand_amount')?.status).toBe('pass')
   })
 
-  it('blocks the app blank paragraph in the advocate voice too, and never blocks a demand in words', () => {
+  it('blocks the app blank paragraph in the advocate voice too, and lets a demand in words wait for the advocate', () => {
     const named = { caseDetails: { advocateName: 'Invented Advocate' } }
     const answers = { cheque_amount: '1,25,000', filed_under: 'Section 138 of the Negotiable Instruments Act' }
     const blank = withAnswers(paras([demandParagraph(named)]), answers)
@@ -188,67 +186,58 @@ describe('the section 138 notice amount: one marked figure, the app blank paragr
       detail: ['demand_amount_blank'] })
     const words = withAnswers(paras([demandParagraph({ ...named, docAnswers: { cheque_amount: 'Rupees one lakh only' } })]),
       { cheque_amount: 'Rupees one lakh only', filed_under: 'Section 138 of the Negotiable Instruments Act' })
-    expect(item(words, 'cheque_demand_amount')?.status).not.toBe('block')
-    expect(gate(words).blockedBy).not.toContain('cheque_demand_amount')
+    expect(item(words, 'cheque_demand_amount')?.status).toBe('block')
+    expect(item(words, 'cheque_demand_amount')?.detail).not.toEqual(['demand_amount_blank'])
   })
 
-  it('compares marked figures only; words and scale forms give the soft note', () => {
-    const soft = (bodyText: string, cheque = '1,25,000'): void => {
-      const m = withAnswers(paras([clearBody(bodyText)]), { cheque_amount: cheque,
-        filed_under: 'Section 138 of the Negotiable Instruments Act' })
-      expect(item(m, 'cheque_demand_amount'), bodyText).toEqual({ id: 'cheque_demand_amount', status: 'warn', detail: [SOFT] })
+  it('passes a sum it reads for certain and lets every other form wait', () => {
+    const check = (bodyText: string, cheque = '1,25,000') => item(withAnswers(paras([clearBody(bodyText)]), { cheque_amount: cheque,
+      filed_under: 'Section 138 of the Negotiable Instruments Act' }), 'cheque_demand_amount')
+    expect(check('Rs. 1.1 lakh', '1,10,000')?.status).toBe('pass')
+    expect(check('Rupees 1,25,000')?.status).toBe('pass')
+    expect(check('1,25,000 rupees')?.status).toBe('pass')
+    for (const [text, cheque] of [['Rs. 5 lakh 50 thousand', '5,50,000'], ['Rupees 9,00,000', '1,25,000'], ['9,00,000 rupees', '1,25,000'],
+      ['₹९,००,०००', '1,25,000'], ['Rs. 1,25,000 kindly', '1,25,000']] as const) {
+      expect(check(text, cheque), text).toEqual(waits(cheque, clearBody(text)))
     }
-    soft('Rs. 1.1 lakh', '1,10,000')
-    soft('Rs. 5 lakh 50 thousand', '5,50,000')
-    soft('Rupees 9,00,000')
-    soft('9,00,000 rupees')
-    const deva = withAnswers(paras([clearBody('₹९,००,०००')]), { cheque_amount: '1,25,000',
-      filed_under: 'Section 138 of the Negotiable Instruments Act' })
-    expect(item(deva, 'cheque_demand_amount')).toEqual({ id: 'cheque_demand_amount', status: 'block',
-      detail: ['1,25,000', '9,00,000'] })
-    const pass = withAnswers(paras([clearBody('Rs. 1,25,000 kindly')]), { cheque_amount: '1,25,000',
-      filed_under: 'Section 138 of the Negotiable Instruments Act' })
-    expect(item(pass, 'cheque_demand_amount')?.status).toBe('pass')
   })
 
-  // Decision: a demand in the body without a marked figure keeps the soft note even when both answers agree.
-  it('gives the soft note for a demand without a marked figure even when both answers agree', () => {
+  // Decision: a demand in the body without a marked figure waits for the advocate even when both answers agree.
+  it('lets a demand without a marked figure wait even when both answers agree', () => {
     const m = withAnswers(paras(['You are called upon to pay 4,50,000 within fifteen days of receipt of this notice.']),
       { cheque_amount: '5,00,000', demand_amount: '5,00,000', filed_under: 'Section 138 of the Negotiable Instruments Act' })
-    expect(item(m, 'cheque_demand_amount')).toEqual({ id: 'cheque_demand_amount', status: 'warn', detail: [SOFT] })
+    expect(item(m, 'cheque_demand_amount')).toEqual(waits('5,00,000', 'You are called upon to pay 4,50,000 within fifteen days of receipt of this notice.'))
     const marked = withAnswers(paras(['You are called upon to pay Rs. 5,00,000 within 15 days of receipt of this notice.']),
       { cheque_amount: '5,00,000', demand_amount: '5,00,000', filed_under: 'Section 138 of the Negotiable Instruments Act' })
     expect(item(marked, 'cheque_demand_amount')).toEqual({ id: 'cheque_demand_amount', status: 'pass', detail: [] })
   })
 
-  it('stops on a second marked figure until the advocate says what it is: cheque parts and costs stated apart', () => {
+  it('stops on a second marked figure until the advocate has compared them: cheque parts and costs stated apart', () => {
     const first = withAnswers(paras(['You are called upon to pay Rs. 2,50,000 (two cheques of Rs. 1,25,000 each) within 15 days of receipt of this notice.']),
       { cheque_amount: '2,50,000', demand_amount: '2,50,000', filed_under: 'Section 138 of the Negotiable Instruments Act' })
-    expect(item(first, 'cheque_demand_amount')).toMatchObject({ status: 'block', detail: ['2,50,000', '2,50,000 + 1,25,000'] })
+    expect(item(first, 'cheque_demand_amount')).toMatchObject({ status: 'block', detail: ['2,50,000', expect.stringContaining('two cheques of Rs. 1,25,000 each')] })
     const costs = withAnswers(paras(['You are hereby called upon to pay the amount of the cheque, Rs. 1,25,000, to my client within 15 days of the receipt of this notice, together with costs of Rs. 5,500.']),
       { cheque_amount: '1,25,000', filed_under: 'Section 138 of the Negotiable Instruments Act' })
-    expect(item(costs, 'cheque_demand_amount')).toMatchObject({ status: 'block', detail: ['1,25,000', '1,25,000 + 5,500'] })
+    expect(item(costs, 'cheque_demand_amount')).toMatchObject({ status: 'block', detail: ['1,25,000', expect.stringContaining('costs of Rs. 5,500.')] })
   })
 
   it('stops on a ₹ sign straight after a letter as a second sum', () => {
     const m = withAnswers(paras(['You are hereby called upon to pay the amount of the cheque, Rs. 1,25,000, to my client within 15 days of the receipt of this notice, and postage₹90,000.']),
       { cheque_amount: '1,25,000', filed_under: 'Section 138 of the Negotiable Instruments Act' })
-    expect(item(m, 'cheque_demand_amount')).toEqual({ id: 'cheque_demand_amount', status: 'block',
-      detail: ['1,25,000', '1,25,000 + 90,000'] })
+    expect(item(m, 'cheque_demand_amount')).toMatchObject({ status: 'block', detail: ['1,25,000', expect.stringContaining('postage₹90,000.')] })
   })
 
-  it('gives the soft note on an unclear demand, never comparing a figure that is not a strict demand', () => {
+  it('lets an unclear demand wait, never comparing its figure', () => {
     const m = withAnswers(paras(['You are requested to pay Rs. 50,000 within 15 days of receipt of this notice.']),
       { cheque_amount: '1,25,000', demand_amount: '1,25,000', filed_under: 'Section 138 of the Negotiable Instruments Act' })
-    expect(item(m, 'cheque_demand_amount')).toEqual({ id: 'cheque_demand_amount', status: 'warn',
-      detail: [SOFT] })
+    expect(item(m, 'cheque_demand_amount')).toEqual(waits('1,25,000', 'You are requested to pay Rs. 50,000 within 15 days of receipt of this notice.'))
     expect(item(m, 'cheque_demand_unclear')?.status).toBe('warn')
     expect(gate(m).blockedBy).not.toContain('cheque_demand_missing')
   })
 
-  it('gives the soft note when nothing was entered and the body holds no marked figure', () => {
+  it('lets a demand that names no sum wait', () => {
     const m = withAnswers(paras(['You are called upon to pay the cheque amount within 15 days of receipt of this notice.']),
       { cheque_amount: '1,25,000', demand_amount: '', filed_under: 'Section 138 of the Negotiable Instruments Act' })
-    expect(item(m, 'cheque_demand_amount')).toEqual({ id: 'cheque_demand_amount', status: 'warn', detail: [SOFT] })
+    expect(item(m, 'cheque_demand_amount')).toEqual(waits('1,25,000', 'You are called upon to pay the cheque amount within 15 days of receipt of this notice.'))
   })
 })

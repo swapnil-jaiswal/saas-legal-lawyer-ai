@@ -36,8 +36,8 @@ import { paragraphPrints, printsAfterCleanup } from './paragraphPrints';
 import { deponentEntry, deponentOnRegister, deponentOnRegisterFor, earlierPetitionNoneConflictDetail, earlierPetitionNothingStated, earlierPetitionQuestion, earlierPetitionStatement } from './filingChoices';
 import { counterAffidavitVerificationWarnings } from './counterAffidavitCheck';
 import { requiredDateKind } from './doctypes';
-import { demandNeedsReading, chequeSumMismatch, chequeSumConfirmed } from './chequeSum';
-import { amountText, demandAmountBlank, demandFigures, demandState, DEMAND_AMOUNT_BLANK, isBlankAppDemand, markedFigures, toAsciiDigits } from './noticeDemand';
+import { chequeDemandCheck, chequeDemandConfirmed } from './chequeSum';
+import { amountText, demandAmountBlank, demandState, DEMAND_AMOUNT_BLANK, isBlankAppDemand, markedFigures, toAsciiDigits } from './noticeDemand';
 import { chequeDemand as typedChequeDemand, readAmount, readAmountLegacy } from './amountWords';
 import { UI_CATALOGUE } from './i18n';
 import { partySideReport } from './partySides';
@@ -89,41 +89,32 @@ const lacksBasis = (m: MatterBodyV1, paragraph: Paragraph): boolean => basisOf(m
 // there is nothing to compare yet, so the check says Nothing entered, never Pass.
 const AMOUNT_DEMAND_NOTE = (): string => UI_CATALOGUE['export_panel.detail.amount_check_demand']?.en
   ?? 'Check the amount in the demand yourself';
-// The check of a new draft's notice body: a demand whose sum is still a blank blocks, the sum is compared only when
-// the one marked figure stands in the demand itself, and with nothing entered at all the check says Nothing entered,
-// never Pass. Both the demanded amount typed in its box and the figure in the demand must be the cheque amount.
+// The check of a new draft's notice body: it passes only a demand that is certainly the cheque amount. Any other
+// demand holds the download until the advocate confirms, for exactly this text and this cheque amount, that the two
+// were compared: then it is a warning. A demanded amount typed in its box that differs is a warning as well.
 const newBodyChequeDemand = (m: MatterBodyV1, paragraphs: readonly string[]): { status: 'pass' | 'warn' | 'block' | 'empty'; detail: readonly string[] } => {
   const raw = (key: string): string => {
     const value = docAnswerOf(m.docAnswers, key)
     return typeof value === 'string' ? value.trim() : ''
   }
-  const chequeRaw = raw('cheque_amount')
-  const demandRaw = raw('demand_amount')
   // An empty cheque amount is stopped once by the required answer, naming the amount of the cheque; the amount
   // check then says nothing was entered, never Pass. An old draft never reaches this check.
-  if (chequeRaw === '') return { status: 'empty', detail: [] };
-  // Another sum in the demand than the cheque amount holds the download, unless the advocate confirmed for these
-  // very sums what explains them (a part payment endorsed on the cheque, or interest and costs): then it is a warning.
-  const mismatch = chequeSumMismatch(m, paragraphs)
-  if (mismatch !== null) {
-    return { status: chequeSumConfirmed(m, mismatch) ? 'warn' : 'block', detail: [mismatch.cheque, mismatch.demanded] };
+  if (raw('cheque_amount') === '') return { status: 'empty', detail: [] };
+  const check = chequeDemandCheck(m, paragraphs)
+  if (check === null) return { status: 'warn', detail: [AMOUNT_DEMAND_NOTE()] };
+  if (check.status === 'ask') {
+    return chequeDemandConfirmed(m, check) ? { status: 'warn', detail: [] } : { status: 'block', detail: [check.cheque, check.demand] };
   }
-  const figures = demandFigures(paragraphs)
-  const figure = figures.length === 1 ? figures[0] : undefined
-  if (figure !== undefined && figure.value !== null) {
-    const cheque = readAmount(toAsciiDigits(chequeRaw))
-    const demanded = demandRaw === '' ? cheque : readAmount(toAsciiDigits(demandRaw))
-    if (cheque.complete && cheque.value !== null && demanded.complete && demanded.value !== null) {
-      const sum = Math.round(cheque.value * 100)
-      // Only the exact cheque amount passes: another figure beside a sum in words is for the advocate to check.
-      if (figure.value !== sum || demandNeedsReading(paragraphs)) return { status: 'warn', detail: [AMOUNT_DEMAND_NOTE()] };
-      if (Math.round(demanded.value * 100) !== sum) {
-        return { status: 'warn', detail: [amountText(chequeRaw), amountText(demandRaw)] };
-      }
-      return { status: 'pass', detail: [] };
+  const demandRaw = raw('demand_amount')
+  if (demandRaw !== '') {
+    const cheque = readAmount(toAsciiDigits(raw('cheque_amount')))
+    const demanded = readAmount(toAsciiDigits(demandRaw))
+    if (!demanded.complete || demanded.value === null) return { status: 'warn', detail: [AMOUNT_DEMAND_NOTE()] };
+    if (cheque.value === null || Math.round(demanded.value * 100) !== Math.round(cheque.value * 100)) {
+      return { status: 'warn', detail: [amountText(raw('cheque_amount')), amountText(demandRaw)] };
     }
   }
-  return { status: 'warn', detail: [AMOUNT_DEMAND_NOTE()] };
+  return { status: 'pass', detail: [] };
 };
 // The check of the notice body: an old draft keeps the check it shipped with (one marked figure anywhere in the body
 // compared with the typed cheque amount, a notice with no marked figure read from its typed answers, and with

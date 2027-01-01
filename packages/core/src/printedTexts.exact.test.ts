@@ -36,11 +36,14 @@ const matterFor = (definition: DocTypeDefinition, variant: Variant = 'parties'):
   for (const section of definition.sections) {
     if (section.source !== 'model') continue
     const text = variant === 'invisible' ? '\u200B' : `Invented ${section.key} text.`
-    sections[section.key] = sec(section.key, [para(`${section.key}-1`, text, 'records')])
+    // A cheque notice without a clear demand waits for the advocate (chequeSum.test.ts), so this one has its demand.
+    const words = definition.id === 'notice_ni_138' && variant !== 'invisible'
+      ? 'You are hereby called upon to pay Rs. 5,000 within 15 days of receipt of this notice.' : text
+    sections[section.key] = sec(section.key, [para(`${section.key}-1`, words, 'records')])
   }
   const docAnswers: Record<string, string | boolean> = {}
   for (const q of definition.questions) {
-    if (q.required === true) docAnswers[q.key] = q.kind === 'yes_no' ? true : `Invented ${q.label}`
+    if (q.required === true) docAnswers[q.key] = q.kind === 'yes_no' ? true : q.key === 'cheque_amount' ? '5,000' : `Invented ${q.label}`
   }
   if (definition.causeTitleQuestions !== undefined) {
     docAnswers[definition.causeTitleQuestions.court] = 'In the Court of the Civil Judge, Lucknow'

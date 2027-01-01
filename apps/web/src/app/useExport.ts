@@ -2,7 +2,7 @@
 // paragraph labels, the annexure report, the gate, the file name preview and the one call to runExport.
 // Every step of the export is the real function bound in exportDeps.ts. Nothing here calls the relay, and no court
 // value is written here: the paper list, the index note and the wording all come from the template data or messages.ts.
-import { chequeSumMismatch, chequeSumConfirmed } from '@arzi/core/chequeSum';
+import { chequeDemandCheck, chequeDemandConfirmed } from '@arzi/core/chequeSum';
 import { isNewPaperLayout } from '@arzi/core/paperLayout';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ExportOutcome, ExportWarningLine, RunExport } from '../contract45';
@@ -349,11 +349,11 @@ export const useExport = (o: ExportOptions): ExportState => {
       return t('export_panel.message.demand_amount_blank');
     }
     if (id === 'cheque_demand_amount' && item.status === 'block' && item.detail.length === 2) {
-      const reason = chequeSumMismatch(matter)?.reason ?? null;
-      return t(reason === null ? 'export_panel.message.cheque_demand_stop' : `export_panel.message.cheque_demand_stop_${reason}`, { cheque: String(item.detail[0]), other: String(item.detail[1]) });
+      return t('export_panel.message.cheque_demand_stop', { cheque: String(item.detail[0]), demand: String(item.detail[1]) });
     }
-    if (id === 'cheque_demand_amount' && item.status === 'warn' && chequeSumConfirmed(matter, chequeSumMismatch(matter))) {
-      return t(`export_panel.message.cheque_demand_${chequeSumMismatch(matter)?.reason ?? 'part'}`, { cheque: String(item.detail[0]), other: String(item.detail[1]) });
+    const demandCheck = id === 'cheque_demand_amount' && item.status === 'warn' ? chequeDemandCheck(matter) : null;
+    if (demandCheck !== null && demandCheck.status === 'ask' && chequeDemandConfirmed(matter, demandCheck)) {
+      return t('export_panel.message.cheque_demand_confirmed', { cheque: demandCheck.cheque });
     }
     if (id === 'cheque_demand_amount' && item.status === 'warn' && item.detail.length === 2
       && !(item.detail[0] ?? '').startsWith('Cheque amount:')) {

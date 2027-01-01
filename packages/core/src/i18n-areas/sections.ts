@@ -482,27 +482,17 @@ export const sectionsWords: UiCatalogue = {
     hi: 'हर खंड में पहले से शब्द हैं।',
   },
 
-  'sections.cheque_sum.question.part': {
-    en: 'This notice demands Rs. {other}, but the cheque amount is Rs. {cheque}. Is a part payment endorsed on the cheque?',
-    hi: 'इस नोटिस में रु. {other} की माँग है, जबकि चेक की राशि रु. {cheque} है। क्या चेक पर आंशिक भुगतान दर्ज है?', // translator: check
-  },
-  'sections.cheque_sum.question.extra': {
-    en: 'The demand names Rs. {other}, and the cheque amount is Rs. {cheque}. What are the other sums?',
-    hi: 'माँग में रु. {other} लिखा है और चेक की राशि रु. {cheque} है। बाकी राशियाँ किसकी हैं?', // translator: check
-  },
-  'sections.cheque_sum.question.repeat': {
-    en: 'The demand names the cheque amount of Rs. {cheque} more than once (Rs. {other}). Is it demanded only once?',
-    hi: 'माँग में चेक की राशि रु. {cheque} एक से अधिक बार लिखी है (रु. {other})। क्या इसकी माँग केवल एक बार है?', // translator: check
+  'sections.cheque_sum.question': {
+    en: 'The cheque amount is Rs. {cheque}. The notice says: “{demand}” A notice may be invalid if it does not demand the exact cheque amount. Compare the two.',
+    hi: 'चेक की राशि रु. {cheque} है। नोटिस में लिखा है: “{demand}” यदि नोटिस में ठीक चेक की राशि की माँग न हो, तो नोटिस अमान्य हो सकता है। दोनों का मिलान करें।', // translator: check
   },
   'sections.cheque_sum.label': { en: 'Sum demanded', hi: 'माँगी गई राशि', // translator: check
   },
   'sections.cheque_sum.no': { en: 'Not confirmed', hi: 'पुष्टि नहीं की', // translator: check
   },
-  'sections.cheque_sum.yes.part': { en: 'Yes, a part payment is endorsed on this cheque and I demand the balance', hi: 'हाँ, इस चेक पर आंशिक भुगतान दर्ज है और मैं शेष राशि माँगता/माँगती हूँ', // translator: check
-  },
-  'sections.cheque_sum.yes.extra': { en: 'The other sums are interest, costs or details of the cheque amount, not a further part of it', hi: 'बाकी राशियाँ ब्याज, खर्च या चेक की राशि का ब्योरा हैं, उसका अतिरिक्त हिस्सा नहीं', // translator: check
-  },
-  'sections.cheque_sum.yes.repeat': { en: 'Yes, the same sum is only repeated and I demand it once', hi: 'हाँ, वही राशि केवल दोहराई गई है और मैं उसे एक ही बार माँगता/माँगती हूँ', // translator: check
+  'sections.cheque_sum.yes': {
+    en: 'I have compared them. The demand asks for exactly the cheque amount, or for the balance after a part payment endorsed on the cheque. Any other sum is interest or costs.',
+    hi: 'मैंने दोनों का मिलान कर लिया है। माँग ठीक चेक की राशि की है, या चेक पर दर्ज आंशिक भुगतान के बाद की शेष राशि की। बाकी कोई भी राशि ब्याज या खर्च है।', // translator: check
   },
   'sections.notice_opening.question': {
     en: "Your text already has {parts}. Print Arzi's own lines too?",

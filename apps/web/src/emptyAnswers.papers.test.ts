@@ -15,6 +15,7 @@ import { paragraphLabels } from '@arzi/core/paragraphLabels'
 import { COURT_TEMPLATE_DATA } from '@arzi/core/templateData'
 import { languageSettingsFor } from '@arzi/core/draftLanguage'
 import { exportGate } from '@arzi/core/exportGate'
+import { demandParagraph } from '@arzi/core/noticeDemand'
 import { filedUnderRequired } from '@arzi/core/filedUnder'
 import type { CourtTemplateV1 } from '@arzi/core/courtFormat'
 import type { CaseDocument, DocBlock } from '@arzi/core/document'
@@ -24,6 +25,10 @@ import type { DocTypeDefinition } from '@arzi/core/doctype'
 const NOW = '2031-04-05T09:00:00.000Z'
 const LANGUAGES = ['en', 'hi'] as const
 const template = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
+const CHEQUE_DEMAND = {
+  en: 'You are hereby called upon to pay Rs. 5,000 within 15 days of receipt of this notice.',
+  hi: demandParagraph({ draftLanguage: 'hi', docAnswers: { cheque_amount: '5,000' } }),
+} as const
 const REQUIRES_APPEAL_FIELDS = new Set(['first_appeal', 'second_appeal', 'fafo', 'special_appeal'])
 
 const draft = (key: SectionId, text: string): SectionDraft => ({
@@ -40,7 +45,9 @@ function neededOnlyMatter(definition: DocTypeDefinition, language: 'en' | 'hi', 
   for (const section of definition.sections) {
     const filled = section.required && section.source === 'model'
     const closesAffidavit = section.key === 'verification' && definition.id === 'petition'
-    if (filled || closesAffidavit) sections[section.key] = draft(section.key, blankSectionText ?? `Invented ${section.key} paragraph.`)
+    // A cheque notice needs its demand: a body without one waits for the advocate (the test below).
+    const words = definition.id === 'notice_ni_138' ? CHEQUE_DEMAND[language] : `Invented ${section.key} paragraph.`
+    if (filled || closesAffidavit) sections[section.key] = draft(section.key, blankSectionText ?? words)
   }
   const parties: Party[] = definition.parties
     .filter((side) => side.role === 'petitioner' || side.role === 'respondent')
@@ -55,7 +62,8 @@ function neededOnlyMatter(definition: DocTypeDefinition, language: 'en' | 'hi', 
     const needed = question.required === true || (question.key === 'filed_under' && filedUnderRequired(definition))
     if (needed) {
       docAnswers[question.key] = question.kind === 'yes_no' ? true
-        : question.key === 'filed_under' ? 'Section 151 of the Invented Code' : 'Invented answer'
+        : question.key === 'filed_under' ? 'Section 151 of the Invented Code'
+          : question.key === 'cheque_amount' ? '5,000' : 'Invented answer'
     }
   }
   const dateValues: Record<string, string> = {}
@@ -148,6 +156,14 @@ function bareHeadings(doc: CaseDocument): string[] {
 }
 
 describe('every paper type with empty optional answers', () => {
+  it('stops a cheque notice that demands nothing, and names that reason alone', () => {
+    const definition = ALL_DEFINITIONS.find((one) => one.id === 'notice_ni_138')!
+    for (const language of LANGUAGES) {
+      const gate = gateFor(neededOnlyMatter(definition, language, 'Invented notice_body paragraph.'), definition)
+      expect(gate.canExport, language).toBe(false)
+      expect(gate.blockedBy, language).toEqual(['cheque_demand_amount'])
+    }
+  })
   it.each(ALL_DEFINITIONS.map((definition) => [definition.id, definition] as const))(
     '%s stops on needed blanks and builds a clean Word file when they are filled',
     (id, definition) => {

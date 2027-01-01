@@ -43,9 +43,9 @@ describe('the cheque notice sum, new drafts (paperLayout 2)', () => {
     ['cheque 5,00,000, box empty, app demand with Rs. 5,00,000',
       { cheque_amount: '5,00,000' }, [app('5,00,000')], { status: 'pass' }],
     ['the same, demand says Rs. 4,00,000',
-      { cheque_amount: '5,00,000' }, [app('4,00,000')], { status: 'block', detail: ['5,00,000', '4,00,000'] }],
+      { cheque_amount: '5,00,000' }, [app('4,00,000')], { status: 'block' }],
     ['box 4,50,000, cheque 5,00,000, demand 4,50,000',
-      { cheque_amount: '5,00,000', demand_amount: '4,50,000' }, [app('4,50,000')], { status: 'block', detail: ['5,00,000', '4,50,000'] }],
+      { cheque_amount: '5,00,000', demand_amount: '4,50,000' }, [app('4,50,000')], { status: 'block' }],
     ['box 4,50,000, cheque 5,00,000, demand 5,00,000',
       { cheque_amount: '5,00,000', demand_amount: '4,50,000' }, [app('5,00,000')], { status: 'warn', detail: ['5,00,000', '4,50,000'] }],
     ['box 5,00,000, cheque 5,00,000, demand 5,00,000',
@@ -54,12 +54,12 @@ describe('the cheque notice sum, new drafts (paperLayout 2)', () => {
       { cheque_amount: '5,00,000' },
       ['Your cheque of Rs. 5,00,000 was returned unpaid.',
         'You are hereby called upon to pay within 15 days of receipt of this notice.'],
-      { status: 'warn', detail: [SOFT] }],
+      { status: 'block' }],
     ['the same and the demand says the said amount',
       { cheque_amount: '5,00,000' },
       ['Your cheque of Rs. 5,00,000 was returned unpaid.',
         'You are hereby called upon to pay the said amount within 15 days of receipt of this notice.'],
-      { status: 'warn', detail: [SOFT] }],
+      { status: 'block' }],
     ['body tells the cheque of Rs. 5,00,000 and a strict demand sentence with Rs. 5,00,000',
       { cheque_amount: '5,00,000' },
       ['Your cheque of Rs. 5,00,000 was returned unpaid.',
@@ -67,7 +67,7 @@ describe('the cheque notice sum, new drafts (paperLayout 2)', () => {
       { status: 'pass' }],
     ['I demand that you pay Rs. ____ within 15 days',
       { cheque_amount: '5,00,000' }, ['I demand that you pay Rs. ____ within 15 days of receipt of this notice.'],
-      { status: 'warn', detail: [SOFT] }],
+      { status: 'block' }],
     ['a strict demand sentence with the blank stops, as live',
       { cheque_amount: '5,00,000' }, ['You are hereby called upon to pay Rs. ____ within 15 days of receipt of this notice.'],
       { status: 'block', detail: ['demand_amount_blank'] }],
@@ -86,6 +86,7 @@ describe('the cheque notice sum, new drafts (paperLayout 2)', () => {
     const found = item(notice(answers, texts, { layout: 2 }))
     expect(found?.status).toBe(expected.status)
     if (expected.detail !== undefined) expect(found?.detail).toEqual(expected.detail)
+    if (expected.status === 'block' && expected.detail === undefined) expect(found?.detail).toEqual(['5,00,000', texts[texts.length - 1]])
     expect(gate(notice(answers, texts, { layout: 2 })).blockedBy.includes('cheque_demand_amount'))
       .toBe(expected.status === 'block')
   })
@@ -96,14 +97,14 @@ describe('the cheque notice sum, new drafts (paperLayout 2)', () => {
     ['Hindi app demand equals the cheque, box empty',
       { cheque_amount: '5,00,000' }, [app('5,00,000', 'hi')], { status: 'pass' }],
     ['Hindi app demand names another sum',
-      { cheque_amount: '5,00,000' }, [app('4,00,000', 'hi')], { status: 'block', detail: ['5,00,000', '4,00,000'] }],
+      { cheque_amount: '5,00,000' }, [app('4,00,000', 'hi')], { status: 'block' }],
     ['Hindi box 4,50,000, cheque 5,00,000, demand 4,50,000',
-      { cheque_amount: '5,00,000', demand_amount: '4,50,000' }, [app('4,50,000', 'hi')], { status: 'block', detail: ['5,00,000', '4,50,000'] }],
+      { cheque_amount: '5,00,000', demand_amount: '4,50,000' }, [app('4,50,000', 'hi')], { status: 'block' }],
     ['Hindi returned cheque figure, no sum in the demand',
       { cheque_amount: '5,00,000' },
       ['आपका ₹ 5,00,000 का चेक अपर्याप्त धनराशि के कारण वापस हुआ।',
         'आपसे अपेक्षा की जाती है कि आप यह राशि इस सूचना की प्राप्ति के 15 दिन के भीतर अदा करें।'],
-      { status: 'warn', detail: [SOFT] }],
+      { status: 'block' }],
     ['Hindi strict demand with a Devanagari figure',
       { cheque_amount: '5,00,000' },
       ['आपसे अपेक्षा की जाती है कि आप चेक की राशि रु. ५,००,००० इस सूचना की प्राप्ति के 15 दिन के भीतर अदा करें।'],
@@ -111,7 +112,7 @@ describe('the cheque notice sum, new drafts (paperLayout 2)', () => {
     ['Hindi strict demand with a differing Devanagari figure',
       { cheque_amount: '5,00,000' },
       ['आपसे अपेक्षा की जाती है कि आप चेक की राशि रु. ४,००,००० इस सूचना की प्राप्ति के 15 दिन के भीतर अदा करें।'],
-      { status: 'block', detail: ['5,00,000', '4,00,000'] }],
+      { status: 'block' }],
     ['Hindi Devanagari cheque box with a Devanagari demand figure',
       { cheque_amount: '५,००,०००' },
       ['आपसे अपेक्षा की जाती है कि आप चेक की राशि रु. ५,००,००० इस सूचना की प्राप्ति के 15 दिन के भीतर अदा करें।'],
@@ -129,6 +130,7 @@ describe('the cheque notice sum, new drafts (paperLayout 2)', () => {
     const found = item(notice(answers, texts, { lang: 'hi', layout: 2 }))
     expect(found?.status).toBe(expected.status)
     if (expected.detail !== undefined) expect(found?.detail).toEqual(expected.detail)
+    if (expected.status === 'block' && expected.detail === undefined) expect(found?.detail).toEqual(['5,00,000', texts[texts.length - 1]])
   })
 
   it('every row, old draft, keeps the live check', () => {

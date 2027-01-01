@@ -34,7 +34,7 @@ const make = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
     place: 'Lucknow', date: '2026-11-10' },
   sections: {
     notice_subject: sec('notice_subject', ['Payment of the cheque amount.']),
-    notice_body: sec('notice_body', ['Under instructions from and on behalf of my client, Zorvan Quillfeather, I hereby serve upon you the following notice:', 'Pay within fifteen days.']),
+    notice_body: sec('notice_body', ['Under instructions from and on behalf of my client, Zorvan Quillfeather, I hereby serve upon you the following notice:', 'You are hereby called upon to pay Rs. 50,000 within 15 days of receipt of this notice.']),
   } as MatterBodyV1['sections'], ...over,
 })
 const build = (m: MatterBodyV1): CaseDocument => {

@@ -385,7 +385,7 @@ export const SectionCard = ({
                       <legend style={{ fontSize: '0.875rem', padding: 0 }}>{one.label}</legend>
                       {(['keep', 'print'] as const).map((value) => (
                         <label key={value} style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44, gap: 6, marginRight: 12 }}>
-                          <input type="radio" name={`${one.part}-${String(index)}`} value={value}
+                          <input type="radio" style={{ flexShrink: 0 }} name={`${one.part}-${String(index)}`} value={value}
                             checked={one.choice === value} onChange={() => onNoticeChoice(one.part, value)} />
                           <span>{value === 'keep' ? one.keepLabel : one.printLabel}</span>
                         </label>
