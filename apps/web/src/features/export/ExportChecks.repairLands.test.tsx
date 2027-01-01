@@ -265,6 +265,20 @@ describe('every other repair id lands on its named place', () => {
     expect(screen.queryByRole('button', { name: /^Fix this in / })).toBeNull();
   });
 
+  it('an earlier petition stop with both named places offers the Case details and Brief answer repairs', () => {
+    const detail = ['Case details, earlier petition', 'Earlier proceedings, written answer'];
+    expect(repairsOf(item('earlier_petition', 'block', detail))).toEqual([
+      { target: 'entry', fold: 'case' },
+      { target: 'entry', fold: 'questions' },
+    ]);
+    expect(repairsOf(item('earlier_petition', 'block', ['Earlier proceedings, row 1']))).toEqual([
+      { target: 'entry', fold: 'questions' },
+    ]);
+    expect(repairsOf(item('earlier_petition', 'block', ['Case details, earlier petition']))).toEqual([
+      { target: 'entry', fold: 'case' },
+    ]);
+  });
+
   it('a placeholder or name code at a party place keeps the place table', () => {
     for (const id of ['placeholder_left', 'token_unknown'] as const) {
       expect(repairOf(item(id, 'block', ['Party register, row 1, address']))).toEqual({ target: 'entry', fold: 'parties' });

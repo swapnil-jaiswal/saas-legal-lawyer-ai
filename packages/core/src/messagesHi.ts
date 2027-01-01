@@ -131,4 +131,9 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
 
 const UNKNOWN = 'कुछ गड़बड़ हुई। दोबारा कोशिश करें, और बार-बार हो तो ऐप चलाने वाले को बताएँ।'
 
+export const HINDI_EARLIER_PETITION_STOP_TEXTS = {
+  earlier_petition_none_filed: "मुकदमे की जानकारी में 'पहले कोई याचिका दाख़िल नहीं हुई' चुना है और पूर्व कार्यवाही में पूर्व याचिका या उत्तर दर्ज है। इसे हटाएँ या दूसरे को खाली करें।",
+  earlier_petition_no_statement: "दस्तावेज़ में पूर्व याचिकाओं के बारे में कोई कथन नहीं है। मुकदमे की जानकारी, पूर्व याचिका और पूर्व कार्यवाही, लिखित उत्तर: 'पहले कोई याचिका दाख़िल नहीं हुई' हटाएँ या दूसरे को खाली करें।",
+} as const
+
 export const hindiMessageFor: HindiMessageForFn = (key) => TEXTS[key] ?? UNKNOWN

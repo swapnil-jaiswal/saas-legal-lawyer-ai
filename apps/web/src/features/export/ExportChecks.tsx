@@ -561,6 +561,12 @@ export const repairsOf = ({ id, detail }: ExportGateItem, blocks?: DetailBlocker
   if (id === 'earlier_petition' && detail[0] === 'conflict_filed_no') {
     return [{ target: 'entry', fold: 'case' }, { target: 'entry', fold: 'questions' }];
   }
+  if (id === 'earlier_petition') {
+    const out: Repair[] = [];
+    if (detail.includes('Case details, earlier petition')) out.push({ target: 'entry', fold: 'case' });
+    if (detail.some((one) => one.startsWith('Earlier proceedings, '))) out.push({ target: 'entry', fold: 'questions' });
+    if (out.length > 0) return out;
+  }
   const only = repairOfOther({ id, detail });
   return only === undefined ? [] : [only];
 };
