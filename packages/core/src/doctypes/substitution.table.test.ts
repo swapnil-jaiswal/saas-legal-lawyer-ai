@@ -9,6 +9,7 @@ import { emptyMatter } from '../matterOps'
 import { translate } from '../i18n'
 import { COURT_TEMPLATE_DATA } from '../templateData'
 import { buildRegistry } from '../doctypeRegistry'
+import { PAPER_CHOICES_KEY } from '../paperChoices'
 import type { DocTypeDefinition } from '../doctype'
 import type { DocAnswers } from '../docAnswers'
 import type { CourtTemplateV1 } from '../courtFormat'
@@ -78,8 +79,11 @@ const ALL: DocAnswers = {
   abatement_reason: 'The heirs came to know of the death later.',
 }
 
-const LABELS = ['Deceased party', 'Side of the deceased party', 'Legal representatives',
-  'Right to sue survives', 'Setting aside abatement', 'Reason for the delay']
+const LABELS = ['Deceased party', 'Side of the deceased party', 'Date of death', 'Date of knowledge',
+  'Legal representatives', 'Right to sue survives', 'Setting aside abatement', 'Reason for the delay']
+
+const headings = (m: MatterBodyV1): string[] => build(m).sections.flatMap((s) => s.blocks)
+  .flatMap((b) => (b.kind === 'heading' ? [b.runs.map((r) => r.text).join('')] : []))
 
 describe('the substitution application definition and its hints', () => {
   it('is a live application in the registry and keeps its old keys, labels, sections and title', () => {
@@ -140,9 +144,9 @@ describe('the substitution application definition and its hints', () => {
     expect(answered).toEqual(['deceased_party', 'deceased_side', 'legal_representatives', 'right_to_sue_survives',
       'setting_aside_abatement', 'abatement_reason'])
     for (const question of answered) expect(d.questions.map((q) => q.key)).toContain(question)
-    // The generic table prints question rows only, so the two date fields stay out of the table.
-    expect(answered).not.toContain('death_date')
-    expect(answered).not.toContain('knowledge_date')
+    const dated = SUBSTITUTION_TABLE.rows.flatMap((row) => (row.kind === 'date' ? [row.field] : []))
+    expect(dated).toEqual(['death_date', 'knowledge_date'])
+    for (const field of dated) expect(d.dateFields.map((f) => f.key)).toContain(field)
   })
 })
 
@@ -153,10 +157,12 @@ describe('the substitution table: inputs and exact output', () => {
     const doc = build(old)
     expect(doc.sections.flatMap((s) => s.blocks).some((b) => b.kind === 'table')).toBe(false)
     expect(printedTexts(old, ID, template()).some((p) => p.place === 'Table of particulars')).toBe(false)
-    // Even if new answers sit in an old draft they print nothing and do not block.
-    expect(tableRows({ docAnswers: { filed_under: 'Invented provision text', ...ALL } })).toEqual([])
+    // Even if new answers and dates sit in an old draft they print nothing and do not block.
+    expect(tableRows({ docAnswers: { filed_under: 'Invented provision text', ...ALL },
+      dateValues: { death_date: '2031-01-02', knowledge_date: '2031-01-03' } })).toEqual([])
     const before = gate(old)
-    const after = gate({ ...old, docAnswers: { filed_under: 'Invented provision text', ...ALL } })
+    const after = gate({ ...old, docAnswers: { filed_under: 'Invented provision text', ...ALL },
+      dateValues: { death_date: '2031-01-02', knowledge_date: '2031-01-03' } })
     expect(before.canExport).toBe(true)
     expect(after.canExport).toBe(true)
     expect(after.items.map((item) => [item.id, item.status])).toEqual(before.items.map((item) => [item.id, item.status]))
@@ -174,20 +180,80 @@ describe('the substitution table: inputs and exact output', () => {
   })
 
   it('a new draft with everything answered prints each row word for word, in English and in Hindi', () => {
+    const dates = { death_date: '2031-01-02', knowledge_date: '2031-01-03' }
     const expected = [
       ['Deceased party', 'Mirel Tandakar'],
       ['Side of the deceased party', 'the opposite party'],
+      ['Date of death', '2 January 2031'],
+      ['Date of knowledge', '3 January 2031'],
       ['Legal representatives', 'Rani Kapoor, widow, aged 40, resident of Invented Town'],
       ['Right to sue survives', 'Yes'],
       ['Setting aside abatement', 'Yes'],
       ['Reason for the delay', 'The heirs came to know of the death later.'],
     ]
-    expect(tableRows({ paperLayout: 2, docAnswers: { filed_under: 'Invented provision text', ...ALL } })).toEqual(expected)
+    expect(tableRows({ paperLayout: 2, docAnswers: { filed_under: 'Invented provision text', ...ALL }, dateValues: dates }))
+      .toEqual(expected)
     const hiLabels = SUBSTITUTION_TABLE.rows.map((row) => row.labelHi)
-    const hiRows = tableRows({ paperLayout: 2, draftLanguage: 'hi', docAnswers: { filed_under: 'आदेश २२ नियम ४', ...ALL } })
+    const hiRows = tableRows({ paperLayout: 2, draftLanguage: 'hi', dateValues: dates,
+      docAnswers: { filed_under: 'आदेश २२ नियम ४', ...ALL } })
     expect(hiRows.map((row) => row[0])).toEqual(hiLabels)
-    expect(hiRows[3]?.[1]).toBe(translate('hi', 'doctype.answer.yes'))
+    expect(hiRows[5]?.[1]).toBe(translate('hi', 'doctype.answer.yes'))
     expect(hiRows.map((row) => row[0])).not.toContain('Reason for the delay')
+  })
+
+  it('prints the two typed date rows in the table and in the printed texts, in English and in Hindi', () => {
+    const dates = { death_date: '2031-01-02', knowledge_date: '2031-01-03' }
+    const dated = { paperLayout: 2, docAnswers: { filed_under: 'x', deceased_party: 'Mirel Tandakar' }, dateValues: dates }
+    expect(tableRows(dated)).toEqual([
+      ['Deceased party', 'Mirel Tandakar'],
+      ['Date of death', '2 January 2031'],
+      ['Date of knowledge', '3 January 2031'],
+    ])
+    const m = filled(dated)
+    expect(printedTexts(m, ID, template()).filter((p) => p.place === 'Table of particulars').map((p) => p.text))
+      .toEqual(expect.arrayContaining(['2 January 2031', '3 January 2031']))
+    // A Hindi draft with its date style and Devanagari numerals: both labels and both dates change together.
+    const hi = tableRows({ paperLayout: 2, draftLanguage: 'hi', draftNumerals: 'devanagari', dateValues: dates,
+      docAnswers: { filed_under: 'x', deceased_party: 'मिरेल टंडकर' },
+      [PAPER_CHOICES_KEY]: { dateStyle: 'dmy_dot' } } as Partial<MatterBodyV1>)
+    expect(hi).toEqual([
+      ['मृतक पक्षकार', 'मिरेल टंडकर'],
+      ['मृत्यु की तिथि', '०२.०१.२०३१'],
+      ['जानकारी की तिथि', '०३.०१.२०३१'],
+    ])
+    expect(printedTexts(filled({ paperLayout: 2, draftLanguage: 'hi', draftNumerals: 'devanagari', dateValues: dates,
+      docAnswers: { filed_under: 'x' }, [PAPER_CHOICES_KEY]: { dateStyle: 'dmy_dot' } } as Partial<MatterBodyV1>),
+    ID, template()).filter((p) => p.place === 'Table of particulars').map((p) => p.text))
+      .toEqual(expect.arrayContaining(['०२.०१.२०३१', '०३.०१.२०३१']))
+    // An empty or non-ISO stored value prints no row and no blank.
+    expect(tableRows({ paperLayout: 2, docAnswers: { filed_under: 'x', deceased_party: 'Mirel Tandakar' },
+      dateValues: { death_date: '', knowledge_date: 'not-a-date' } }))
+      .toEqual([['Deceased party', 'Mirel Tandakar']])
+  })
+
+  it('an old draft with the variant answer true keeps its base headings, with no extra heading or row', () => {
+    const old = filled({ docAnswers: { filed_under: 'Invented provision text', setting_aside_abatement: true },
+      dateValues: { death_date: '2031-01-02', knowledge_date: '2031-01-03' } })
+    expect(headings(old)).toContain('Application for substitution and for setting aside abatement')
+    expect(headings(old)).not.toContain('Application')
+    expect(tableRows({ docAnswers: { filed_under: 'Invented provision text', setting_aside_abatement: true },
+      dateValues: { death_date: '2031-01-02', knowledge_date: '2031-01-03' } })).toEqual([])
+    expect(printedTexts(old, ID, template()).some((p) => p.place === 'Table of particulars')).toBe(false)
+    const hi = filled({ draftLanguage: 'hi', docAnswers: { filed_under: 'आदेश २२ नियम ४', setting_aside_abatement: true },
+      dateValues: { death_date: '2031-01-02', knowledge_date: '2031-01-03' } })
+    expect(headings(hi)).toContain(translate('hi', 'doctype.title_variant.substitution_application.setting_aside_abatement.yes'))
+    expect(headings(hi)).not.toContain(translate('hi', 'sections.title.application'))
+  })
+
+  it('a stored reason is neither printed nor sent when the abatement answer is No', () => {
+    const stale: DocAnswers = { filed_under: 'x', setting_aside_abatement: false,
+      abatement_reason: 'Invented stale reason.' }
+    const rows = tableRows({ paperLayout: 2, docAnswers: stale })
+    expect(rows).toContainEqual(['Setting aside abatement', 'No'])
+    expect(rows.map((row) => row[0])).not.toContain('Reason for the delay')
+    const m = filled({ paperLayout: 2, docAnswers: stale })
+    expect(printedTexts(m, ID, template()).map((p) => p.text)).not.toContain('Invented stale reason.')
+    expect(docAnswerLines(definition(), stale, true).map((line) => line.answer)).not.toContain('Invented stale reason.')
   })
 
   it('a yes to abatement prints and shows the reason; a no hides it', () => {
