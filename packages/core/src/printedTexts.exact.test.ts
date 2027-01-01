@@ -1,5 +1,6 @@
 // Review2-core findings 1-5 and 9: printedTexts returns exactly what buildDocument prints, a paragraph reference in a
 // heading is a marker that blocks, and a date before the year 1000 keeps its stored year, month and numerals.
+import { withChequeDemandConfirmed } from './chequeSum'
 import { describe, expect, it } from 'vitest'
 import { buildCaseDocument } from './buildDocument'
 import { exportGate } from './exportGate'
@@ -36,7 +37,7 @@ const matterFor = (definition: DocTypeDefinition, variant: Variant = 'parties'):
   for (const section of definition.sections) {
     if (section.source !== 'model') continue
     const text = variant === 'invisible' ? '\u200B' : `Invented ${section.key} text.`
-    // A cheque notice without a clear demand waits for the advocate (chequeSum.test.ts), so this one has its demand.
+    // A cheque notice waits until the advocate has compared its demand (chequeSum.test.ts): confirmed at the gate below.
     const words = definition.id === 'notice_ni_138' && variant !== 'invisible'
       ? 'You are hereby called upon to pay Rs. 5,000 within 15 days of receipt of this notice.' : text
     sections[section.key] = sec(section.key, [para(`${section.key}-1`, words, 'records')])
@@ -153,7 +154,7 @@ describe('printedTexts returns exactly the texts the builder prints', () => {
           const prints = built.some((text) => text.includes(PLACE))
           const printed = printedTexts(base, definition.id, template)
           const read = printed.some((one) => one.text.includes(PLACE))
-          const gate = gateOf(base, definition.id, template)
+          const gate = gateOf(withChequeDemandConfirmed(base, true), definition.id, template)
           const placeholders = item(gate, 'placeholder_left')
           const where = `${definition.id} ${variant} ${heading.label}`
           expect(read, `${where}: printedTexts must read it exactly when it prints (prints=${String(prints)})`).toBe(prints)
@@ -188,7 +189,7 @@ describe('printedTexts returns exactly the texts the builder prints', () => {
           const prints = built.some((text) => text.includes(PLACE))
           const printed = printedTexts(base, definition.id, template)
           const read = printed.some((one) => one.text.includes(PLACE))
-          const gate = gateOf(base, definition.id, template)
+          const gate = gateOf(withChequeDemandConfirmed(base, true), definition.id, template)
           const where = `${definition.id} party ${String(at)} ${field}`
           expect(read, `${where}: printedTexts must read it exactly when it prints (prints=${String(prints)})`).toBe(prints)
           expect(item(gate, 'placeholder_left')?.status, where).toBe(prints ? 'block' : 'pass')

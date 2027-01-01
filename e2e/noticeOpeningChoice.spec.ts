@@ -191,50 +191,60 @@ for (const width of WIDTHS) {
       await expect(page.getByText(/Your text already has/)).toHaveCount(0);
     });
 
-    test('a demand that is not the cheque amount stops the download until the advocate has compared the two', async ({ page }) => {
+    test('a cheque notice waits for one tick beside its text, which ends with any change', async ({ page }) => {
       const title = `Invented balance notice ${String(width)}`;
-      const demand = 'You are hereby called upon to pay Rs. 1,00,000 with costs of Rs. 5,500 within 15 days of receipt of this notice.';
+      const demand = 'You are hereby called upon to pay Rs. 1,00,000 within 15 days of receipt of this notice.';
+      const one = '1,25,000 (Rupees one lakh twenty five thousand only)';
+      const other = en('export_panel.message.cheque_demand_other', { cheque: '1,25,000', other: '1,00,000' });
       await setupNotice(page, title, [BODY_LINE, demand]);
       await openTab(page, 'Export');
-      const stop = (cheque: string) => page.getByText(en('export_panel.message.cheque_demand_stop', { demand, cheque }), { exact: true });
-      await expect(stop('1,25,000').first()).toBeVisible();
-      await expectNoHorizontalScroll(page, width, 'demand stop on Export');
+      const stop = (cheque: string) => page.getByText(en('export_panel.message.cheque_demand_stop', { cheque }));
+      await expect(stop(one).first()).toBeVisible();
+      await expect(stop(one).first()).toContainText(other);
+      await expectNoHorizontalScroll(page, width, 'cheque stop on Export');
       await expect(page.getByRole('button', { name: 'Download Word file', exact: true })).toBeDisabled();
-      // The second button of the stop leads to the demand in the notice text, where the question stands.
+      // The stop leads to the notice text, where the tick stands.
       await page.getByRole('button', { name: /^Repair in Draft/ }).first().click();
       await expect(page.getByRole('tab', { name: 'Draft', exact: true })).toHaveAttribute('aria-selected', 'true');
       const card = await openNoticeCard(page);
-      await expect(card.getByText(en('sections.cheque_sum.question', { demand, cheque: '1,25,000' }), { exact: true })).toBeVisible();
-      const question = card.locator('#cheque-sum-question');
-      const yes = question.getByRole('radio', { name: en('sections.cheque_sum.yes'), exact: true });
-      await expect(question.getByRole('radio', { name: en('sections.cheque_sum.no'), exact: true })).toBeChecked();
-      await yes.click();
-      await expect(yes).toBeChecked();
-      await expectNoHorizontalScroll(page, width, 'demand question on Draft');
-      if (process.env.SHOTS !== undefined) await question.locator('xpath=..').screenshot({ path: `${process.env.SHOTS}/question-${String(width)}.png` });
+      await expect(card.getByText(`${other} ${en('sections.cheque_sum.question', { cheque: one })}`, { exact: true })).toBeVisible();
+      const tick = card.getByRole('checkbox', { name: en('sections.cheque_sum.yes'), exact: true });
+      await expect(tick).toHaveCount(1);
+      await expect(tick).not.toBeChecked();
+      await tick.click();
+      await expect(tick).toBeChecked();
+      await expectNoHorizontalScroll(page, width, 'cheque tick on Draft');
+      if (process.env.SHOTS !== undefined) await card.screenshot({ path: `${process.env.SHOTS}/tick-${String(width)}.png` });
       await openTab(page, 'Export');
-      await expect(stop('1,25,000')).toHaveCount(0);
-      await expect(page.getByText(en('export_panel.message.cheque_demand_confirmed', { cheque: '1,25,000' }), { exact: true }).first()).toBeVisible();
+      await expect(stop(one)).toHaveCount(0);
+      // The different sum stays named after the tick.
+      await expect(page.getByText(en('export_panel.message.cheque_demand_confirmed', { cheque: one })).first()).toContainText(other);
       expect(await downloadText(page)).toContain('1,00,000');
-      // Taken back: the download stops again. Given again, it ends with another cheque amount.
-      await openTab(page, 'Draft');
-      await question.getByRole('radio', { name: en('sections.cheque_sum.no'), exact: true }).click();
+      // Opened again, the tick is still there. Taken back, the download stops again.
+      await reopen(page, title);
+      await openNoticeCard(page);
+      await expect(tick).toBeChecked();
+      await tick.click();
+      await expect(tick).not.toBeChecked();
       await openTab(page, 'Export');
-      await expect(stop('1,25,000').first()).toBeVisible();
-      await openTab(page, 'Draft');
-      await yes.click();
+      await expect(stop(one).first()).toBeVisible();
+      await openNoticeCard(page);
+      await tick.click();
+      // Another cheque amount ends it.
       await openTab(page, 'Brief');
       await openStep(page, 'Questions about the case');
       await page.getByLabel('The amount of the cheque', { exact: true }).fill('150000');
       await openTab(page, 'Export');
-      await expect(stop('1,50,000').first()).toBeVisible();
+      await expect(stop('1,50,000 (Rupees one lakh fifty thousand only)').first()).toBeVisible();
       await expect(page.getByRole('button', { name: 'Download Word file', exact: true })).toBeDisabled();
     });
 
-    test('a demand of exactly the cheque amount asks nothing', async ({ page }) => {
+    test('a demand of exactly the cheque amount waits for the same tick, with no other sum named', async ({ page }) => {
       await setupNotice(page, `Invented exact notice ${String(width)}`, [BODY_LINE,
-        'You are hereby called upon to pay Rs. 1,25,000/- (Rupees one lakh twenty five thousand only) within 15 days of receipt of this notice.']);
-      await expect((await openNoticeCard(page)).locator('#cheque-sum-question')).toHaveCount(0);
+        'You are hereby called upon to pay Rs. 1,25,000/- within 15 days of receipt of this notice.']);
+      const card = await openNoticeCard(page);
+      await expect(card.getByText(en('sections.cheque_sum.question', { cheque: '1,25,000 (Rupees one lakh twenty five thousand only)' }), { exact: true })).toBeVisible();
+      await card.getByRole('checkbox', { name: en('sections.cheque_sum.yes'), exact: true }).click();
       await openTab(page, 'Export');
       expect(await downloadText(page)).toContain('1,25,000/-');
     });
@@ -244,6 +254,8 @@ for (const width of WIDTHS) {
         const title = `Invented dated notice ${String(width)}`;
         await setupNotice(page, title, [TYPED_DATE, BODY_LINE, LAST_LINE]);
         const card = await openNoticeCard(page);
+        // Every new cheque notice waits for its one tick before the download.
+        await card.getByRole('checkbox', { name: en('sections.cheque_sum.yes'), exact: true }).click();
         const question = card.locator('#notice-opening-question');
         const row = question.locator('..');
         const asked = en('sections.notice_opening.question', { parts: en('sections.notice_opening.part.date') });

@@ -113,7 +113,9 @@ export interface SectionNoticeChoice {
   printLabel: string
   choice: 'keep' | 'print'
 }
-export interface SectionNotice { text: string; draftAgain?: boolean; choices?: readonly SectionNoticeChoice[] }
+/** tick: one confirmation under the line, given or taken back. */
+export interface SectionNotice { text: string; draftAgain?: boolean; choices?: readonly SectionNoticeChoice[];
+  tick?: { part: string; label: string; checked: boolean } }
 
 export interface SectionCardProps {
   spec: SectionSpec;
@@ -379,13 +381,13 @@ export const SectionCard = ({
                 ) : null}
               </p>
               {notice.choices !== undefined && notice.choices.length > 0 && onNoticeChoice !== undefined ? (
-                <div id={notice.choices.some((one) => one.part === 'cheque_sum') ? 'cheque-sum-question' : 'notice-opening-question'}>
+                <div id="notice-opening-question">
                   {notice.choices.map((one) => (
                     <fieldset key={one.part} style={{ border: 'none', margin: '0 0 6px', padding: 0 }}>
                       <legend style={{ fontSize: '0.875rem', padding: 0 }}>{one.label}</legend>
                       {(['keep', 'print'] as const).map((value) => (
                         <label key={value} style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44, gap: 6, marginRight: 12 }}>
-                          <input type="radio" style={{ flexShrink: 0 }} name={`${one.part}-${String(index)}`} value={value}
+                          <input type="radio" name={`${one.part}-${String(index)}`} value={value}
                             checked={one.choice === value} onChange={() => onNoticeChoice(one.part, value)} />
                           <span>{value === 'keep' ? one.keepLabel : one.printLabel}</span>
                         </label>
@@ -393,6 +395,13 @@ export const SectionCard = ({
                     </fieldset>
                   ))}
                 </div>
+              ) : null}
+              {notice.tick !== undefined && onNoticeChoice !== undefined ? (
+                <label id="cheque-sum-question" style={{ display: 'flex', alignItems: 'flex-start', minHeight: 44, gap: 8, fontSize: '0.875rem' }}>
+                  <input type="checkbox" style={{ flexShrink: 0, marginTop: 3 }} checked={notice.tick.checked}
+                    onChange={(event) => onNoticeChoice(notice.tick?.part ?? '', event.target.checked ? 'print' : 'keep')} />
+                  <span>{notice.tick.label}</span>
+                </label>
               ) : null}
               </div>
             ))}

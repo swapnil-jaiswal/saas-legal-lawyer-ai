@@ -81,10 +81,10 @@ describe('the section 138 notice amount', () => {
     expect(demandedOnly.blockedBy).not.toContain('cheque_demand_amount')
   })
 
-  it('passes the amount check when the cheque amount is typed, the demand box is empty and the demand carries the same figure', () => {
+  it('waits for the advocate when the cheque amount is typed, the demand box is empty and the demand carries the same figure', () => {
     const typed = gate(newNotice({ cheque_amount: '1,25,000' }, BODY))
     expect(typed.items.find((one) => one.id === 'cheque_demand_amount')).toEqual({
-      id: 'cheque_demand_amount', status: 'pass', detail: [] })
+      id: 'cheque_demand_amount', status: 'block', detail: ['cheque_compare', '1,25,000'] })
     expect(typed.items.find((one) => one.id === 'required_answer_missing')?.status).toBe('pass')
     expect(typed.blockedBy).not.toContain('required_answer_missing')
   })

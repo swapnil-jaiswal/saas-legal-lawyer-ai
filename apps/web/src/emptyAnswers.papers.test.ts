@@ -1,6 +1,7 @@
 // Every paper type with all optional answers left empty: the export gate passes on the needed fields, the Word file
 // carries no placeholder word, doubled space, stray comma or bare heading, and the gate stops on needed blanks.
 // Invented names, dates and sentences only.
+import { withChequeDemandConfirmed } from '@arzi/core/chequeSum'
 import { describe, expect, it } from 'vitest'
 import { buildDocxParts } from './export/docxXml'
 import { writeDocx } from './export/docxPackage'
@@ -45,7 +46,7 @@ function neededOnlyMatter(definition: DocTypeDefinition, language: 'en' | 'hi', 
   for (const section of definition.sections) {
     const filled = section.required && section.source === 'model'
     const closesAffidavit = section.key === 'verification' && definition.id === 'petition'
-    // A cheque notice needs its demand: a body without one waits for the advocate (the test below).
+    // A cheque notice with its demand; it waits for the advocate's comparison (the tests below).
     const words = definition.id === 'notice_ni_138' ? CHEQUE_DEMAND[language] : `Invented ${section.key} paragraph.`
     if (filled || closesAffidavit) sections[section.key] = draft(section.key, blankSectionText ?? words)
   }
@@ -171,7 +172,10 @@ describe('every paper type with empty optional answers', () => {
       expect(stopped.canExport, `${id}: an empty paper must stop at the gate`).toBe(false)
       expect(stopped.blockedBy.length, `${id}: a reason must be named`).toBeGreaterThan(0)
       for (const language of LANGUAGES) {
-        const matter = neededOnlyMatter(definition, language)
+        const waiting = neededOnlyMatter(definition, language)
+        // Every cheque notice waits once for the advocate's own comparison, and for nothing else.
+        if (id === 'notice_ni_138') expect(gateFor(waiting, definition).blockedBy, language).toEqual(['cheque_demand_amount'])
+        const matter = withChequeDemandConfirmed(waiting, true)
         const gate = gateFor(matter, definition)
         expect(gate.canExport, `${id} ${language}: only needed fields filled must pass`).toBe(true)
         const t = template()

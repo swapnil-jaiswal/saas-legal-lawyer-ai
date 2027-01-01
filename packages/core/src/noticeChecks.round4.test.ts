@@ -1,5 +1,6 @@
 // Check-screen faults of a notice: with an advocate named and the opening sentence already in the body, the paper
 // prints no sender address, so a sender with no address is not blocked. Invented data only.
+import { withChequeDemandConfirmed } from './chequeSum'
 import { describe, expect, it } from 'vitest'
 import { buildCaseDocument } from './buildDocument'
 import { buildPart } from './parts'
@@ -59,7 +60,7 @@ describe('a notice with an advocate named and no sender address', () => {
     expect(paper.some((line) => line.includes('________'))).toBe(false)
     expect(paper).toContain('A. Counsel')
     expect(paper).toContain('Place: Lucknow')
-    const gate = gateOf(m)
+    const gate = gateOf(withChequeDemandConfirmed(m, true))
     expect(gate.items.find((one) => one.id === 'details_missing')).toMatchObject({ status: 'pass', detail: [] })
     expect(gate.canExport).toBe(true)
   })

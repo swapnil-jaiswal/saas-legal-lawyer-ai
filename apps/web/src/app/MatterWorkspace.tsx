@@ -25,7 +25,7 @@
 import { UiLangProvider, showInLang, useMessage, useT, useUiLang } from '../i18n/language';
 import { noticeOpeningChoices, withNoticeOpeningChoice, NOTICE_OPENING_PARTS } from '@arzi/core/noticeParties';
 import type { NoticeOpeningPart } from '@arzi/core/noticeParties';
-import { chequeDemandCheck, chequeDemandConfirmed, withChequeDemandConfirmed } from '@arzi/core/chequeSum';
+import { chequeAmountShown, chequeDemandCheck, chequeDemandConfirmed, withChequeDemandConfirmed } from '@arzi/core/chequeSum';
 import { indiaDateText } from '../i18n/indiaDate';
 // N5: a failed relay call, in the advocate's words, with Try again only where a press can help.
 import { RelayFaultNotice } from '../ui/RelayFaultNotice';
@@ -3761,14 +3761,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         });
       }
     }
-    // A demand that is not certainly the cheque amount: the advocate compares the two here, under the notice text.
+    // Every new cheque notice: the advocate compares the demand with the cheque amount here, beside the notice text.
     const demandCheck = sectionId === 'notice_body' ? chequeDemandCheck(matter) : null;
-    if (demandCheck !== null && demandCheck.status === 'ask') {
+    if (demandCheck !== null) {
       notices.push({
-        text: t('sections.cheque_sum.question', { cheque: demandCheck.cheque, demand: demandCheck.demand }),
-        choices: [{ part: 'cheque_sum', label: t('sections.cheque_sum.label'),
-          keepLabel: t('sections.cheque_sum.no'), printLabel: t('sections.cheque_sum.yes'),
-          choice: chequeDemandConfirmed(matter, demandCheck) ? 'print' : 'keep' }],
+        text: [...(demandCheck.other === null ? [] : [t('export_panel.message.cheque_demand_other', { cheque: demandCheck.cheque, other: demandCheck.other })]),
+          t('sections.cheque_sum.question', { cheque: chequeAmountShown(demandCheck, uiLang) })].join(' '),
+        tick: { part: 'cheque_sum', label: t('sections.cheque_sum.yes'), checked: chequeDemandConfirmed(matter, demandCheck) },
       });
     }
     if (matter.docTypeId !== 'writ_rejoinder_affidavit') return notices;

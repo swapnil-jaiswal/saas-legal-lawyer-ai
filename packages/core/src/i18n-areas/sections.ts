@@ -483,12 +483,8 @@ export const sectionsWords: UiCatalogue = {
   },
 
   'sections.cheque_sum.question': {
-    en: 'The cheque amount is Rs. {cheque}. The notice says: “{demand}” A notice may be invalid if it does not demand the exact cheque amount. Compare the two.',
-    hi: 'चेक की राशि रु. {cheque} है। नोटिस में लिखा है: “{demand}” यदि नोटिस में ठीक चेक की राशि की माँग न हो, तो नोटिस अमान्य हो सकता है। दोनों का मिलान करें।', // translator: check
-  },
-  'sections.cheque_sum.label': { en: 'Sum demanded', hi: 'माँगी गई राशि', // translator: check
-  },
-  'sections.cheque_sum.no': { en: 'Not confirmed', hi: 'पुष्टि नहीं की', // translator: check
+    en: 'The cheque amount is Rs. {cheque}. Compare it with every sum that this notice demands. A notice may be invalid if it does not demand the exact cheque amount.',
+    hi: 'चेक की राशि रु. {cheque} है। इस नोटिस में माँगी गई हर राशि से इसका मिलान करें। यदि नोटिस में ठीक चेक की राशि की माँग न हो, तो नोटिस अमान्य हो सकता है।', // translator: check
   },
   'sections.cheque_sum.yes': {
     en: 'I have compared them. The demand asks for exactly the cheque amount, or for the balance after a part payment endorsed on the cheque. Any other sum is interest or costs.',

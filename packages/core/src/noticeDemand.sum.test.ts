@@ -37,37 +37,40 @@ const item = (m: MatterBodyV1) => gate(m).items.find((one) => one.id === 'cheque
 const app = (amount: string, lang: 'en' | 'hi' = 'en'): string =>
   demandParagraph({ ...(lang === 'hi' ? { draftLanguage: 'hi' } : {}), docAnswers: { cheque_amount: amount } })
 
+// Every new notice waits for the advocate; a clearly different sum is named beside the cheque amount.
+const waits = (...other: string[]) => ({ status: 'block', detail: ['cheque_compare', '5,00,000', ...other] })
+
 describe('the cheque notice sum, new drafts (paperLayout 2)', () => {
   const rowsEn: readonly (readonly [string, Record<string, string | boolean>, readonly string[],
     { status: string; detail?: readonly string[] }])[] = [
     ['cheque 5,00,000, box empty, app demand with Rs. 5,00,000',
-      { cheque_amount: '5,00,000' }, [app('5,00,000')], { status: 'pass' }],
+      { cheque_amount: '5,00,000' }, [app('5,00,000')], waits()],
     ['the same, demand says Rs. 4,00,000',
-      { cheque_amount: '5,00,000' }, [app('4,00,000')], { status: 'block' }],
+      { cheque_amount: '5,00,000' }, [app('4,00,000')], waits('4,00,000')],
     ['box 4,50,000, cheque 5,00,000, demand 4,50,000',
-      { cheque_amount: '5,00,000', demand_amount: '4,50,000' }, [app('4,50,000')], { status: 'block' }],
+      { cheque_amount: '5,00,000', demand_amount: '4,50,000' }, [app('4,50,000')], waits('4,50,000')],
     ['box 4,50,000, cheque 5,00,000, demand 5,00,000',
-      { cheque_amount: '5,00,000', demand_amount: '4,50,000' }, [app('5,00,000')], { status: 'warn', detail: ['5,00,000', '4,50,000'] }],
+      { cheque_amount: '5,00,000', demand_amount: '4,50,000' }, [app('5,00,000')], waits('4,50,000')],
     ['box 5,00,000, cheque 5,00,000, demand 5,00,000',
-      { cheque_amount: '5,00,000', demand_amount: '5,00,000' }, [app('5,00,000')], { status: 'pass' }],
+      { cheque_amount: '5,00,000', demand_amount: '5,00,000' }, [app('5,00,000')], waits()],
     ['body tells the cheque of Rs. 5,00,000 was returned and the demand names no sum',
       { cheque_amount: '5,00,000' },
       ['Your cheque of Rs. 5,00,000 was returned unpaid.',
         'You are hereby called upon to pay within 15 days of receipt of this notice.'],
-      { status: 'block' }],
+      waits()],
     ['the same and the demand says the said amount',
       { cheque_amount: '5,00,000' },
       ['Your cheque of Rs. 5,00,000 was returned unpaid.',
         'You are hereby called upon to pay the said amount within 15 days of receipt of this notice.'],
-      { status: 'block' }],
+      waits()],
     ['body tells the cheque of Rs. 5,00,000 and a strict demand sentence with Rs. 5,00,000',
       { cheque_amount: '5,00,000' },
       ['Your cheque of Rs. 5,00,000 was returned unpaid.',
         'You are hereby called upon to pay Rs. 5,00,000 within 15 days of receipt of this notice.'],
-      { status: 'pass' }],
+      waits()],
     ['I demand that you pay Rs. ____ within 15 days',
       { cheque_amount: '5,00,000' }, ['I demand that you pay Rs. ____ within 15 days of receipt of this notice.'],
-      { status: 'block' }],
+      waits()],
     ['a strict demand sentence with the blank stops, as live',
       { cheque_amount: '5,00,000' }, ['You are hereby called upon to pay Rs. ____ within 15 days of receipt of this notice.'],
       { status: 'block', detail: ['demand_amount_blank'] }],
@@ -86,7 +89,6 @@ describe('the cheque notice sum, new drafts (paperLayout 2)', () => {
     const found = item(notice(answers, texts, { layout: 2 }))
     expect(found?.status).toBe(expected.status)
     if (expected.detail !== undefined) expect(found?.detail).toEqual(expected.detail)
-    if (expected.status === 'block' && expected.detail === undefined) expect(found?.detail).toEqual(['5,00,000', texts[texts.length - 1]])
     expect(gate(notice(answers, texts, { layout: 2 })).blockedBy.includes('cheque_demand_amount'))
       .toBe(expected.status === 'block')
   })
@@ -95,28 +97,28 @@ describe('the cheque notice sum, new drafts (paperLayout 2)', () => {
   const rowsHi: readonly (readonly [string, Record<string, string | boolean>, readonly string[],
     { status: string; detail?: readonly string[] }])[] = [
     ['Hindi app demand equals the cheque, box empty',
-      { cheque_amount: '5,00,000' }, [app('5,00,000', 'hi')], { status: 'pass' }],
+      { cheque_amount: '5,00,000' }, [app('5,00,000', 'hi')], waits()],
     ['Hindi app demand names another sum',
-      { cheque_amount: '5,00,000' }, [app('4,00,000', 'hi')], { status: 'block' }],
+      { cheque_amount: '5,00,000' }, [app('4,00,000', 'hi')], waits('4,00,000')],
     ['Hindi box 4,50,000, cheque 5,00,000, demand 4,50,000',
-      { cheque_amount: '5,00,000', demand_amount: '4,50,000' }, [app('4,50,000', 'hi')], { status: 'block' }],
+      { cheque_amount: '5,00,000', demand_amount: '4,50,000' }, [app('4,50,000', 'hi')], waits('4,50,000')],
     ['Hindi returned cheque figure, no sum in the demand',
       { cheque_amount: '5,00,000' },
       ['आपका ₹ 5,00,000 का चेक अपर्याप्त धनराशि के कारण वापस हुआ।',
         'आपसे अपेक्षा की जाती है कि आप यह राशि इस सूचना की प्राप्ति के 15 दिन के भीतर अदा करें।'],
-      { status: 'block' }],
+      waits()],
     ['Hindi strict demand with a Devanagari figure',
       { cheque_amount: '5,00,000' },
       ['आपसे अपेक्षा की जाती है कि आप चेक की राशि रु. ५,००,००० इस सूचना की प्राप्ति के 15 दिन के भीतर अदा करें।'],
-      { status: 'pass' }],
+      waits()],
     ['Hindi strict demand with a differing Devanagari figure',
       { cheque_amount: '5,00,000' },
       ['आपसे अपेक्षा की जाती है कि आप चेक की राशि रु. ४,००,००० इस सूचना की प्राप्ति के 15 दिन के भीतर अदा करें।'],
-      { status: 'block' }],
+      waits('4,00,000')],
     ['Hindi Devanagari cheque box with a Devanagari demand figure',
       { cheque_amount: '५,००,०००' },
       ['आपसे अपेक्षा की जाती है कि आप चेक की राशि रु. ५,००,००० इस सूचना की प्राप्ति के 15 दिन के भीतर अदा करें।'],
-      { status: 'pass' }],
+      waits()],
     ['Hindi blank demand in other wording stops',
       { cheque_amount: '5,00,000' },
       ['आपसे अपेक्षा की जाती है कि आप रु. ____ इस सूचना की प्राप्ति के 15 दिन के भीतर अदा करें।'],
@@ -130,7 +132,6 @@ describe('the cheque notice sum, new drafts (paperLayout 2)', () => {
     const found = item(notice(answers, texts, { lang: 'hi', layout: 2 }))
     expect(found?.status).toBe(expected.status)
     if (expected.detail !== undefined) expect(found?.detail).toEqual(expected.detail)
-    if (expected.status === 'block' && expected.detail === undefined) expect(found?.detail).toEqual(['5,00,000', texts[texts.length - 1]])
   })
 
   it('every row, old draft, keeps the live check', () => {

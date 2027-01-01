@@ -1,3 +1,4 @@
+import { withChequeDemandConfirmed } from './chequeSum'
 import { describe, expect, it } from 'vitest'
 import { exportGate } from './exportGate'
 import { ALL_DEFINITIONS } from './doctypes'
@@ -1238,7 +1239,7 @@ describe('exportGate: the dates the document type asks for', () => {
   it('names the labels of the entered dates the printed text does not hold, and never blocks', () => {
     // Every required fact date is filled so the only question here is the dates the text does not hold; the notice
     // date prints in the fixed Dated line at the head, so only the cheque and the return memo dates are named.
-    const g = gateFor(notice({ dateValues: { cheque_date: '2026-10-13', return_memo_date: '2026-10-20', notice_date: '2026-12-01' } }))
+    const g = gateFor(withChequeDemandConfirmed(notice({ dateValues: { cheque_date: '2026-10-13', return_memo_date: '2026-10-20', notice_date: '2026-12-01' } }), true))
     expect(item(g, 'dates_not_printed')).toEqual({ id: 'dates_not_printed', status: 'warn',
       detail: ['Date on the cheque', "Date of the bank's return memo"] })
     expect(g.blockedBy).toEqual([])

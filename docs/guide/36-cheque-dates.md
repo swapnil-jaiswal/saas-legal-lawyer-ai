@@ -52,6 +52,18 @@ It has no event for a step already done, or for a day already past. It has no ev
 
 If you correct a date later, save the file again. The box tells you to delete the old events yourself.
 
+## Compare the demand with the cheque amount
+
+A notice may be invalid if it does not demand the exact amount of the cheque. The app does not decide whether the demand is right. You compare the two.
+
+In a new draft the "Body of the notice" card shows the cheque amount in figures and words, beside the text. Read every sum that the notice demands. Then tick the one box below the line. It says that the demand asks for exactly the cheque amount, or for the balance after a part payment endorsed on the cheque. It also says that any other sum is interest or costs.
+
+The download waits for this tick. It counts only for this text and this cheque amount. If you change a word of the notice or the amount, the app asks again.
+
+If the app reads one clearly different sum in the notice, a line names it. The line stays after the tick. No such line does not mean that the demand is right.
+
+An older draft has no tick. It warns as before.
+
 ## What it never does
 
 It does not send the notice, file a complaint, make a payment or contact a bank or a court. What leaves the box is the calendar file, saved to your disk, and any date you copy.

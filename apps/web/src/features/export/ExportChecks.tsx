@@ -6,6 +6,7 @@ import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { Icon } from '../../ui/Icon';
 import { Fold } from '../../ui/Fold';
 import type { CSSProperties, FC } from 'react';
+import { CHEQUE_COMPARE, CHEQUE_COMPARED } from '@arzi/core/chequeSum';
 import type { ExportGate, ExportGateItem, ExportGateItemId } from '@arzi/core/export';
 import type { PaperSize } from '@arzi/core/types';
 import type { MarginOverride, MarginOverrideKey } from '@arzi/core/margins';
@@ -358,6 +359,9 @@ const STATUS_KEY: Readonly<Record<ExportGateItem['status'], string>> = {
 
 /** The name of a check, in the reader's words: every id the gate can report has one. */
 export const checkName = (id: ExportGateItemId): string => `export_panel.check.${id}`;
+/** The name of one row. A new cheque notice is compared by the advocate, so its row never claims that the sums are equal. */
+const rowName = (item: { id: ExportGateItemId; detail: readonly string[] }): string =>
+  item.detail[0] === CHEQUE_COMPARE || item.detail[0] === CHEQUE_COMPARED ? 'export_panel.check.cheque_compare' : checkName(item.id);
 
 const pageStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0 };
 
@@ -554,10 +558,11 @@ export const repairsOf = ({ id, detail }: ExportGateItem, blocks?: DetailBlocker
     }
     return out;
   }
-  // A demand of another sum than the cheque, and filed against a bare no: both places can be wrong, so both are named.
-  if (id === 'cheque_demand_amount' && detail.length === 2) {
-    return [{ target: 'entry', fold: 'questions' }, { target: 'sections' }];
+  // The confirmation of a new cheque notice stands beside the notice text; the cheque amount is the other place.
+  if (id === 'cheque_demand_amount' && detail[0] === CHEQUE_COMPARE) {
+    return [{ target: 'sections' }, { target: 'entry', fold: 'questions' }];
   }
+  // Filed against a bare no: both places can be wrong, so both are named.
   if (id === 'earlier_petition' && detail[0] === 'conflict_filed_no') {
     return [{ target: 'entry', fold: 'case' }, { target: 'entry', fold: 'questions' }];
   }
@@ -780,8 +785,9 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; defi
     || item.id === 'cheque_demand_unclear' ? repairsOf(item, blocksDetail) : [];
   const repair = repairs[0];
   // The two amount-check sentinels are already said in the row's sentence: they are never shown as a label.
-  // A demand that waits for the advocate is said in the row's sentence too, beside the cheque amount.
-  const detailLabels = item.id === 'cheque_demand_amount' && item.status === 'block' ? [] : item.id === 'cheque_demand_amount'
+  // The comparison of a new cheque notice is said in the row's sentence too.
+  const compares = item.id === 'cheque_demand_amount' && (item.detail[0] === CHEQUE_COMPARE || item.detail[0] === CHEQUE_COMPARED);
+  const detailLabels = compares ? [] : item.id === 'cheque_demand_amount'
     ? item.detail.filter((label) => label !== 'enter_cheque_amount' && label !== 'demand_amount_blank')
     : item.detail;
   const sideWord = (side: string): string => {
@@ -840,7 +846,7 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; defi
         <span style={{ display: 'inline-flex', color: statusColour }}>
           <Icon name={statusIcon} size={18} />
         </span>
-        <span style={nameStyle}>{t(checkName(item.id))}</span>
+        <span style={nameStyle}>{t(rowName(item))}</span>
         <span className="export-check-status" style={{ ...statusStyle, color: statusColour }}>{t(STATUS_KEY[item.status])}</span>
       </div>
       <div style={bodyStyle}>
@@ -1128,7 +1134,7 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
   // and its link opens the box the blocker itself names. One line alone, and only where such a section would otherwise
   // come first: every other missing detail stands in the list of checks just below, as before.
   const missingFirst: { key: string; text: string; act?: () => void }[] = (gateText === undefined || openPoints.length === 0 ? [] : blocked
-    .filter((item) => MISSING_DETAIL_FIRST.includes(item.id))
+    .filter((item) => MISSING_DETAIL_FIRST.includes(item.id) && item.detail[0] !== CHEQUE_COMPARE)
     .map((item): { key: string; text: string; act?: () => void } => {
       const repair = repairsOf(item, blocksDetail)[0];
       return { key: `missing:${item.id}`, text: gateText(item.id),
@@ -1265,7 +1271,7 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
           if (!rich) {
             return (
               <li key={item.id} style={blockerItemStyle}>
-                <span className="check-verdict__blocker" style={blockerNameStyle}>{t(checkName(item.id))}</span>
+                <span className="check-verdict__blocker" style={blockerNameStyle}>{t(rowName(item))}</span>
                 {repairButtons}
               </li>
             );
@@ -1276,7 +1282,7 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
                 <span style={{ display: 'inline-flex', color: 'var(--danger)' }}>
                   <Icon name="circle-x" size={18} />
                 </span>
-                <span className="check-verdict__blocker" style={blockerNameStyle}>{t(checkName(item.id))}</span>
+                <span className="check-verdict__blocker" style={blockerNameStyle}>{t(rowName(item))}</span>
                 <span className="export-check-status" style={{ ...statusStyle, color: 'var(--danger)' }}>
                   {t(STATUS_KEY.block)}
                 </span>
@@ -1313,7 +1319,8 @@ export const SAID_IN_VERDICT: readonly ExportGateItemId[] = [
 
 /**
  * The blocked checks that stop the download because a required detail or date is missing. The verdict names them
- * before any stale or unapproved section, each a link to the box it names.
+ * before any stale or unapproved section, each a link to the box it names. The comparison of a cheque notice is no
+ * missing detail: a section drafted again would end it, so the sections come first.
  */
 export const MISSING_DETAIL_FIRST: readonly ExportGateItemId[] = [
   'details_missing', 'filed_under_missing', 'required_answer_missing', 'required_date_missing',

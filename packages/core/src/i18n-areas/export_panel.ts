@@ -79,6 +79,7 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.check.cheque_demand_missing': { en: 'Demand for payment within 15 days', hi: '15 दिन के भीतर भुगतान की माँग' },
   // translator: check
   'export_panel.check.cheque_demand_unclear': { en: 'Demand for payment within 15 days (check)', hi: '15 दिन के भीतर भुगतान की माँग (जाँचें)' },
+  'export_panel.check.cheque_compare': { en: 'Cheque amount and the demand', hi: 'चेक की राशि और माँग' }, // translator: check
   'export_panel.check.cheque_demand_amount': { en: 'Amount demanded equals the cheque amount', hi: 'माँगी गई राशि चेक की राशि के बराबर' },
   // translator: check
   'export_panel.check.notice_side_words': { en: 'Words for the two sides of the notice', hi: 'नोटिस के दोनों पक्षों के शब्द' },
@@ -92,8 +93,8 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.action.open_demand_days': { en: 'Go to the paragraph that names the 15 days', hi: '15 दिन वाले अनुच्छेद पर जाएँ' }, // translator: check
   'export_panel.action.open_notice_body': { en: 'Open the notice body', hi: 'नोटिस का मुख्य भाग खोलें' }, // translator: check
   'export_panel.action.open_paragraph': { en: 'Go to the paragraph', hi: 'अनुच्छेद पर जाएँ' }, // translator: check
-  'export_panel.message.cheque_demand_stop': { en: 'The cheque amount is Rs. {cheque}. The notice says: “{demand}” A notice may be invalid if it does not demand the exact cheque amount. Compare the two. Then correct the demand, or confirm it under the notice text in Draft.', hi: 'चेक की राशि रु. {cheque} है। नोटिस में लिखा है: “{demand}” यदि नोटिस में ठीक चेक की राशि की माँग न हो, तो नोटिस अमान्य हो सकता है। दोनों का मिलान करें। फिर माँग सुधारें, या ड्राफ़्ट में नोटिस के पाठ के नीचे पुष्टि करें।' }, // translator: check
-  'export_panel.message.cheque_demand_confirmed': { en: 'You confirmed that the demand asks for exactly the cheque amount of Rs. {cheque}, or for the balance after a part payment endorsed on the cheque.', hi: 'आपने पुष्टि की है कि माँग ठीक चेक की राशि रु. {cheque} की है, या चेक पर दर्ज आंशिक भुगतान के बाद की शेष राशि की।' }, // translator: check
+  'export_panel.message.cheque_demand_stop': { en: 'The cheque amount is Rs. {cheque}. Compare it with the demand, then tick the confirmation beside the notice text in Draft. A notice may be invalid if it does not demand the exact cheque amount.', hi: 'चेक की राशि रु. {cheque} है। माँग से इसका मिलान करें, फिर मसौदे में नोटिस के पाठ के पास दी गई पुष्टि पर निशान लगाएँ। यदि नोटिस में ठीक चेक की राशि की माँग न हो, तो नोटिस अमान्य हो सकता है।' }, // translator: check
+  'export_panel.message.cheque_demand_confirmed': { en: 'You confirmed that you compared the demand with the cheque amount of Rs. {cheque}. A change in the notice text or in the cheque amount asks again.', hi: 'आपने पुष्टि की है कि आपने माँग का चेक की राशि रु. {cheque} से मिलान किया है। नोटिस का पाठ या चेक की राशि बदलने पर फिर पूछा जाएगा।' }, // translator: check
   'export_panel.message.cheque_demand_other': { en: 'The demand paragraph names Rs. {other} while the cheque amount is Rs. {cheque}.', hi: 'माँग वाले अनुच्छेद में रु. {other} लिखा है, जबकि चेक की राशि रु. {cheque} है।' }, // translator: check
   'export_panel.check.registry_defects': { en: 'Registry checklist', hi: 'रजिस्ट्री जाँच सूची' },
   'export_panel.check.doctype_unknown': { en: 'Document type', hi: 'दस्तावेज़ का प्रकार' },

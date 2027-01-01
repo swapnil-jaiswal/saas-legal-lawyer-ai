@@ -73,7 +73,7 @@ describe('a blocked case details row caused by the affidavit opening blanks lead
 })
 
 describe('the section 138 amount warning links to the two boxes it names', () => {
-  it('opens the Questions step with the keyboard in the cheque amount box', async () => {
+  it('opens the tick beside the notice text, then the cheque amount box with the keyboard in it', async () => {
     const pane = document.createElement('div')
     pane.id = 'step-questions'
     pane.innerHTML = '<label for="q1-cheque_amount">The amount of the cheque</label>'
@@ -83,15 +83,14 @@ describe('the section 138 amount warning links to the two boxes it names', () =>
     document.body.appendChild(pane)
     const onRepair = vi.fn()
     const gate: ExportGate = { canExport: false, blockedBy: ['cheque_demand_amount'], items: [{ id: 'cheque_demand_amount',
-      status: 'block', detail: ['Cheque amount: 5000', 'Amount demanded: 5500'] }] }
+      status: 'block', detail: ['cheque_compare', '5,000'] }] }
     render(<ExportVerdict gate={gate} onRepair={onRepair} />)
-    const [questions, draft] = screen.getAllByRole('button', { name: /^Repair in/ })
-    await userEvent.click(questions!)
-    expect(onRepair.mock.calls[0]).toEqual(['entry', undefined, 'q1-cheque_amount'])
-    expect(document.activeElement).toBe(document.getElementById('q1-cheque_amount'))
-    // The second place is the demand in the notice text.
+    const [draft, questions] = screen.getAllByRole('button', { name: /^Repair in/ })
     await userEvent.click(draft!)
-    expect(onRepair.mock.calls[1]).toEqual(['sections', undefined, undefined, 'section:notice_body'])
+    expect(onRepair.mock.calls[0]).toEqual(['sections', undefined, undefined, 'section:notice_body'])
+    await userEvent.click(questions!)
+    expect(onRepair.mock.calls[1]).toEqual(['entry', undefined, 'q1-cheque_amount'])
+    expect(document.activeElement).toBe(document.getElementById('q1-cheque_amount'))
     pane.remove()
   })
 })

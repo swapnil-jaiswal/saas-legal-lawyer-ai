@@ -36,8 +36,8 @@ import { paragraphPrints, printsAfterCleanup } from './paragraphPrints';
 import { deponentEntry, deponentOnRegister, deponentOnRegisterFor, earlierPetitionNoneConflictDetail, earlierPetitionNothingStated, earlierPetitionQuestion, earlierPetitionStatement } from './filingChoices';
 import { counterAffidavitVerificationWarnings } from './counterAffidavitCheck';
 import { requiredDateKind } from './doctypes';
-import { chequeDemandCheck, chequeDemandConfirmed } from './chequeSum';
-import { amountText, demandAmountBlank, demandState, DEMAND_AMOUNT_BLANK, isBlankAppDemand, markedFigures, toAsciiDigits } from './noticeDemand';
+import { CHEQUE_COMPARE, CHEQUE_COMPARED, chequeDemandCheck, chequeDemandConfirmed } from './chequeSum';
+import { amountText, demandAmountBlank, demandState, DEMAND_AMOUNT_BLANK, isBlankAppDemand, markedFigures } from './noticeDemand';
 import { chequeDemand as typedChequeDemand, readAmount, readAmountLegacy } from './amountWords';
 import { UI_CATALOGUE } from './i18n';
 import { partySideReport } from './partySides';
@@ -89,32 +89,18 @@ const lacksBasis = (m: MatterBodyV1, paragraph: Paragraph): boolean => basisOf(m
 // there is nothing to compare yet, so the check says Nothing entered, never Pass.
 const AMOUNT_DEMAND_NOTE = (): string => UI_CATALOGUE['export_panel.detail.amount_check_demand']?.en
   ?? 'Check the amount in the demand yourself';
-// The check of a new draft's notice body: it passes only a demand that is certainly the cheque amount. Any other
-// demand holds the download until the advocate confirms, for exactly this text and this cheque amount, that the two
-// were compared: then it is a warning. A demanded amount typed in its box that differs is a warning as well.
-const newBodyChequeDemand = (m: MatterBodyV1, paragraphs: readonly string[]): { status: 'pass' | 'warn' | 'block' | 'empty'; detail: readonly string[] } => {
-  const raw = (key: string): string => {
-    const value = docAnswerOf(m.docAnswers, key)
-    return typeof value === 'string' ? value.trim() : ''
-  }
+// The check of a new draft's notice body: the app never says that the demand is right. The download waits until the
+// advocate confirms, for exactly this text and this cheque amount, that the two were compared; after that the row stays
+// as a warning. A clearly different sum is named in both.
+const newBodyChequeDemand = (m: MatterBodyV1, paragraphs: readonly string[]): { status: 'warn' | 'block' | 'empty'; detail: readonly string[] } => {
   // An empty cheque amount is stopped once by the required answer, naming the amount of the cheque; the amount
   // check then says nothing was entered, never Pass. An old draft never reaches this check.
-  if (raw('cheque_amount') === '') return { status: 'empty', detail: [] };
+  const typed = docAnswerOf(m.docAnswers, 'cheque_amount')
+  if (typeof typed !== 'string' || typed.trim() === '') return { status: 'empty', detail: [] };
   const check = chequeDemandCheck(m, paragraphs)
   if (check === null) return { status: 'warn', detail: [AMOUNT_DEMAND_NOTE()] };
-  if (check.status === 'ask') {
-    return chequeDemandConfirmed(m, check) ? { status: 'warn', detail: [] } : { status: 'block', detail: [check.cheque, check.demand] };
-  }
-  const demandRaw = raw('demand_amount')
-  if (demandRaw !== '') {
-    const cheque = readAmount(toAsciiDigits(raw('cheque_amount')))
-    const demanded = readAmount(toAsciiDigits(demandRaw))
-    if (!demanded.complete || demanded.value === null) return { status: 'warn', detail: [AMOUNT_DEMAND_NOTE()] };
-    if (cheque.value === null || Math.round(demanded.value * 100) !== Math.round(cheque.value * 100)) {
-      return { status: 'warn', detail: [amountText(raw('cheque_amount')), amountText(demandRaw)] };
-    }
-  }
-  return { status: 'pass', detail: [] };
+  const sums = check.other === null ? [check.cheque] : [check.cheque, check.other]
+  return chequeDemandConfirmed(m, check) ? { status: 'warn', detail: [CHEQUE_COMPARED, ...sums] } : { status: 'block', detail: [CHEQUE_COMPARE, ...sums] };
 };
 // The check of the notice body: an old draft keeps the check it shipped with (one marked figure anywhere in the body
 // compared with the typed cheque amount, a notice with no marked figure read from its typed answers, and with
