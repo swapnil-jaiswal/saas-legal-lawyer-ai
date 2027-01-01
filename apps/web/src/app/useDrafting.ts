@@ -257,6 +257,29 @@ const sameBatchWordsOnly = (a: string, b: string): boolean => {
   return left !== null && left === wordsOnly(b);
 };
 
+/**
+ * The context entries of the body built now that the listed body did not hold; null when either body cannot be
+ * read (no JSON object, or a context that is not a list). Their words are text the advocate was not shown there.
+ */
+const addedContextEntries = (builtJson: string, listedJson: string): unknown[] | null => {
+  const contextOf = (json: string): unknown[] | null => {
+    try {
+      const parsed: unknown = JSON.parse(json);
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
+      const context = (parsed as Record<string, unknown>).context;
+      if (context === undefined) return [];
+      return Array.isArray(context) ? context : null;
+    } catch {
+      return null;
+    }
+  };
+  const had = contextOf(listedJson);
+  const now = contextOf(builtJson);
+  if (had === null || now === null) return null;
+  const before = new Set(had.map((entry) => JSON.stringify(entry)));
+  return now.filter((entry) => !before.has(JSON.stringify(entry)));
+};
+
 const BATCH_WARNING_KEYS: Record<string, string> = {
   phone: 'masking.warning.phone',
   aadhaar_like: 'masking.warning.aadhaar_like',
@@ -1569,10 +1592,26 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
             : now !== null && (now.rev !== before.rev || now.text !== before.text);
         });
         if (listed !== undefined && !contextEdited && sameBatchWordsOnly(built.preview.json, listed.json)) {
-          const listedWarnings = warningsOf(latest.current, listed.json);
+          // What the advocate saw in the list: the warnings stored on the item, never worked out again from the
+          // present matter, which may hold another number or name under the same fixed sentence.
+          const listedWarnings = b.items.find((item) => item.sectionId === sectionId)?.warnings ?? [];
           const newWarnings = warningsOf(latest.current, built.preview.json);
           const newWarning = newWarnings.some((one) => !listedWarnings.includes(one));
           const tickedListed = listedWarnings.length === 0 || b.ticks.get(sectionId) === batchBodyKey(listed.json);
+          // A warning from the words of the context entries the listed request did not hold pauses the run before
+          // anything is sent, whatever was ticked: those words are new to the advocate. A warning the warnings give
+          // for an empty body does not come from these words and is left out.
+          const added = addedContextEntries(built.preview.json, listed.json);
+          const emptyWarnings = added === null ? [] : warningsOf(latest.current, JSON.stringify({ context: [] }));
+          // A body that cannot be read pauses too: a marker no warning can carry.
+          const addedWarnings = added === null ? ['<unreadable body>']
+            : added.length === 0 ? []
+            : warningsOf(latest.current, JSON.stringify({ context: added }));
+          if (addedWarnings.some((one) => !emptyWarnings.includes(one))) {
+            stopWith(t('sections.draft_all.check_note'), true, 'paused');
+            showPreviewRef.current(sectionId, null);
+            return;
+          }
           if (!newWarning && tickedListed) {
             // Only the run's own text moved the context and nothing else changed: go on, and list the body really sent.
             b.items = b.items.map((item) => item.sectionId !== sectionId ? item : {
