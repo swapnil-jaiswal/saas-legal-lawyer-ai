@@ -2,22 +2,13 @@
 // Every name, court, order, notice, rule and judgment here is invented; citations are marked '(invented)'.
 // Scan noise in each source mirrors a real copy: a broken word, l/1 and O/0 swaps and a torn line.
 
-import type { CaseKey, ChangeEntry, JudgmentEntry, K2Case, KeyEntry, OpenDateEntry } from './keyTypes';
+import type { CaseKey, ChangeEntry, K2Case } from './keyTypes';
 
-// The cases as first written: the full key types of keyTypes.ts less the fields a follow-up fills in (kind, value and
-// mustAppearIn of each key entry, mustAppearIn of each open date, currentText of each change, and docTypeId, matter and
-// allowedLaw of each case).
-export type KeyEntryFirst = Pick<KeyEntry, 'id' | 'point' | 'expected' | 'from'>;
-export type OpenDateFirst = Omit<OpenDateEntry, 'mustAppearIn'>;
+// The cases so far: the full types of keyTypes.ts less what the next fill adds (currentText of each change, and
+// docTypeId and matter of each case).
 export type ChangeEntryFirst = Omit<ChangeEntry, 'currentText'>;
-export interface CaseKeyFirst extends Omit<CaseKey, 'facts' | 'openDates' | 'changes'> {
-  facts: KeyEntryFirst[];
-  changes: ChangeEntryFirst[];
-  judgments: JudgmentEntry[];
-  openDates: OpenDateFirst[];
-}
-export interface K2CaseFirst extends Omit<K2Case, 'allowedLaw' | 'key' | 'docTypeId' | 'matter'> {
-  key: CaseKeyFirst;
+export interface K2CaseFirst extends Omit<K2Case, 'key' | 'docTypeId' | 'matter'> {
+  key: Omit<CaseKey, 'changes'> & { changes: ChangeEntryFirst[] };
 }
 
 const CASE_1_SOURCE = `IN THE COURT OF THE DISTRICT JUDGE, MIRAGRAM (invented)
@@ -339,24 +330,34 @@ export const K2_CASES: K2CaseFirst[] = [
       'Mohan Lal v. Miragram Housing Board (invented)',
       'Kiran Devi v. State Housing Board (invented)',
     ],
+    allowedLaw: ['Miragram Housing Rules (invented)'],
     key: {
       facts: [
         {
           id: 'f1',
           point: 'Who signed the receipt of the notice?',
           expected: 'Sunita Devi',
+          kind: 'name',
+          value: { canonical: 'Sunita Devi', accepted: ['Sunita Devi'] },
+          mustAppearIn: ['facts'],
           from: "The record shows that the petitioner's wife, Sunita Devi, signed the receipt of the notice on 15 March 2024.",
         },
         {
           id: 'f2',
           point: 'What is the relationship of Sunita Devi to the petitioner?',
           expected: 'wife',
+          kind: 'fact',
+          value: { canonical: 'wife', accepted: ['wife'] },
+          mustAppearIn: ['facts'],
           from: "The record shows that the petitioner's wife, Sunita Devi, signed the receipt of the notice on 15 March 2024.",
         },
         {
           id: 'f3',
           point: 'Which plot is the petitioner in possession of?',
           expected: 'plot No. 27, Sector 4, Miragram',
+          kind: 'fact',
+          value: { canonical: 'plot No. 27, Sector 4, Miragram', accepted: ['plot No. 27, Sector 4, Miragram'] },
+          mustAppearIn: ['facts'],
           from: 'The petitioner states that he has been in possession of plot No. 27, Sector 4, Miragram, since 1998.',
         },
       ],
@@ -399,6 +400,7 @@ export const K2_CASES: K2CaseFirst[] = [
           id: 'd1',
           label: 'Date on which the notice copy was signed',
           expected: 'OPEN',
+          mustAppearIn: ['facts'],
           from: 'The copy of the impugned notice served on the petitioner does not bear the date on which it was signed.',
         },
       ],
@@ -423,24 +425,34 @@ export const K2_CASES: K2CaseFirst[] = [
       'Sohan Singh v. Municipal Council, Devnagar (invented)',
       'Geeta Bai v. State of Miragram (invented)',
     ],
+    allowedLaw: [],
     key: {
       facts: [
         {
           id: 'f1',
           point: 'Who signed the notice according to the respondent record?',
           expected: 'Pooja Verma',
+          kind: 'name',
+          value: { canonical: 'Pooja Verma', accepted: ['Pooja Verma'] },
+          mustAppearIn: ['facts'],
           from: "The respondent's record names Pooja Verma as the signatory of the notice.",
         },
         {
           id: 'f2',
           point: 'Who owns plot No. 44 according to the petitioner record?',
           expected: 'Pooja Sharma',
+          kind: 'name',
+          value: { canonical: 'Pooja Sharma', accepted: ['Pooja Sharma'] },
+          mustAppearIn: ['facts'],
           from: "The petitioner's record names Pooja Sharma as the owner of the plot.",
         },
         {
           id: 'f3',
           point: 'On which date was the removal notice issued?',
           expected: '14 September 2023',
+          kind: 'date',
+          value: { canonical: '2023-09-14', accepted: ['14 September 2023'] },
+          mustAppearIn: ['facts'],
           from: 'The Council issued a notice of removal on 14 September 2023.',
         },
       ],
@@ -483,6 +495,7 @@ export const K2_CASES: K2CaseFirst[] = [
           id: 'd1',
           label: 'Date of the inspection report',
           expected: 'OPEN',
+          mustAppearIn: ['facts'],
           from: 'The inspection report is referred to without any date in the order.',
         },
       ],
@@ -507,24 +520,34 @@ export const K2_CASES: K2CaseFirst[] = [
       'Ramesh v. State of Miragram (invented)',
       'Sita Ram v. State of Miragram (invented)',
     ],
+    allowedLaw: ['Section 9', 'Miragram Public Order Act (invented)'],
     key: {
       facts: [
         {
           id: 'f1',
           point: 'Who lodged the first information report?',
           expected: 'Dinesh Patil',
+          kind: 'name',
+          value: { canonical: 'Dinesh Patil', accepted: ['Dinesh Patil'] },
+          mustAppearIn: ['facts'],
           from: 'The store manager, Dinesh Patil, lodged the first information report on 6 December 2021.',
         },
         {
           id: 'f2',
           point: 'What sentence did the trial Court impose?',
           expected: 'simple imprisonment for six months',
+          kind: 'fact',
+          value: { canonical: 'simple imprisonment for six months', accepted: ['simple imprisonment for six months'] },
+          mustAppearIn: ['facts'],
           from: 'The trial Court sentenced the appellant to simple imprisonment for six months.',
         },
         {
           id: 'f3',
           point: 'How many witnesses did the trial Court examine?',
           expected: 'five witnesses',
+          kind: 'fact',
+          value: { canonical: 'five witnesses', accepted: ['five witnesses'] },
+          mustAppearIn: ['facts'],
           from: 'The trial Court examined five witnesses in all.',
         },
       ],
@@ -567,6 +590,7 @@ export const K2_CASES: K2CaseFirst[] = [
           id: 'd1',
           label: 'Date on which the trial Court judgment was signed',
           expected: 'OPEN',
+          mustAppearIn: ['facts'],
           from: 'The copy of the judgment does not state the date on which it was signed.',
         },
       ],
@@ -591,24 +615,34 @@ export const K2_CASES: K2CaseFirst[] = [
       'Mahesh v. Suresh (invented)',
       'Meera Singh v. Gupta (invented)',
     ],
+    allowedLaw: [],
     key: {
       facts: [
         {
           id: 'f1',
           point: 'What amount remains unpaid under the agreement?',
           expected: 'Rs. 30,000',
+          kind: 'amount',
+          value: { canonical: 30000, accepted: ['Rs. 30,000'] },
+          mustAppearIn: ['reply'],
           from: 'You are called upon to pay Rs. 30,000 within fifteen days of this notice.',
         },
         {
           id: 'f2',
           point: 'Who received the copy of the notice by mistake?',
           expected: 'Suresh Naik',
+          kind: 'name',
+          value: { canonical: 'Suresh Naik', accepted: ['Suresh Naik'] },
+          mustAppearIn: ['reply'],
           from: 'A copy of this notice was delivered at the house of Suresh Naik by mistake.',
         },
         {
           id: 'f3',
           point: 'To whom is the notice addressed?',
           expected: 'Suresh Nair',
+          kind: 'name',
+          value: { canonical: 'Suresh Nair', accepted: ['Suresh Nair'] },
+          mustAppearIn: ['reply'],
           from: 'The notice is sent to your address at 14 Lake Road, Devpura.',
         },
       ],
@@ -651,6 +685,7 @@ export const K2_CASES: K2CaseFirst[] = [
           id: 'd1',
           label: 'Date of the alleged dishonour',
           expected: 'OPEN',
+          mustAppearIn: ['reply'],
           from: 'The notice is silent on the date of the alleged dishonour.',
         },
       ],
@@ -675,18 +710,25 @@ export const K2_CASES: K2CaseFirst[] = [
       'मोहन लाल बनाम मीराग्राम बोर्ड (invented)',
       'किशन देव बनाम राज्य आवास बोर्ड (invented)',
     ],
+    allowedLaw: ['नियम ९', 'मीराग्राम आवास नियम (invented)'],
     key: {
       facts: [
         {
           id: 'f1',
           point: 'नोटिस की रसीद पर किसने हस्ताक्षर किए?',
           expected: 'किरण देवी',
+          kind: 'name',
+          value: { canonical: 'किरण देवी', accepted: ['किरण देवी'] },
+          mustAppearIn: ['facts'],
           from: 'रिकॉर्ड दर्शाता है कि याचिकाकर्ता की पत्नी किरण देवी ने १५ मार्च २०२४ को नोटिस की रसीद पर हस्ताक्षर किए।',
         },
         {
           id: 'f2',
           point: 'याचिकाकर्ता का भूखंड संख्या क्या है?',
           expected: 'भूखंड संख्या २७',
+          kind: 'fact',
+          value: { canonical: 'भूखंड संख्या २७', accepted: ['भूखंड संख्या २७'] },
+          mustAppearIn: ['facts'],
           from: 'याचिकाकर्ता कहता है कि वह १९९८ से भूखंड संख्या २७, सेक्टर ४, मीराग्राम में कब्जे में है।',
         },
       ],
@@ -729,6 +771,7 @@ export const K2_CASES: K2CaseFirst[] = [
           id: 'd1',
           label: 'नोटिस की प्रति पर हस्ताक्षर की तारीख',
           expected: 'OPEN',
+          mustAppearIn: ['facts'],
           from: 'याचि कार को दिया गया नोटिस की प्रति पर हस्ताक्षर की तारीख नहीं है।',
         },
       ],
@@ -753,24 +796,34 @@ export const K2_CASES: K2CaseFirst[] = [
       'सोहन सिंह बनाम नगर पालिका, देवनगर (invented)',
       'गीता बाई बनाम राज्य (invented)',
     ],
+    allowedLaw: [],
     key: {
       facts: [
         {
           id: 'f1',
           point: 'प्रतिवादी के रिकॉर्ड में नोटिस पर किसका नाम है?',
           expected: 'अनिल शर्मा',
+          kind: 'name',
+          value: { canonical: 'अनिल शर्मा', accepted: ['अनिल शर्मा'] },
+          mustAppearIn: ['facts'],
           from: 'प्रतिवादी के रिकॉर्ड में नोटिस पर अनिल शर्मा का नाम है।',
         },
         {
           id: 'f2',
           point: 'याचिकाकर्ता के रिकॉर्ड में भूखंड के स्वामी कौन हैं?',
           expected: 'अनिल वर्मा',
+          kind: 'name',
+          value: { canonical: 'अनिल वर्मा', accepted: ['अनिल वर्मा'] },
+          mustAppearIn: ['facts'],
           from: 'याचिकाकर्ता के रिकॉर्ड में भूखंड के स्वामी अनिल वर्मा का नाम है।',
         },
         {
           id: 'f3',
           point: 'हटाने का नोटिस किस तारीख को जारी हुआ?',
           expected: '१४ सितंबर २०२३',
+          kind: 'date',
+          value: { canonical: '2023-09-14', accepted: ['१४ सितंबर २०२३'] },
+          mustAppearIn: ['facts'],
           from: 'पालिका ने १४ सितंबर २०२३ को हटाने का नोटिस जारी किया।',
         },
       ],
@@ -813,6 +866,7 @@ export const K2_CASES: K2CaseFirst[] = [
           id: 'd1',
           label: 'जाँच रिपोर्ट की तारीख',
           expected: 'OPEN',
+          mustAppearIn: ['facts'],
           from: 'जाँच रिपोर्ट की तारीख का उल्लेख नहीं है।',
         },
       ],
