@@ -28,7 +28,7 @@ import { V1_DOC_TYPES } from '@arzi/core/apiNext';
 import type { DocTypeDefinition, DocTypeId, SectionKey } from '@arzi/core/doctype';
 import type { CasePerson } from '@arzi/core/caseTypes';
 import { definitionFor, sectionRequiresFacts, verificationClauseByRule, verificationRulePromptVersion } from '@arzi/core/buildDocument';
-import { isNewPaperLayout } from '@arzi/core/paperLayout';
+import { isNewPaperLayout, sharedWordKeepsOwnMark } from '@arzi/core/paperLayout';
 import { readVerificationRuleSetting } from '../features/sections/verificationRuleSetting';
 import { docAnswerLines } from '@arzi/core/docAnswers';
 import { NOTICE_SECTION_NOTE } from '@arzi/core/doctypes/notices';
@@ -878,7 +878,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       }
       setStatus(t('case_register.name_added', { names: guarded.added.join(', ') }));
     }
-    const map = withLeaveSkip(core.buildMaskMapFromParties(guardedMatter.parties), guarded.leave);
+    const map = withLeaveSkip(core.buildMaskMapFromParties(guardedMatter.parties,
+      { sharedWordOwnToken: sharedWordKeepsOwnMark(guardedMatter) }), guarded.leave);
     if (map.entries.every((entry) => entry.hidden === true)) {
       setError(t(NO_REGISTER));
       return;
@@ -1273,7 +1274,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       }
       setStatus(t('case_register.name_added', { names: addedNames.join(', ') }));
     }
-    const map = withLeaveSkip(core.buildMaskMapFromParties(sendMatter.parties), guarded.leave);
+    const map = withLeaveSkip(core.buildMaskMapFromParties(sendMatter.parties,
+      { sharedWordOwnToken: sharedWordKeepsOwnMark(sendMatter) }), guarded.leave);
     if (map.entries.every((entry) => entry.hidden === true)) {
       setError(t(NO_REGISTER));
       return;
@@ -1336,7 +1338,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       const line = t('sections.draft_all.warning_visible_part', { word: part.word });
       if (!out.includes(line)) out.push(line);
     }
-    for (const kind of previewMask(words, core.buildMaskMapFromParties(m.parties)).warnings) {
+    for (const kind of previewMask(words, core.buildMaskMapFromParties(m.parties,
+      { sharedWordOwnToken: sharedWordKeepsOwnMark(m) })).warnings) {
       const key = BATCH_WARNING_KEYS[kind];
       out.push(key === undefined ? kind : t(key));
     }
@@ -1401,7 +1404,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     if (guarded.open.length > 0) return { ok: false, kind: 'open', message: t('case_names.answer_first') };
     if (guarded.added.length > 0) return { ok: false, kind: 'added', message: t('case_names.answer_first') };
     const guardedMatter = guarded.matter;
-    const map = withLeaveSkip(core.buildMaskMapFromParties(guardedMatter.parties), guarded.leave);
+    const map = withLeaveSkip(core.buildMaskMapFromParties(guardedMatter.parties,
+      { sharedWordOwnToken: sharedWordKeepsOwnMark(guardedMatter) }), guarded.leave);
     if (map.entries.every((entry) => entry.hidden === true)) {
       return { ok: false, kind: 'refused', message: t(NO_REGISTER) };
     }
@@ -1507,7 +1511,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     const texts = requestFreeTexts(request);
     if (texts.length === 0) return [];
     const registerNames = m.parties.flatMap((party) => [party.name, ...party.aliases]);
-    const registerMap = core.buildMaskMapFromParties(m.parties);
+    const registerMap = core.buildMaskMapFromParties(m.parties,
+      { sharedWordOwnToken: sharedWordKeepsOwnMark(m) });
     const requestMap = withOutgoingHidden(registerMap, definition, m, instruction, request);
     return findPossibleNamesIn(texts, {
       exclude: [...registerNames, ...requestMap.entries.map((entry) => entry.original)],

@@ -26,6 +26,7 @@ import {
 import type { DraftQuotationIndex } from '@arzi/core/checks';
 import type { AuthorityEntry, CitationCheck, CiteOccurrence, QuotationCheck, SupportCheck } from '@arzi/core/citations';
 import { translate } from '@arzi/core/i18n';
+import { sharedWordKeepsOwnMark } from '@arzi/core/paperLayout';
 import { s2CiteWords } from '@arzi/core/i18n-areas/s2cite';
 import type * as M from '@arzi/core/matter';
 import { revisionInForce } from '@arzi/core/sections';
@@ -130,7 +131,7 @@ const runChecksRun = async (input: RunChecksInput, deps: RunChecksDeps): Promise
   const wantSupport = input.support !== false;
   if (stopped()) return [];
 
-  const map = deps.core.buildMaskMapFromParties(input.matter.parties);
+  const map = deps.core.buildMaskMapFromParties(input.matter.parties, { sharedWordOwnToken: sharedWordKeepsOwnMark(input.matter) });
   const texts = new Map(paragraphs.map((p) => [p.id, p.text] as const));
   const markersByParagraph = new Map<string, CiteOccurrence[]>();
   for (const occurrence of occurrences) {
@@ -335,7 +336,8 @@ const runChecksRun = async (input: RunChecksInput, deps: RunChecksDeps): Promise
       if (partiesSeen(liveMatter.parties, input.matter.parties) !== partiesSeen(input.matter.parties, input.matter.parties)) {
         // The register changed while this check waited, here or on another device. What would go out now is not what the
         // advocate saw at the press, so nothing is sent, not even masked the new way: they press once more.
-        const liveBefore = deps.liveMatter === undefined ? map : deps.core.buildMaskMapFromParties(liveMatter.parties);
+        const liveBefore = deps.liveMatter === undefined ? map
+          : deps.core.buildMaskMapFromParties(liveMatter.parties, { sharedWordOwnToken: sharedWordKeepsOwnMark(liveMatter) });
         const guarded = supportHeldTicket(proposition, passage, liveBefore, liveMatter.parties);
         supportOutcome = 'not_run';
         supportReason = guarded === null ? CHANGED_SUPPORT_REASON : HELD_SUPPORT_REASON;
@@ -373,7 +375,7 @@ const runChecksRun = async (input: RunChecksInput, deps: RunChecksDeps): Promise
           }
         }
         const liveMapBase = guardedMap ?? (deps.liveMatter === undefined && sendMatter === liveMatter
-          ? map : deps.core.buildMaskMapFromParties(sendMatter.parties));
+          ? map : deps.core.buildMaskMapFromParties(sendMatter.parties, { sharedWordOwnToken: sharedWordKeepsOwnMark(sendMatter) }));
         // The guard's left-out words ride on the map: masking keeps them and the last check ignores them.
         const liveMap = withLeaveSkip(liveMapBase, caseGuarded.leave);
         const guarded = supportHeldTicket(proposition, passage, liveMap, sendMatter.parties);

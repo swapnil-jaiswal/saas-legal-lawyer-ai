@@ -2,7 +2,7 @@ import type { IsoDateTime } from '@arzi/core/types';
 import type * as M from '@arzi/core/matter';
 import { definitionFor, sectionRequiresFacts } from '@arzi/core/buildDocument';
 import { docAnswerLines } from '@arzi/core/docAnswers';
-import { isNewPaperLayout } from '@arzi/core/paperLayout';
+import { isNewPaperLayout, sharedWordKeepsOwnMark } from '@arzi/core/paperLayout';
 import type { DocTypeDefinition } from '@arzi/core/doctype';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { promptMatterFreeTexts, revisionInForce, toPromptMatter } from '@arzi/core/sections';
@@ -90,7 +90,7 @@ export const runSection: RunSection = async (input, deps) => {
   const definition = definitionFor(draftType);
 
   // An empty register means no name can be masked, so the call is refused before anything is built.
-  const registerMap = core.buildMaskMapFromParties(matter.parties);
+  const registerMap = core.buildMaskMapFromParties(matter.parties, { sharedWordOwnToken: sharedWordKeepsOwnMark(matter) });
   if (registerMap.entries.every((entry) => entry.hidden === true)) return failed('unmasked_name', NO_REGISTER, false);
   // A section its definition marks as needing a fact is refused before anything is sent when the matter holds no
   // confirmed fact (a date the advocate typed in this type's date fields stands as one). A section that needs none
