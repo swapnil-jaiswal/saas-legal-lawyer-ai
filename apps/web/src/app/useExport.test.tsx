@@ -6,6 +6,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ExportGate } from '@arzi/core/export'
 import type { CaseDocument, ExportWarning } from '@arzi/core/document'
+import type { MatterBodyV1, Paragraph, Party, SectionDraft, SectionId } from '@arzi/core/matter'
+import { UI_CATALOGUE } from '@arzi/core/i18n'
 import { emptyMatter } from '@arzi/core/matterOps'
 import { messageFor } from '@arzi/core/messages'
 import { exportGate } from '@arzi/core/exportGate'
@@ -207,7 +209,7 @@ describe('the gate of a document type other than petition', () => {
     expect(detail(result.current.gate.items, 'sections_missing')).toEqual(['notice_subject', 'notice_body']);
     // The named sender and addressee and the notice date block every notice. A new section 106 notice starts with its
     // Filed under line filled in, so that one does not hold the file.
-    expect(result.current.gate.blockedBy).toEqual(['details_missing', 'required_date_missing']);
+    expect(result.current.gate.blockedBy).toEqual(['details_missing', 'required_date_missing', 'sections_missing']);
     expect(result.current.gate.canExport).toBe(false);
   });
 
@@ -218,7 +220,7 @@ describe('the gate of a document type other than petition', () => {
     // court and bench lines are filled, the filed-under provision is given, its required dates are given and both
     // its sides are named. An empty appeal therefore cannot export yet.
     expect(result.current.gate.blockedBy).toEqual(['impugned_order_missing', 'appeal_particulars', 'details_missing',
-      'filed_under_missing', 'required_date_missing', 'party_side_missing']);
+      'filed_under_missing', 'required_date_missing', 'party_side_missing', 'sections_missing']);
     expect(result.current.gate.canExport).toBe(false);
   });
 
@@ -276,5 +278,99 @@ describe('the impugned annexure message of an appeal with an empty annexure list
       expect(hi, documentId).toContain('“आक्षेपित आदेश”');
       expect(hi, documentId).not.toContain('“आक्षेपित डिक्री”');
     }
+  });
+});
+
+describe('the case details row when the affidavit opening line prints blanks', () => {
+  // The real gate and the real template data; only the document build and the browser save are stubbed.
+  const steps = (): Parameters<RunExport>[1] => ({
+    gate: exportGate,
+    buildDocument: () => ({ kind: 'case-document', sections: [], warnings: [] } as unknown as CaseDocument),
+    parts: () => new Map(),
+    write: () => new Uint8Array([1, 2, 3]),
+    save: vi.fn(),
+  });
+  const party = (id: string, role: 'petitioner' | 'respondent', order: number, name: string): Party =>
+    ({ id, role, order, name, aliases: [], description: '' });
+  const paragraph = (id: string, text: string): Paragraph =>
+    ({ id, text, factIds: [], basis: 'records' });
+  const section = (sectionId: SectionId, paragraphs: Paragraph[]): SectionDraft => ({
+    sectionId, status: 'approved', currentRev: 1, staleBecause: null,
+    revisions: [{ rev: 1, createdAt: NOW, instruction: null, model: null, promptVersion: null, paragraphs }],
+  });
+  const counterWithBlankOpening = (partyEdits: Partial<Party> = {},
+    detailEdits: Partial<NonNullable<MatterBodyV1['caseDetails']>> = {}): MatterBodyV1 => ({
+    ...emptyMatter(), paperLayout: 2,
+    docTypeId: 'counter_affidavit',
+    parties: [
+      { ...party('p1', 'petitioner', 1, 'Zorvan Quillfeather'), address: 'Invented Address One' },
+      { ...party('r1', 'respondent', 2, 'Mirel Tandakar'), ...partyEdits },
+    ],
+    caseDetails: { court: 'Invented High Court of Qorvath', bench: 'Invented Bench at Qorvath',
+      caseNumber: 'Writ Petition No. 7 of 2031', advocateName: 'Adv. L. Wrenfield', advocateEnrolment: 'INV/1234',
+      counselFor: 'the respondent', deponent: 'Mirel Tandakar', place: 'Invented Qorvath', date: '5 April 2031',
+      ...detailEdits },
+    sections: {
+      preliminary_submissions: section('preliminary_submissions', [paragraph('ps1', 'Invented reply paragraph.')]),
+    },
+  });
+  const mountCounter = (lang: 'en' | 'hi' = 'en', partyEdits: Partial<Party> = {},
+    detailEdits: Partial<NonNullable<MatterBodyV1['caseDetails']>> = {}) => renderHook(() => useExport({
+    matter: counterWithBlankOpening(partyEdits, detailEdits), title: 'Invented counter', labels: new Map(),
+    documentId: 'counter_affidavit', onDocument: () => undefined, paperSize: 'A4', onPaperSize: () => undefined,
+    citationGate: { allowed: true, blocking: [], unlisted: 0 }, importPending: false,
+    now: () => NOW, newId: () => 'n1', onBackup: () => undefined, steps: steps(),
+  }), { wrapper: ({ children }) => <UiLangProvider value={lang}>{children}</UiLangProvider> });
+
+  it('blocks the download and says the download is held, not that a line can be written by hand', () => {
+    const { result } = mountCounter();
+    const item = result.current.gate.items.find((entry) => entry.id === 'details_missing');
+    expect(item?.status).toBe('block');
+    expect(item?.detail).toEqual([
+      'deponent age', 'deponent parentage', 'deponent address',
+      'Affidavit opening, line 1, deponent age',
+      'Affidavit opening, line 1, deponent parentage',
+      'Affidavit opening, line 1, deponent address',
+    ]);
+    expect(result.current.gate.canExport).toBe(false);
+    const words = result.current.gateText('details_missing');
+    expect(words).not.toMatch(/line to write on/);
+    expect(words).toBe(UI_CATALOGUE['export_panel.gate.details_missing_held']?.en);
+  });
+
+  it('says the same in Hindi', () => {
+    const { result } = mountCounter('hi');
+    const words = result.current.gateText('details_missing');
+    expect(words).toBe(UI_CATALOGUE['export_panel.gate.details_missing_held']?.hi);
+    expect(words).toMatch(/[\u0900-\u097F]/);
+  });
+
+  it('names both places when the same blocked row also lists a Court and counsel field', () => {
+    const { result } = mountCounter('en', {}, { advocateEnrolment: '', counselFor: '' });
+    const item = result.current.gate.items.find((entry) => entry.id === 'details_missing');
+    expect(item?.detail).toEqual(['advocate enrolment', 'counsel for',
+      'deponent age', 'deponent parentage', 'deponent address',
+      'Affidavit opening, line 1, deponent age',
+      'Affidavit opening, line 1, deponent parentage',
+      'Affidavit opening, line 1, deponent address']);
+    const words = result.current.gateText('details_missing');
+    expect(words).toBe(UI_CATALOGUE['export_panel.gate.details_missing_held_both']?.en);
+    expect(words).toMatch(/party register/);
+    expect(words).toMatch(/Brief > Court and counsel/);
+    const hindi = mountCounter('hi', {}, { advocateEnrolment: '', counselFor: '' });
+    expect(hindi.result.current.gateText('details_missing'))
+      .toBe(UI_CATALOGUE['export_panel.gate.details_missing_held_both']?.hi);
+  });
+
+  it('names only the blank particulars when one of the three is empty', () => {
+    const { result } = mountCounter('en', { age: '44', parentage: 'son of Invented Elder Tandakar' });
+    const item = result.current.gate.items.find((entry) => entry.id === 'details_missing');
+    expect(item?.detail).toEqual(['deponent address', 'Affidavit opening, line 1, deponent address']);
+    const words = result.current.gateText('details_missing');
+    expect(words).toBe(UI_CATALOGUE['export_panel.gate.details_missing_held_particulars']?.en);
+    expect(words).not.toMatch(/age|parentage/);
+    const hindi = mountCounter('hi', { age: '44', parentage: 'son of Invented Elder Tandakar' });
+    expect(hindi.result.current.gateText('details_missing'))
+      .toBe(UI_CATALOGUE['export_panel.gate.details_missing_held_particulars']?.hi);
   });
 });

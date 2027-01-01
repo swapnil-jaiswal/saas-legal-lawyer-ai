@@ -134,6 +134,9 @@ export const partiesWords: UiCatalogue = {
   'parties.case.earlier_unanswered': { en: 'Not answered yet', hi: 'अभी उत्तर नहीं दिया' },
   'parties.case.earlier_none': { en: 'No earlier petition was filed', hi: 'पहले कोई याचिका दाख़िल नहीं हुई' },
   'parties.case.earlier_filed': { en: 'An earlier petition was filed', hi: 'पहले एक याचिका दाख़िल हुई थी' },
+  'parties.case.earlier_print_question': { en: 'Print that no earlier petition was filed?', hi: 'क्या यह छापा जाए कि पहले कोई याचिका दाख़िल नहीं हुई?' }, // translator: check
+  'parties.case.earlier_print_yes': { en: 'Yes, print it', hi: 'हाँ, यह छापें' }, // translator: check
+  'parties.case.earlier_print_no': { en: 'No', hi: 'नहीं' },
   'parties.register.age': { en: 'Age', hi: 'आयु' },
   'parties.register.parentage': { en: 'Parentage (for example son of ...)', hi: 'माता-पिता का नाम (जैसे पुत्र श्री ...)' },
   'parties.register.address': { en: 'Address', hi: 'पता' },

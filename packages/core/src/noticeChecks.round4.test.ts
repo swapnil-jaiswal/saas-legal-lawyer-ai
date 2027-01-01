@@ -29,7 +29,7 @@ const make = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
     party('a1', 'respondent', 2, 'Mirel Tandakar', { address: '22 Station Road, Invented Town' }),
   ],
   dateValues: { cheque_date: '2026-10-01', return_memo_date: '2026-10-22', notice_date: '2026-11-10' },
-  docAnswers: { filed_under: 'Section 138 of the Negotiable Instruments Act' },
+  docAnswers: { cheque_amount: '50,000', filed_under: 'Section 138 of the Negotiable Instruments Act' },
   caseDetails: { advocateName: 'A. Counsel', advocateEnrolment: 'UP/12345/2020', counselFor: 'the sender',
     place: 'Lucknow', date: '2026-11-10' },
   sections: {

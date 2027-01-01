@@ -11,7 +11,7 @@ import { readFile } from 'node:fs/promises';
 import { inflateRawSync } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
 import { readZipEntry } from '../apps/web/src/export/zip';
-import { signedInReady, openStep, openTab, setCaseDetail } from './fixtures/flow';
+import { signedInReady, openStep, openTab, setCaseDetail, fillRequiredSections } from './fixtures/flow';
 
 const fakeGisScript = `
 (() => {
@@ -157,6 +157,7 @@ for (const width of [375, 1280]) {
     await page.getByLabel('Bare facts').fill(`${NAME_A} was dismissed by ${NAME_B} (invented).`);
     await page.getByLabel('Bare facts').blur();
     await fillCaseDetails(page);
+    await fillRequiredSections(page, title);
 
     await openTab(page, 'Export');
     await expect(page.getByRole('tab', { name: 'Check and download', exact: true }))
@@ -168,14 +169,10 @@ for (const width of [375, 1280]) {
     await expect(more).toHaveAttribute('aria-expanded', 'true');
     await expect(page.getByLabel('Paper size')).toBeVisible();
     await expectNoHorizontalScroll(page, width, 'Export');
-    // Nothing blocks; the empty parts still stand open, so the button is "Download anyway" and asks once.
-    await expect(page.getByRole('button', { name: 'Download Word file' })).toHaveCount(0);
-    const download = page.getByRole('button', { name: 'Download anyway' });
+    // The required sections hold text, so nothing blocks and the download is offered directly.
+    const download = page.getByRole('button', { name: 'Download Word file' });
     await expect(download).toBeEnabled();
-    await download.click();
-
-    const [file] = await Promise.all([page.waitForEvent('download'),
-      page.getByRole('button', { name: 'Yes, download anyway' }).click()]);
+    const [file] = await Promise.all([page.waitForEvent('download'), download.click()]);
     const fileName = file.suggestedFilename();
     expect(fileName).toMatch(/\.docx$/);
     const path = await file.path();
@@ -203,7 +200,7 @@ for (const width of [375, 1280]) {
     expect(doc).toContain(NAME_B);
     // The role chosen in the form decides which side of the cause title a party is printed on.
     const said = doc.replace(/<\/w:p>/g, '\n').replace(/<[^>]+>/g, '');
-    expect(said).toMatch(new RegExp(`1\\. ${NAME_A}\\n[^\\n]*Petitioner[^\\n]*\\nVERSUS\\n1\\. ${NAME_B}\\n[^\\n]*Respondent`));
+    expect(said).toMatch(new RegExp(`1\\. ${NAME_A}\\n(?:[^\\n]*\\n)?[^\\n]*Petitioner[^\\n]*\\nVERSUS\\n1\\. ${NAME_B}\\n(?:[^\\n]*\\n)?[^\\n]*Respondent`));
     // Every case detail typed into the form is in the file, and no placeholder of any kind reached it.
     // The deponent is named by the affidavit and the verification. This draft holds neither, so nobody is named there.
     for (const { value } of CASE_DETAILS) {
@@ -238,6 +235,7 @@ test('a named party with no role blocks the download until a role is chosen, wit
   await addParty(page, NAME_A);
   await addParty(page, NAME_B, 'Respondent');
   await addParty(page, NAME_C, 'Petitioner');
+  await fillRequiredSections(page, 'Invented role writ');
   await openTab(page, 'Export');
   await expect(page.getByRole('button', { name: 'Download Word file' })).toBeDisabled();
   // The blocker is named in the red panel in the open; the checks list itself stands in the fold (b0fdfd7f0) and
@@ -263,9 +261,9 @@ test('a named party with no role blocks the download until a role is chosen, wit
   const verdictAfter = page.locator('.check-verdict');
   await expect(verdictAfter).not.toContainText('Party roles');
   await expect(verdictAfter.getByRole('list', { name: 'To fix before Download' })).toHaveCount(0);
-  // Nothing blocks now; empty parts still stand open, so the button asks once before the file.
-  await expect(page.getByRole('button', { name: 'Download Word file' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Download anyway' })).toBeEnabled();
+  // Nothing blocks now, so the file is offered directly.
+  await expect(page.getByRole('button', { name: 'Download Word file' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Download anyway' })).toHaveCount(0);
   expect(relay.sent).toHaveLength(0);
 });
 
@@ -276,6 +274,7 @@ test('pasted text blocks the download until it is kept', async ({ page }) => {
   await openNewDraft(page, 'Invented import writ');
   await addParty(page, NAME_A, 'Petitioner');
   await addParty(page, NAME_B, 'Respondent');
+  await fillRequiredSections(page, 'Invented import writ');
   await openStep(page, 'The order and the facts');
   // Final design polish: the order box has one text area and an "Upload the order" button that opens the import
   // panel under it, where text is pasted or a file chosen.
@@ -292,12 +291,10 @@ test('pasted text blocks the download until it is kept', async ({ page }) => {
   await page.getByRole('button', { name: 'Keep imported text' }).click();
   await expect(page.getByRole('button', { name: 'Keep imported text' })).toHaveCount(0);
   await openTab(page, 'Export');
-  // Nothing blocks now; empty parts still stand open, so the button is "Download anyway" and asks once.
-  const download = page.getByRole('button', { name: 'Download anyway' });
+  // Nothing blocks now, so the file is offered directly.
+  const download = page.getByRole('button', { name: 'Download Word file' });
   await expect(download).toBeEnabled();
-  await download.click();
-  const [file] = await Promise.all([page.waitForEvent('download'),
-    page.getByRole('button', { name: 'Yes, download anyway' }).click()]);
+  const [file] = await Promise.all([page.waitForEvent('download'), download.click()]);
   const zip = new Uint8Array(await readFile(await file.path()));
   expect(await entryText(zip, 'word/document.xml')).not.toBeNull();
   expect(relay.sent).toHaveLength(0);
@@ -316,6 +313,7 @@ test('a phone names the blocker in the red panel and keeps the notes in sight wh
   await addParty(page, NAME_A);
   await addParty(page, NAME_B, 'Respondent');
   await addParty(page, NAME_C, 'Petitioner');
+  await fillRequiredSections(page, 'Invented phone check writ');
   await openTab(page, 'Check and download');
 
   const download = page.getByRole('button', { name: 'Download Word file' });
@@ -335,10 +333,10 @@ test('a phone names the blocker in the red panel and keeps the notes in sight wh
   await expect(page.getByRole('heading', { name: /^\d+ optional items$/, level: 2 })).toBeVisible();
   await expect(page.getByText(/items? to review/)).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Notes before the download', exact: true })).toHaveCount(0);
-  await expect(page.getByText('This part is empty: Verification.')).toBeVisible();
+  await expect(page.getByText('This part is empty: List of dates.')).toBeVisible();
   // The grey place line that only repeats the note's name is dropped, and the links start at the note's left edge.
   const verifyRow = page.getByRole('list', { name: 'Notes', exact: true }).locator('li')
-    .filter({ hasText: 'This part is empty: Verification.' }).first();
+    .filter({ hasText: 'This part is empty: List of dates.' }).first();
   await expect(verifyRow.locator('.muted')).toHaveCount(0);
   const inset = await verifyRow.evaluate((row) => {
     const text = row.querySelector('span');
@@ -358,13 +356,12 @@ test('a phone names the blocker in the red panel and keeps the notes in sight wh
   await sheet.getByRole('button', { name: 'Close' }).click();
   await expect(sheet).toBeHidden();
   await openTab(page, 'Check and download');
-  // Nothing blocks now; empty parts still stand open, so the button is "Download anyway".
-  await expect(page.getByRole('button', { name: 'Download anyway' })).toBeEnabled();
+  // Nothing blocks now and every required section holds text, so the file is offered directly.
+  await expect(page.getByRole('button', { name: 'Download Word file' })).toBeEnabled();
   await expect(page.getByRole('button', { name: /optional items?$/ })).toHaveCount(0);
-  // The verdict reads Not ready and names the open points once, in its own list with a plain heading.
-  await expect(page.locator('.check-verdict')).toHaveText('Not ready. Look at these first:');
-  await expect(page.getByRole('list', { name: 'What needs a look first' }))
-    .toHaveText('These parts are empty: Synopsis, Facts, Grounds, Prayer, Affidavit');
+  // The verdict is no longer Not ready: no open point stands.
+  await expect(page.locator('.check-verdict')).toContainText('Ready');
+  await expect(page.getByRole('list', { name: 'What needs a look first' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Notes before the download', exact: true })).toBeVisible();
   expect(relay.sent).toHaveLength(0);
 });
@@ -382,6 +379,7 @@ test('a laptop names the blocker in the red panel, heads the notes optional item
   await addParty(page, NAME_A);
   await addParty(page, NAME_B, 'Respondent');
   await addParty(page, NAME_C, 'Petitioner');
+  await fillRequiredSections(page, 'Invented laptop check writ');
   await openTab(page, 'Check and download');
 
   const download = page.getByRole('button', { name: 'Download Word file' });
@@ -414,7 +412,7 @@ test('a laptop names the blocker in the red panel, heads the notes optional item
 
   // A note whose sentence already names the part draws no grey line repeating it; its links start at the text edge.
   const verifyRow = page.getByRole('list', { name: 'Notes', exact: true }).locator('li')
-    .filter({ hasText: 'This part is empty: Verification.' }).first();
+    .filter({ hasText: 'This part is empty: List of dates.' }).first();
   await expect(verifyRow).toBeVisible();
   await expect(verifyRow.locator('.muted')).toHaveCount(0);
   const inset = await verifyRow.evaluate((row) => {
@@ -430,3 +428,30 @@ test('a laptop names the blocker in the red panel, heads the notes optional item
   if (await partyRow.count() > 0) await expect(partyRow.locator('.muted')).toHaveCount(1);
   expect(relay.sent).toHaveLength(0);
 });
+
+for (const width of [375, 1280]) {
+  test(`an empty required section stops a new draft, the red panel names it and its link opens it (${width}px)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 860 });
+    const relay = await fakeGoogleAndRelay(page);
+    await page.goto('/');
+    await signIn(page);
+    const title = `Invented empty prayer ${width}`;
+    await openNewDraft(page, title);
+    await addParty(page, NAME_A, 'Petitioner');
+    await addParty(page, NAME_B, 'Respondent');
+    await fillRequiredSections(page, title, { leaveEmpty: ['prayer'] });
+    await openTab(page, width === 375 ? 'Check and download' : 'Export');
+
+    const download = page.getByRole('button', { name: 'Download Word file' });
+    await expect(download).toBeDisabled();
+    const verdict = page.locator('.check-verdict');
+    await expect(verdict).toHaveClass(/callout--danger/);
+    const blockers = verdict.getByRole('list', { name: 'To fix before Download' });
+    await expect(blockers).toContainText('Required sections');
+    await expect(blockers).toContainText('Prayer');
+    await blockers.getByRole('button', { name: 'Repair in Draft' }).click();
+    await expect(page.getByRole('tab', { name: 'Draft', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('region', { name: 'Prayer' })).toBeVisible();
+    expect(relay.sent).toHaveLength(0);
+  });
+}

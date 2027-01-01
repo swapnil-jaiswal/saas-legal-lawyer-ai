@@ -7,6 +7,8 @@
 import { inflateRawSync } from 'node:zlib';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { readZipEntry } from '../../apps/web/src/export/zip';
+import { ALL_DEFINITIONS } from '../../packages/core/src/doctypes';
+import { requiredSectionsOf } from '../../packages/core/src/doctypeRegistry';
 
 export const EMAIL = ['advocate', 'example.com'].join('@');
 export const ACCOUNT_SUB = ['sub', 'e2e', '0001'].join('-');
@@ -470,6 +472,149 @@ export const removeStoredPaperLayout = async (page: Page, title: string): Promis
     return true;
   })(${args})`);
   expect(done, 'the stored draft was found').toBe(true);
+};
+
+/**
+ * Gives one stored new draft text in every required section that holds none, so a browser test that downloads it or
+ * reads its verdict checks what it was written for. Since the merge of the required-section stop, a new draft stops
+ * while a required section is empty; the fixture writes one invented, approved paragraph in each empty required
+ * section (a sworn one carries its basis), then reloads, signs in again and reopens the draft at its first stage.
+ * With `leaveOneUnapproved`, the first required model section written stands as a drafted, unapproved section, the
+ * open point an advocate has before approving it, so the paper still stands open and offers "Download anyway".
+ */
+const REQUIRED_BY_TYPE: Readonly<Record<string, { required: string[]; model: string[]; also: string[]; basis: string[] }>> =
+  Object.fromEntries(ALL_DEFINITIONS.map((definition) => [definition.id, {
+    required: requiredSectionsOf(definition),
+    // The required sections the model drafts: one of these left unapproved is an open point an advocate can have.
+    model: requiredSectionsOf(definition).filter((key) => definition.sections
+      .some((section) => section.key === key && section.source === 'model')),
+    // The closing verification is optional in the petition layout, yet an affidavit that holds text needs it.
+    also: definition.sections.filter((section) => section.key === 'verification' && !section.required)
+      .map((section) => section.key),
+    // Once a sworn section holds text, the sections it swears to need a basis on every paragraph.
+    basis: [...new Set(definition.sections.filter((section) => section.sworn)
+      .flatMap((section) => section.contextFrom))],
+  }]));
+
+export const fillRequiredSections = async (page: Page, title: string,
+  opts: { leaveEmpty?: readonly string[]; oldDraft?: boolean; keepCaseDetails?: boolean;
+    leaveOneUnapproved?: boolean } = {}): Promise<void> => {
+  if (opts.oldDraft === true) {
+    // Rule 5: an old draft (no paperLayout mark) prints as at the start commit, so its empty required sections are not
+    // stopped and the saved 1.16.0 print references hold.
+    await removeStoredPaperLayout(page, title);
+  } else {
+    const leave = opts.leaveEmpty ?? [];
+    // Tests that type their own case details keep those blanks; only the sections get text.
+    const keepCaseDetails = opts.keepCaseDetails === true;
+    const leaveOneUnapproved = opts.leaveOneUnapproved === true;
+  const args = JSON.stringify({ title, types: REQUIRED_BY_TYPE, leave, keepCaseDetails, leaveOneUnapproved });
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const result = await page.evaluate<{ ok: boolean }>(`(async ({ title, types, leave, keepCaseDetails, leaveOneUnapproved }) => {
+      const names = (await indexedDB.databases()).map((one) => one.name ?? '').filter((name) => name.startsWith('arzi-'));
+      for (const dbName of names) {
+        const db = await new Promise((resolve, reject) => {
+          const open = indexedDB.open(dbName);
+          open.onsuccess = () => resolve(open.result);
+          open.onerror = () => reject(open.error);
+        });
+        if (!db.objectStoreNames.contains('drafts')) { db.close(); continue; }
+        // The app saves about a second after the last edit: wait until the stored record stops changing before this
+        // fixture reads and writes it, so the app's newest state is never overwritten by an older copy.
+        const readAll = () => new Promise((resolve, reject) => {
+          const rt = db.transaction('drafts', 'readonly');
+          const req = rt.objectStore('drafts').getAll();
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+        let records = await readAll();
+        for (let settle = 0; settle < 6; settle += 1) {
+          const before = JSON.stringify(records.find((r) => r.meta.title === title) ?? null);
+          await new Promise((resolve) => setTimeout(resolve, 1300));
+          const after = await readAll();
+          const same = JSON.stringify(after.find((r) => r.meta.title === title) ?? null) === before;
+          records = after;
+          if (same) break;
+        }
+        const tx = db.transaction('drafts', 'readwrite');
+        const store = tx.objectStore('drafts');
+        const record = records.find((r) => r.meta.title === title);
+        if (record === undefined) { db.close(); continue; }
+        const body = { ...record.body };
+        const rule = types[body.docTypeId ?? 'petition'] ?? types[Object.keys(types)[0]];
+        if (rule === undefined || rule.required.length === 0) { db.close(); return { ok: false }; }
+        // A draft saved before any entry holds only the paper-layout mark; adding sections makes it a matter body.
+        const base = body.kind === 'matter' && body.version === 1 ? body
+          : { ...body, kind: 'matter', version: 1, entryMode: 'interview' };
+        // A filed paper also needs its case details and a deponent with particulars once its affidavit holds text.
+        const details = { ...(base.caseDetails ?? {}) };
+        if (!keepCaseDetails) {
+          for (const [key, value] of [['court', 'Invented Court'], ['bench', 'Invented Bench'],
+            ['caseNumber', 'Invented Case 1'], ['advocateName', 'Invented Advocate'], ['advocateEnrolment', 'ENR-0-0'],
+            ['counselFor', 'Invented Side'], ['place', 'Invented Town'], ['date', '1 of Invented Month, 2030']]) {
+            if (typeof details[key] !== 'string' || details[key].trim() === '') details[key] = value;
+          }
+        }
+        const parties = (Array.isArray(base.parties) ? base.parties : []).map((one) => ({ ...one }));
+        if (parties.length > 0) {
+          const deponent = parties.find((one) => one.name === details.deponent) ?? parties[0];
+          if (typeof deponent.age !== 'string' || deponent.age.trim() === '') deponent.age = '40';
+          if (typeof deponent.parentage !== 'string' || deponent.parentage.trim() === '') deponent.parentage = 'child of an invented parent';
+          if (typeof deponent.address !== 'string' || deponent.address.trim() === '') deponent.address = 'Invented Address';
+          details.deponent = deponent.name;
+        }
+        const sections = { ...base.sections };
+        const hasTextOf = (key) => {
+          const draft = sections[key];
+          return draft !== undefined && draft.revisions.some(
+            (r) => r.paragraphs.some((p) => typeof p.text === 'string' && p.text.trim() !== ''));
+        };
+        // One filled model section is left drafted, not approved, so the paper keeps an open point an advocate can have.
+        const openKey = leaveOneUnapproved
+          ? rule.model.find((key) => rule.required.includes(key) && !leave.includes(key) && !hasTextOf(key))
+          : undefined;
+        for (const key of [...rule.required, ...rule.also]) {
+          if (rule.required.includes(key) && leave.includes(key)) continue;
+          // Any text already in the section, in any revision, is the advocate's or the model's: leave the section as
+          // it stands (a drafted but unapproved section keeps its open point).
+          if (hasTextOf(key)) continue;
+          sections[key] = { sectionId: key, status: key === openKey ? 'drafted' : 'approved', currentRev: 1, staleBecause: null,
+            revisions: [{ rev: 1, createdAt: '2031-01-01T00:00:00.000Z', instruction: null, model: null,
+              promptVersion: null, paragraphs: [{ id: 'req-1', text: 'An invented paragraph for the required section.',
+                factIds: [], basis: 'personal_knowledge' }] }] };
+        }
+        for (const key of rule.basis) {
+          const draft = sections[key];
+          if (draft === undefined) continue;
+          for (const rev of draft.revisions) {
+            rev.paragraphs = rev.paragraphs.map((p) => (p.basis === null || p.basis === undefined)
+              && typeof p.text === 'string' && p.text.trim() !== '' ? { ...p, basis: 'personal_knowledge' } : p);
+          }
+        }
+        store.put({ ...record, body: { ...base, caseDetails: details, parties, sections } }, record.meta.id);
+        await new Promise((resolve, reject) => {
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+        db.close();
+        return { ok: true };
+      }
+      return { ok: false };
+    })(${args})`);
+    if (result.ok) break;
+    await page.waitForTimeout(250);
+  }
+  }
+  await page.reload();
+  const gsi = page.getByRole('button', { name: 'Sign in with Google (test)' });
+  const one = page.getByRole('button', { name: 'Continue with Google' });
+  await expect(gsi.or(one).first()).toBeVisible({ timeout: 15_000 });
+  if (await gsi.isVisible()) await gsi.click();
+  else await one.click();
+  await signedInReady(page);
+  await showDrafts(page);
+  await page.getByRole('button', { name: title }).click();
+  await expect(page.getByRole('tablist', { name: 'Workspace' })).toBeVisible({ timeout: 10_000 });
 };
 
 // ---- the downloaded file --------------------------------------------------------------------------------------

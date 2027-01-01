@@ -10,8 +10,8 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { messageFor } from '../packages/core/src/messages';
 import {
   BARE_FACTS, NAME_A, NAME_B, NAME_PARTS, PASSAGE, docMeta, expectNoHorizontalScroll, expectNoNameSent,
-  fakeWorld, openNewDraft, openStep, openTab, readDocxPart, reopenDraft, selectInJudgment, setCaseDetail,
-  setStoredTemplateId, signIn, wordText, type World,
+  fakeWorld, fillRequiredSections, openNewDraft, openStep, openTab, readDocxPart, reopenDraft, selectInJudgment,
+  setCaseDetail, setStoredTemplateId, signIn, wordText, type World,
 } from './fixtures/flow';
 
 const modelCalls = (world: World, task: string): number =>
@@ -177,6 +177,9 @@ for (const width of [375, 1280]) {
     await addAuthority(page, width);
     await draftFacts(page, world);
     await checkCitations(page);
+    // A new draft stops while a required section is empty; give the empty required sections text, then reopen it.
+    // The drafted Facts section already holds text, so it keeps its unapproved state.
+    await fillRequiredSections(page, title);
 
     // A blocked citation gate: the export screen says so in words, Download is disabled and nothing is saved.
     let screen = await exportScreen(page);
@@ -247,6 +250,9 @@ test('a draft whose templateId is unknown exports with the fallback warning', as
   // Only the advocate has confirmed it, so the panel says so and never says that the checks passed.
   await expect(page.getByRole('region', { name: 'Citation checks' })).toContainText('1 citation confirmed by you');
   await expect(page.getByRole('region', { name: 'Citation checks' })).not.toContainText('Citation checks passed');
+  // A new draft stops while a required section is empty; give the empty required sections text, then reopen it.
+  // The drafted Facts section already holds text, so it keeps its unapproved state.
+  await fillRequiredSections(page, title);
   await page.getByRole('button', { name: 'Back to drafts' }).click();
 
   // The stored draft now names a template this build does not have, as a copy from elsewhere would.

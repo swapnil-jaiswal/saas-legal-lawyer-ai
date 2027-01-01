@@ -1,17 +1,18 @@
 // The fixed question and answer row a drafting request carries when the paper's cause title names its sides
-// differently from the court template's Petitioner and Respondent. The words come from causeSideLabelsFor, the same
-// source the cause title prints from, in the paper's own language, and follow the title's own label rule for the
-// number of named parties (the bracket plural, or the labels-by-count word). Where the title prints the template's own
-// pair the helper returns null and the request stays as it was.
+// differently from the court template's Petitioner and Respondent, and the plain side words the request carries.
+// Both read the same side-label function the cause title prints from (sideWordLabelOf in parts.ts).
 import type { DocTypeDefinition } from './doctype';
 import type { MatterBodyV1, PaperSides } from './matter';
+import type { CourtTemplateV1 } from './courtFormat';
 import { markRowWordsOwned } from './appRowTitles';
 import { causeSideLabelsWithOrigin } from './causeLabels';
+import { causeTitleContextFor } from './causeTitleContext';
 import { realParties } from './hiddenWords';
-import { hindiPartyLabel, hindiRoleLabel, printLanguageOf } from './hindiPrint';
+import { hindiRoleLabel, printLanguageOf } from './hindiPrint';
 import { isNewPaperLayout } from './paperLayout';
 import { labelsByCount, paperChoicesOf } from './paperChoices';
-import { partyLabel } from './parts';
+import { partyLabel, sideWordLabelOf } from './parts';
+import { COURT_TEMPLATE_DATA, DEFAULT_COURT_TEMPLATE_ID } from './templateData';
 import { hasDraftText } from './visibleText';
 
 export const PAPER_SIDE_WORDS_QUESTION = 'How this paper names the two sides';
@@ -24,16 +25,40 @@ const namedCount = (matter: MatterBodyV1, role: string): number =>
   realParties(matter.parties).filter((party) => party.roleChosen !== false && party.role === role
     && hasDraftText(matter, party.name)).length;
 
-// The word the title prints for a side label: the label as printed, or with the labels-by-count choice of the draft
-// the word for the named parties on that side. A side with no named party prints nothing in the title, so its word
-// stays the printed label itself.
-const printedWord = (rawLabel: string, count: number, byCount: boolean): string =>
-  bareWord(count > 0 && byCount ? partyLabel(rawLabel, count) : rawLabel);
+const templateFor = (matter: MatterBodyV1): CourtTemplateV1 => {
+  const all = COURT_TEMPLATE_DATA as readonly CourtTemplateV1[];
+  return all.find((t) => t.id === matter.templateId) ?? all.find((t) => t.id === DEFAULT_COURT_TEMPLATE_ID)
+    ?? all[0]!;
+};
+
+const labelSource = (definition: DocTypeDefinition, matter: MatterBodyV1, hindiLines: boolean) =>
+  sideWordLabelOf({ definition, matter, template: templateFor(matter),
+    partyLabels: causeTitleContextFor(definition, matter).partyLabels, hindiLines });
+
+// One side's label as the title prints it, before the count bracket is resolved.
+const rawPrinted = (definition: DocTypeDefinition, matter: MatterBodyV1, role: 'petitioner' | 'respondent',
+  hindiLines: boolean): string => {
+  const labelOf = labelSource(definition, matter, hindiLines);
+  const raw = labelOf(role);
+  const count = namedCount(matter, role);
+  const byCount = labelsByCount(paperChoicesOf(matter));
+  return bareWord(byCount ? partyLabel(raw, count) : raw);
+};
+
+// The plain word for the side as matter.paperSides holds it: the title's label with leader dots dropped and the
+// bracket plural resolved for the named parties on that side (a side with none resolves as for one).
+const plainWord = (definition: DocTypeDefinition, matter: MatterBodyV1, role: 'petitioner' | 'respondent',
+  hindiLines: boolean): string => {
+  const labelOf = labelSource(definition, matter, hindiLines);
+  const count = namedCount(matter, role);
+  return bareWord(partyLabel(labelOf(role), count > 0 ? count : 1));
+};
 
 /** The row for a paper whose cause title prints its own side words, or null when the title prints Petitioner and Respondent. */
 export const paperSideWordAnswer = (
   definition: DocTypeDefinition,
   matter: MatterBodyV1,
+  options: { hindiLines?: boolean } = {},
 ): { question: string; answer: string } | null => {
   if (definition.family === 'notice') return null;
   // An old draft (no paperLayout 2) keeps the request it sent before this row existed.
@@ -41,23 +66,15 @@ export const paperSideWordAnswer = (
   // The impleadment application's title prints the template pair and its request stays as it was, with no row.
   const labelsAndOrigin = causeSideLabelsWithOrigin(definition, matter);
   if (labelsAndOrigin === undefined) return null;
-  const labels = labelsAndOrigin.labels;
   const hindi = printLanguageOf(matter) === 'hi';
-  const byCount = labelsByCount(paperChoicesOf(matter));
-  const firstEn = printedWord(labels.petitioner, namedCount(matter, 'petitioner'), byCount);
-  const secondEn = printedWord(labels.respondent, namedCount(matter, 'respondent'), byCount);
-  if (firstEn === '' || secondEn === '') return null;
-  // The title prints the whole side pair in Hindi only when every side of the type has its exact Hindi word;
-  // otherwise every side prints its English label. The row names the pair the title prints.
-  const englishSides = [labels.petitioner, labels.respondent,
-    ...(labels.proforma === undefined ? [] : [labels.proforma])];
-  const sidesHindi = englishSides.every((label) => hindiPartyLabel(label) !== null);
-  const firstHi = sidesHindi
-    ? printedWord(hindiPartyLabel(labels.petitioner) ?? labels.petitioner, namedCount(matter, 'petitioner'), byCount)
-    : firstEn;
-  const secondHi = sidesHindi
-    ? printedWord(hindiPartyLabel(labels.respondent) ?? labels.respondent, namedCount(matter, 'respondent'), byCount)
-    : secondEn;
+  const hindiLines = options.hindiLines === true;
+  const first = rawPrinted(definition, matter, 'petitioner', hindiLines);
+  const second = rawPrinted(definition, matter, 'respondent', hindiLines);
+  if (first === '' || second === '') return null;
+  const firstEn = first;
+  const secondEn = second;
+  const firstHi = first;
+  const secondHi = second;
   const appeal = definition.family === 'appeal';
   const owned = labelsAndOrigin.appWords;
   if (!hindi) {
@@ -90,38 +107,22 @@ export const paperSideWordAnswer = (
       + ban }, owned);
 };
 
-// One side's plain word for one named party or for several: the title's own label with the leader dots dropped and
-// its plural bracket resolved by the title's own rule (partyLabel), so no bracket is left in the word.
-const plainSideWord = (label: string, count: 1 | 2): string => bareWord(partyLabel(label, count));
-
 /**
- * The plain words both sides print by, for one named party and for several, in the paper's language, from the same
- * source as the title (causeSideLabelsFor). Null wherever the title prints the template's pair, for a notice and for
- * an old draft, so the request stays as it was. Never reads an answer, a fact or any typed text.
+ * The plain words both sides print by for the parties named now, in the paper's language, from the same source as
+ * the title (sideWordLabelOf). Null for a notice and for an old draft, so the request stays as it was. Never reads
+ * an answer, a fact or any typed text.
  */
 export const paperSidesFor = (
   definition: DocTypeDefinition,
   matter: MatterBodyV1,
+  options: { hindiLines?: boolean } = {},
 ): PaperSides | null => {
   if (definition.family === 'notice') return null;
   // An old draft (no paperLayout 2) keeps the request it sent before this field existed.
   if (!isNewPaperLayout(matter)) return null;
-  const labelsAndOrigin = causeSideLabelsWithOrigin(definition, matter);
-  if (labelsAndOrigin === undefined) return null;
-  const labels = labelsAndOrigin.labels;
-  // The title prints the whole side pair in Hindi only when every side of the type has its exact Hindi word;
-  // otherwise every side prints its English label. The words are the ones the title prints.
-  const hindi = printLanguageOf(matter) === 'hi';
-  const englishSides = [labels.petitioner, labels.respondent,
-    ...(labels.proforma === undefined ? [] : [labels.proforma])];
-  const sidesHindi = hindi && englishSides.every((label) => hindiPartyLabel(label) !== null);
-  const wordOf = (label: string): string => (sidesHindi ? hindiPartyLabel(label) ?? label : label);
-  const first = wordOf(labels.petitioner);
-  const second = wordOf(labels.respondent);
-  const sides: PaperSides = {
-    petitioner: { one: plainSideWord(first, 1), many: plainSideWord(first, 2) },
-    respondent: { one: plainSideWord(second, 1), many: plainSideWord(second, 2) },
-  };
-  const words = [sides.petitioner.one, sides.petitioner.many, sides.respondent.one, sides.respondent.many];
-  return words.some((word) => word === '') ? null : sides;
+  const hindiLines = options.hindiLines === true;
+  const petitioner = plainWord(definition, matter, 'petitioner', hindiLines);
+  const respondent = plainWord(definition, matter, 'respondent', hindiLines);
+  if (petitioner === '' || respondent === '') return null;
+  return { petitioner, respondent };
 };

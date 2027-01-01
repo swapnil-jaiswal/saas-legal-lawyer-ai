@@ -106,12 +106,21 @@ const emptyStyle: CSSProperties = { margin: 0, fontSize: '0.875rem' };
  * paragraph no paragraph answers, or a section with nothing to answer. Whole sentences, already in the reader's
  * language.
  */
-export interface SectionNotice { text: string; draftAgain?: boolean }
+export interface SectionNoticeChoice {
+  part: string
+  label: string
+  keepLabel: string
+  printLabel: string
+  choice: 'keep' | 'print'
+}
+export interface SectionNotice { text: string; draftAgain?: boolean; choices?: readonly SectionNoticeChoice[] }
 
 export interface SectionCardProps {
   spec: SectionSpec;
   draft: SectionDraft | undefined;
   notices?: readonly SectionNotice[];
+  // One small choice of a part found in the typed text (the notice opening 'Keep mine only' / 'Print Arzi's line too').
+  onNoticeChoice?(part: string, choice: 'keep' | 'print'): void;
   // Paragraph id to the label the advocate reads (A, 1, 2 ...), never a number from the model.
   labels: ReadonlyMap<string, string>;
   // Turns stored paragraph text into text for the screen: cross-references and citation markers.
@@ -166,6 +175,7 @@ export const SectionCard = ({
   spec,
   draft,
   notices,
+  onNoticeChoice,
   labels,
   render,
   busy,
@@ -240,6 +250,17 @@ export const SectionCard = ({
   // One rule for every reader of a draft: the revision in force is the one revisionInForce names, never a search
   // of this card's own. An old record with two revisions numbered 1 is read here as the checks and the export read it.
   const current: SectionRevision | null = revisionInForce(draft);
+  // The version before the one in force (the entry just before it in the draft's list). When the new version has
+  // fewer paragraphs than that one, one line says how many fewer, beside the Earlier versions button.
+  const atInList = current === null ? -1 : (() => {
+    for (let index = revisions.length - 1; index >= 0; index -= 1) {
+      if (revisions[index] === current) return index;
+    }
+    return -1;
+  })();
+  const beforeCurrent = atInList > 0 ? revisions[atInList - 1] : undefined;
+  const fewerParagraphs = current === null || beforeCurrent === undefined ? 0
+    : beforeCurrent.paragraphs.length - current.paragraphs.length;
   // The words in force are the advocate's own: a model draft would replace them, so it asks first.
   const mine: boolean = current !== null && paragraphsEditedByAdvocate(current.paragraphs);
   const withoutBasis = asksBasis && current !== null
@@ -344,7 +365,8 @@ export const SectionCard = ({
         {notices !== undefined && notices.length > 0 ? (
           <div style={{ ...fieldStyle, marginBottom: 8 }}>
             {notices.map((notice, index) => (
-              <p key={index} role="note" className="callout callout--warn" style={{ margin: '0 0 6px', fontSize: '0.875rem' }}>
+              <div key={index} style={{ margin: '0 0 6px' }}>
+              <p role="note" className="callout callout--warn" style={{ margin: '0 0 6px', fontSize: '0.875rem' }}>
                 {notice.text}
                 {notice.draftAgain === true ? (
                   <>
@@ -356,6 +378,23 @@ export const SectionCard = ({
                   </>
                 ) : null}
               </p>
+              {notice.choices !== undefined && notice.choices.length > 0 && onNoticeChoice !== undefined ? (
+                <div id="notice-opening-question">
+                  {notice.choices.map((one) => (
+                    <fieldset key={one.part} style={{ border: 'none', margin: '0 0 6px', padding: 0 }}>
+                      <legend style={{ fontSize: '0.875rem', padding: 0 }}>{one.label}</legend>
+                      {(['keep', 'print'] as const).map((value) => (
+                        <label key={value} style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44, gap: 6, marginRight: 12 }}>
+                          <input type="radio" name={`${one.part}-${String(index)}`} value={value}
+                            checked={one.choice === value} onChange={() => onNoticeChoice(one.part, value)} />
+                          <span>{value === 'keep' ? one.keepLabel : one.printLabel}</span>
+                        </label>
+                      ))}
+                    </fieldset>
+                  ))}
+                </div>
+              ) : null}
+              </div>
             ))}
           </div>
         ) : null}
@@ -473,6 +512,15 @@ export const SectionCard = ({
 
       {canGenerate && draft !== undefined && revisions.length > 0 ? (
         <div style={{ marginTop: 12 }}>
+          {/* A revision with fewer paragraphs than the one before: one line with the count, beside the card's own
+              way back to the version before (Earlier versions). */}
+          {fewerParagraphs > 0 ? (
+            <p role="note" className="callout callout--warn" style={{ margin: '0 0 6px', fontSize: '0.875rem' }}>
+              {fewerParagraphs === 1
+                ? t('sections.fewer_paragraphs_one')
+                : t('sections.fewer_paragraphs_many', { count: fewerParagraphs })}
+            </p>
+          ) : null}
           {/* A picker of one version offers nothing: "Earlier versions" only once there is an earlier one. */}
           {revisions.length > 1 ? (
             <button type="button" className="paper-sheet__link" style={{ minHeight: 44 }}

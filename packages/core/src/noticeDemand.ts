@@ -24,7 +24,7 @@ export interface DemandMatter {
 export type DemandState = 'clear' | 'unclear' | 'none'
 
 // Devanagari digits read like the European ones, so १५ days and ₹९,००,००० are numbers too.
-const toAsciiDigits = (text: string): string =>
+export const toAsciiDigits = (text: string): string =>
   text.replace(/[\u0966-\u096F]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
 
 // A full stop after an abbreviation does not end a sentence (Rs. 5,00,000, M/s. Kaveri and Mr. Sharma stay whole).
@@ -101,7 +101,7 @@ const APP_EN: { readonly segments: readonly string[]; readonly sumSlot: number; 
 const APP_HI: { readonly segments: readonly string[]; readonly sumSlot: number; readonly verbSlot: number | null } = {
   segments: [
     'आपसे एतद्द्वारा अपेक्षा की जाती है कि आप ',
-    ' को चेक की राशि ',
+    ' चेक की राशि ',
     ' इस सूचना की प्राप्ति के 15 दिन के भीतर ',
     ', अन्यथा ',
     ' आपके विरुद्ध नेगोशिएबल इंस्ट्रूमेंट्स एक्ट, 1881 की धारा 138 के अंतर्गत कार्यवाही आरंभ करने के लिए विवश होंगे और इसका जोखिम व खर्च आपका होगा।',
@@ -112,9 +112,9 @@ const APP_HI: { readonly segments: readonly string[]; readonly sumSlot: number; 
 // Plain demand verbs the app's own Hindi paragraph may carry in its verb slot; any other word there is unclear.
 const APP_HI_VERB = /^(?:अदा\s+करें|अदा\s+कर\s+दीजिए|अदा\s+कीजिए|अदा\s+कीजिये|अदा\s+कर\s+दें|अदा\s+करना\s+होगा|भुगतान\s+करें|भुगतान\s+कीजिए|भुगतान\s+कीजिये|भुगतान\s+कर\s+दें|भुगतान\s+करना\s+होगा|भुगतान\s+करना\s+है|चुका\s+दें|चुकाना\s+होगा|चुकाएं|चुकाएँ|दें|भरें)$/u
 // Compare the paragraph with the app's own words, apart from the sum, the names and the verb it carries.
-// सूचना and नोटिस are the same word here.
+// सूचना and नोटिस are the same word here; the sender acting for themself says होऊँगा where an advocate says होंगे.
 const normalizeForMatch = (text: string): string =>
-  text.replace(/\s+/g, ' ').trim().toLowerCase().replace(/सूचना|नोटिस/g, 'सूचना')
+  text.replace(/\s+/g, ' ').trim().toLowerCase().replace(/सूचना|नोटिस/g, 'सूचना').replace(/होऊँगा/g, 'होंगे')
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const appMatch = (paragraph: string): { sumSlot: string; verbOk: boolean } | null => {
   const text = normalizeForMatch(paragraph)
@@ -232,6 +232,17 @@ const SEEN_BLANK = new RegExp(`(?<![\\p{L}\\p{M}])${CURRENCY_SRC}[^\\S\\r\\n]*${
 /** True when the body holds a recognized demand and the blank for its sum can be seen in that paragraph. */
 export const demandAmountBlank = (texts: readonly string[]): boolean =>
   texts.some((text) => SEEN_BLANK.test(text) && clearDemandOfParagraph(text)?.blank === true);
+
+// The demand itself: the app's own demand paragraph, or the strict demand sentences clearDemandOfParagraph reads.
+const demandSegmentsOf = (paragraph: string): string[] => {
+  const app = appMatch(paragraph)
+  if (app !== null && app.verbOk) return [paragraph]
+  return splitSentences(paragraph).filter((sentence) => strictMatch(sentence) !== null)
+}
+
+/** The marked figures that stand in the demand itself, never a figure elsewhere in the body. */
+export const demandFigures = (texts: readonly string[]): { text: string; value: number | null }[] =>
+  markedFigures(texts.flatMap(demandSegmentsOf))
 
 /** Clear, unclear or none, judged over the whole body. */
 export const demandState = (texts: readonly string[]): DemandState => {

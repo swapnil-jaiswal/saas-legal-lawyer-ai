@@ -344,6 +344,8 @@ interface AskSnapshot {
   /** The masked pages to preview when they no longer match the approved ones; null when still approved. */
   pages: MaskedPage[] | null
   signature: string
+  /** The signature of the document as this snapshot read it, or null when it could not be masked. */
+  approved: string | null
   choice: AskChoice
 }
 
@@ -868,6 +870,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   }, [loadLimits])
 
   const readFile = useCallback(async (file: File): Promise<ReadOutcome> => {
+    if (file.size > MAX_DOCUMENT_BYTES) return { ok: false, reason: 'too_large' }
     const bytes = new Uint8Array(await file.arrayBuffer())
     return readDocument({ name: file.name, type: file.type, bytes }, { maxPages, maxBytes: MAX_DOCUMENT_BYTES })
   }, [readDocument, maxPages])
@@ -1011,7 +1014,8 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       ...(pages !== null ? { pages } : {}),
     }
     const pagesSig = stillApproved ? 'approved' : (current === null ? 'unavailable' : current.signature)
-    return { qs, pages, signature: JSON.stringify([qs.signature, pagesSig]), choice }
+    return { qs, pages, signature: JSON.stringify([qs.signature, pagesSig]),
+      approved: current === null ? null : current.signature, choice }
   }, [mapFor])
 
   /** A signed-out press refuses before any masking: the same outcome runReading would give for want of a token, with
@@ -1319,7 +1323,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     if (snap === null) { showBlocked(); return false }
     const checked = snap.signature
     // The pages just approved at this send or tick stay approved for the next unchanged question.
-    const approvedNow = documentSnapshotWith(map, live.doc, docHidden)?.signature ?? live.approved
+    const approvedNow = snap.approved ?? live.approved
     busyRef.current = true
     setBusy(true)
     const asking = { recordId: record.id, question: asked }
@@ -1405,9 +1409,9 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   // A question waits for the advocate's tick or choice. On Send or Hide the register is read again: when the preview
   // changed since it was shown, nothing is sent, the fresh preview replaces it and its tick starts again.
   const openAskPreview = useCallback((recordId: string, live: LiveReading, asked: string, docHidden: string[],
-    forceTick: boolean): void => {
+    forceTick: boolean, taken?: AskSnapshot): void => {
     const redo = (): void => { openAskPreview(recordId, live, asked, docHidden, forceTick) }
-    const snap = snapshotFor(live, asked, docHidden, redo)
+    const snap = taken ?? snapshotFor(live, asked, docHidden, redo)
     if (snap === null) { showBlocked(); return }
     const choice: AskChoice = forceTick ? { ...snap.choice, forceTick: true } : snap.choice
     askFlow.wait(recordId, choice, (decision: AskDecision) => {
@@ -1464,7 +1468,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       || snap.pages !== null) {
       // Nothing is sent yet. The question waits for the advocate: hide the doubtful words for this document, or tick
       // that the visible name part, number or changed pages were checked, or send it as it is.
-      openAskPreview(record.id, live, asked, docHidden, false)
+      openAskPreview(record.id, live, asked, docHidden, false, snap)
       return true
     }
     askFlow.sent(record.id, null)

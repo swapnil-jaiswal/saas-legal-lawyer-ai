@@ -13,6 +13,7 @@ describe('the words the question asks about', () => {
     ['रसीद पर रेनू ने हस्ताक्षर किए।', ['रेनू']],
     ['The Petitioner paid the Court Fee in March at Lucknow.', []],
     ['On 4 May 2026 the notice was served. However, no reply came. The rent is due.', []],
+    ['Meanwhile the rent fell due. Thereafter the notice was served. Moreover, no reply came. Finally the shop was locked.', []],
   ])('%s', (text, want) => { expect(asked(text)).toEqual(want); });
 
   it('asks nothing about a word already answered', () => {

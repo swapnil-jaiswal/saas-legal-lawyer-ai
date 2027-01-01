@@ -958,9 +958,18 @@ describe('buildCaseDocument: the earlier cases an old draft recorded', () => {
     expect(partTexts(doc, 'earlier_proceedings')).toEqual([])
   })
 
-  // Decision: an answer from the fixed plain-no list produces the none_filed declaration and is not printed again.
-  it('prints the none_filed statement alone for a plain-no answer on a new draft', () => {
+  // Decision (gf531): a plain no typed in the interview is never read as the choice on a new draft. No declaration
+  // prints; the typed answer prints as any other answer until the advocate presses Yes, print it.
+  it('prints no none_filed declaration and keeps the typed plain-no answer for a new draft without a stored choice', () => {
     const m = fullMatter({ paperLayout: 2,
+      interview: [{ key: 'earlier_proceedings', answer: 'No.', notApplicable: false, answeredAt: NOW }] })
+    const texts = partTexts(build({ m, d: realDeps() }), 'earlier_proceedings')
+    expect(texts.join('\n')).not.toContain('No earlier petition on this cause has been filed')
+    expect(texts).toContain('No.')
+  })
+
+  it('prints the none_filed declaration once for a stored none_filed choice, hiding the typed plain no', () => {
+    const m = fullMatter({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' },
       interview: [{ key: 'earlier_proceedings', answer: 'No.', notApplicable: false, answeredAt: NOW }] })
     const texts = partTexts(build({ m, d: realDeps() }), 'earlier_proceedings')
     expect(texts.join('\n')).toContain('No earlier petition on this cause has been filed')

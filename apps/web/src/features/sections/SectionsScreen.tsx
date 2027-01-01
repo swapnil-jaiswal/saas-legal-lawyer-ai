@@ -88,6 +88,8 @@ export interface SectionsScreenFactProps {
   onOpenQuestions?(): void;
   /** Lines for one section's card: words left out by the checks, a counter paragraph left unanswered, nothing to answer. */
   sectionNotices?(sectionId: string): readonly SectionNotice[] | undefined;
+  /** One choice made under a section notice (the notice opening question). */
+  onNoticeChoice?(part: string, choice: 'keep' | 'print'): void;
   /** A refused draft of a section: its line stands once, at that section's card. */
   sectionError?: { sectionId: string; text: string } | null;
 }
@@ -164,6 +166,7 @@ export const SectionsScreen = ({
   hasConfirmedFact,
   onOpenEntry,
   sectionNotices,
+  onNoticeChoice,
   contradictionsFound = null,
   contradictionCoverage = 'full',
   onOpenQuestions,
@@ -463,6 +466,7 @@ export const SectionsScreen = ({
               spec={spec}
               draft={sections[spec.id]}
               notices={sectionNotices?.(spec.id)}
+              {...(onNoticeChoice === undefined ? {} : { onNoticeChoice })}
               labels={labels}
               render={render}
               busy={busy === spec.id}

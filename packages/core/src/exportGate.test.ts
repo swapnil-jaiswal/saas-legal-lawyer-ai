@@ -231,6 +231,56 @@ describe('exportGate', () => {
     expect(g.canExport).toBe(true)
   })
 
+  it('warns (no stop) with a question when a plain no is typed and no choice is stored', () => {
+    const g = exportGate(input({ matter: { ...matter(requiredSections()), paperLayout: 2, interview: [{ key: 'earlier_proceedings',
+      answer: 'No', notApplicable: false, answeredAt: AT }] } }))
+    const earlier = g.items.find((one) => (one.id as string) === 'earlier_petition')
+    expect(earlier?.status).toBe('warn')
+    expect(earlier?.detail).toEqual(['question'])
+    expect(g.canExport).toBe(true)
+  })
+
+  it('stops when none_filed is stored against a recorded earlier case, and passes once the case is removed', () => {
+    const stopped = exportGate(input({ matter: { ...matter(requiredSections()), paperLayout: 2,
+      caseDetails: { earlierPetition: 'none_filed' }, earlierProceedingRefs: ['Invented case one'] } }))
+    const earlier = stopped.items.find((one) => (one.id as string) === 'earlier_petition')
+    expect(earlier?.status).toBe('block')
+    expect(earlier?.detail).toEqual(['conflict_none_record'])
+    expect(stopped.canExport).toBe(false)
+    const released = exportGate(input({ matter: { ...matter(requiredSections()), paperLayout: 2,
+      caseDetails: { earlierPetition: 'none_filed' } } }))
+    const again = released.items.find((one) => (one.id as string) === 'earlier_petition')
+    expect(again?.status).toBe('pass')
+    expect(released.blockedBy).not.toContain('earlier_petition')
+  })
+
+  it('stops when none_filed is stored against a written answer that names an earlier petition', () => {
+    const g = exportGate(input({ matter: { ...matter(requiredSections()), paperLayout: 2,
+      caseDetails: { earlierPetition: 'none_filed' },
+      interview: [{ key: 'earlier_proceedings', answer: 'Invented W.P. No. 12 of 2020 was dismissed', notApplicable: false, answeredAt: AT }] } }))
+    const earlier = g.items.find((one) => (one.id as string) === 'earlier_petition')
+    expect(earlier?.status).toBe('block')
+    expect(earlier?.detail).toEqual(['conflict_none'])
+    expect(g.canExport).toBe(false)
+  })
+
+  it('names the Brief answer first when none_filed disagrees with both the answer and a recorded earlier case', () => {
+    const g = exportGate(input({ matter: { ...matter(requiredSections()), paperLayout: 2,
+      caseDetails: { earlierPetition: 'none_filed' }, earlierProceedingRefs: ['Invented case one'],
+      interview: [{ key: 'earlier_proceedings', answer: 'Invented W.P. No. 12 of 2020 was dismissed', notApplicable: false, answeredAt: AT }] } }))
+    const earlier = g.items.find((one) => (one.id as string) === 'earlier_petition')
+    expect(earlier?.status).toBe('block')
+    expect(earlier?.detail).toEqual(['conflict_none'])
+  })
+
+  it('names the recorded earlier case when none_filed disagrees with the case details alone', () => {
+    const g = exportGate(input({ matter: { ...matter(requiredSections()), paperLayout: 2,
+      caseDetails: { earlierPetition: 'none_filed' }, earlierProceedingRefs: ['Invented case one'] } }))
+    const earlier = g.items.find((one) => (one.id as string) === 'earlier_petition')
+    expect(earlier?.status).toBe('block')
+    expect(earlier?.detail).toEqual(['conflict_none_record'])
+  })
+
   it('warns about an unanswered earlier petition choice when an earlier case is recorded', () => {
     const g = exportGate(input({ matter: { ...matter(requiredSections()), paperLayout: 2, earlierProceedingRefs: ['Invented case one'] } }))
     const earlier = g.items.find((one) => (one.id as string) === 'earlier_petition')
@@ -271,7 +321,7 @@ describe('exportGate', () => {
     expect(item(g, 'details_missing')?.detail).toEqual(['court', 'bench', 'case number', 'advocate name',
       'advocate enrolment', 'counsel for', 'deponent', 'place', 'date'])
     expect(g.canExport).toBe(false)
-    expect(g.blockedBy).toEqual(['details_missing'])
+    expect(g.blockedBy).toEqual(['details_missing', 'sections_missing'])
   })
 
   // A detail that holds nothing but a mark which prints nothing is a blank line on the page, so it is named too.

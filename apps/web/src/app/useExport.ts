@@ -309,6 +309,22 @@ export const useExport = (o: ExportOptions): ExportState => {
     if (item === undefined || item.status === 'pass' || item.status === 'empty' || item.status === 'not_checked') return '';
     // A waiting import is no longer being read: the next step is the Keep or Discard button beside the text.
     if (id === 'import_pending' && importWaiting) return t('export_panel.import_waiting');
+    // The affidavit opening blanks block this row in this hook while the core gate calls it an advisory: a blocked
+    // row says the download is held and where the deponent's particulars are typed, never that a line can be written.
+    // When the same row also names a Court and counsel field, the sentence names both steps; when only some of the
+    // three particulars are blank, it names the deponent's particulars and not all three.
+    if (id === 'details_missing' && item.status === 'block') {
+      const opening = item.detail.filter((line) => line.startsWith('Affidavit opening, '));
+      if (opening.length > 0) {
+        const others = item.detail.filter((line) => !line.startsWith('Affidavit opening, ')
+          && line !== 'deponent age' && line !== 'deponent parentage' && line !== 'deponent address');
+        if (others.length > 0) return t('export_panel.gate.details_missing_held_both');
+        const allThree = opening.length === 3 && ['deponent age', 'deponent parentage', 'deponent address']
+          .every((tail) => opening.some((line) => line.endsWith(tail)));
+        return t(allThree ? 'export_panel.gate.details_missing_held'
+          : 'export_panel.gate.details_missing_held_particulars');
+      }
+    }
     // The sentence names the annexure this paper suggests: its impugned decree for the two decree appeals, else the order.
     if (id === 'impugned_order_missing') {
       return message(appealSuggestsDecree(documentId) ? 'impugned_decree_missing' : 'impugned_order_suggested');

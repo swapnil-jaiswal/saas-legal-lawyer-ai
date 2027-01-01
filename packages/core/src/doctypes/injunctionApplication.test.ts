@@ -594,7 +594,7 @@ describe('continuous numbering through all headings, and the verification refere
       .toBe('pass')
   })
 
-  it('names the sole plaintiff as the deponent when no deponent is recorded, and takes the particulars from that row', () => {
+  it('names the sole plaintiff as the deponent when no deponent is recorded, takes the particulars from that row and reports the emptied deponent detail', () => {
     const m = matter({
       paperLayout: 2,
       parties: [
@@ -608,7 +608,7 @@ describe('continuous numbering through all headings, and the verification refere
     })
     expect(texts(build(m))).toContain('I, Zorvan Quillfeather, aged about 44 years, son of Invented Father, '
       + 'resident of 9 Invented Lane, the deponent, do hereby solemnly affirm and state as under:')
-    expect(gateItem(gateOf(m), 'details_missing')?.detail).not.toContain('deponent')
+    expect(gateItem(gateOf(m), 'details_missing')?.detail).toContain('deponent')
   })
 
   // An old draft (no paperLayout mark) keeps the live rule: the opening may name the plaintiff, but the
@@ -789,7 +789,8 @@ describe('the forum and High Court leftovers', () => {
       notice_tpa_106: '92057ed3c4a0f8c0981a26c9a3d86c533d1b851f7847d3a1eddf061f416302ae',
       // Re-taken at the join: the section 138 notice keeps release's pre-filled filed under answer beside the
       // screen default and required mark from the newer branch, and the bank's return memo label.
-      notice_ni_138: 'fc05d714c3ca21abbb75e25e904757979314f5da33af9d4bcb67bd48b73f8d9c',
+      // Re-taken (gf541): the section 138 notice marks the cheque amount required in new drafts only.
+      notice_ni_138: '25c733cf6423d413943e6e38868276fc5527460b327d4bcc0249224ee4cb3c4a',
       // Re-taken at the join: the newer branch's late-filing, new-facts and leave questions and its dotted
       // numbering sit beside release's verification clause without a number.
       replication: '19dddebeac30f83cad784f64f6c6660292af8fa41fdff337af6b896257794e04',

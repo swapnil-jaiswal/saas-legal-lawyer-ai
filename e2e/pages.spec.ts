@@ -8,7 +8,7 @@
 import { readFile } from 'node:fs/promises';
 import { inflateRawSync } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
-import { addParty, NAME_A, NAME_B, openMore, signedInReady } from './fixtures/flow';
+import { addParty, fillRequiredSections, NAME_A, NAME_B, openMore, signedInReady } from './fixtures/flow';
 import { readZipEntry } from '../apps/web/src/export/zip';
 
 const fakeGisScript = `
@@ -165,6 +165,8 @@ for (const width of [375, 1280]) {
       // The download waits for complete party names and the facts the paper needs.
       await addParty(page, NAME_A, 'Petitioner');
       await addParty(page, NAME_B, 'Respondent');
+      // A new draft stops while a required section is empty; give the required sections text, then reopen it.
+      await fillRequiredSections(page, title);
       const first = await download(page);
       expect(first.doc).toMatch(/<w:pgMar[^>]*w:top="1134"/);
       expect(first.styles).toContain('<w:sz w:val="24"/>');

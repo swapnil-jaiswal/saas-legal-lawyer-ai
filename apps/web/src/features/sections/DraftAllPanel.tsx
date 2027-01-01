@@ -4,6 +4,7 @@ import { useSyncExternalStore } from 'react';
 import type { CSSProperties } from 'react';
 import { useT } from '../../i18n/language';
 import { draftAllActions, getDraftAll, subscribeDraftAll } from '../../app/draftAllStore';
+import { CheckedTick } from '../matter/CheckedTick';
 
 const panelStyle: CSSProperties = { border: '1px solid var(--line, #ccc)', borderRadius: 8, padding: 12,
   margin: '0 0 12px', display: 'grid', gap: 8, minWidth: 0 };
@@ -13,6 +14,8 @@ const bodyStyle: CSSProperties = { margin: 0, padding: 8, background: 'var(--sur
   whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 120, overflow: 'auto', fontSize: '0.75rem' };
 const rowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' };
 const noteStyle: CSSProperties = { margin: 0, fontSize: 'var(--small-text, 13px)', color: 'var(--muted, #555)' };
+const warnListStyle: CSSProperties = { margin: 0, paddingLeft: 20, fontSize: 'var(--small-text, 13px)',
+  color: 'var(--warn)', overflowWrap: 'anywhere' };
 
 export const DraftAllPanel = () => {
   const t = useT();
@@ -40,10 +43,11 @@ export const DraftAllPanel = () => {
               {item.note === null ? null : <p style={noteStyle}>{item.note}</p>}
               {item.check ? (
                 <>
-                  <p style={noteStyle}>{t('sections.draft_all.check_note')}</p>
-                  <button type="button" onClick={() => draftAllActions.previewSection(item.sectionId)}>
-                    {t('sections.draft_all.open_section', { section: item.title })}
-                  </button>
+                  <ul aria-label={t('sections.draft_all.warnings_label')} style={warnListStyle}>
+                    {item.warnings.map((warning, at) => <li key={`${item.sectionId}-${at}`}>{warning}</li>)}
+                  </ul>
+                  <CheckedTick state={{ needed: true, checked: item.ticked, waits: !item.ticked,
+                    set: (next) => draftAllActions.setTicked(item.sectionId, next) }} t={t} />
                 </>
               ) : null}
             </li>

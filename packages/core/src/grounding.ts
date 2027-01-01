@@ -228,6 +228,46 @@ export const plainForReading = (text: string): string => foldPastedPunctuation(t
   .replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/gu, '').replace(/\u093C/g, '')
   .replace(/[\u0966-\u096F]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
 
+// The same reading as plainForReading, with a map back to the text it came from, so a date quoted back to the
+// advocate can keep the digits and spelling they typed.
+// Only the reading copy plainForReading is never shown; the typed date words cut from original may be quoted back.
+const isPlainAscii = (text: string): boolean => {
+  for (let index = 0; index < text.length; index += 1) if (text.charCodeAt(index) > 0x7F) return false
+  return true
+}
+
+const plainForReadingWithMap = (raw: string): { text: string; originalOf: (start: number, end: number) => string } => {
+  const text = plainForReading(raw)
+  // Plain ASCII has the same text and the same indices; no map is built for it.
+  if (isPlainAscii(raw)) return { text, originalOf: (start, end) => raw.slice(start, end) }
+  let starts: number[] | null = null
+  let ends: number[] = []
+  const build = (): void => {
+    if (starts !== null) return
+    starts = []
+    ends = []
+    const drop = /[\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/u
+    let at = 0
+    for (const char of raw) {
+      const width = char.length
+      for (const piece of char.normalize('NFD')) {
+        if (drop.test(piece) || piece === '\u093C') continue
+        starts.push(at)
+        ends.push(at + width)
+      }
+      at += width
+    }
+  }
+  const originalOf = (start: number, end: number): string => {
+    build()
+    const from = starts![start]
+    if (from === undefined) return ''
+    const last = Math.min(end, ends.length) - 1
+    return raw.slice(from, ends[last] ?? raw.length)
+  }
+  return { text, originalOf }
+}
+
 // The Hindi months of the one shared list (monthNames.ts), each folded the same way, with the number it stands for.
 const HINDI_MONTH_NUMBER: Readonly<Record<string, number>> = (() => {
   const table: Record<string, number> = {}
@@ -389,12 +429,12 @@ const HALF_READ_DATE = /^[^0-9A-Za-z\s]{0,3}\d{4}\b/
 // (factDetails.ts). `datesIn` is this reading with the writing dropped, kept for grounding and consistency.ts.
 // `half` is what stands before a figure that may be a year cut short or run on, or a count ("15 March 200 bags").
 // `sure` marks a half that is a date whatever the figure is: a day with its month.
-export interface StatedDate { date: ParsedDate | null; written: string; half?: ParsedDate; sure?: boolean }
+export interface StatedDate { date: ParsedDate | null; written: string; original: string; half?: ParsedDate; sure?: boolean }
 
 // The dates a text states, longest written form first so a date is never read twice or in halves. A null entry is
 // a written date no calendar holds. The text is folded once, so one reading serves every keyboard and both scripts.
 export const statedDates = (raw: string): StatedDate[] => {
-  const text = plainForReading(raw)
+  const { text, originalOf } = plainForReadingWithMap(raw)
   const spans: { start: number; end: number; read: DateSource['read']; match: RegExpExecArray }[] = []
   for (const source of DATE_SOURCES) {
     for (const match of text.matchAll(source.pattern)) {
@@ -404,6 +444,7 @@ export const statedDates = (raw: string): StatedDate[] => {
   spans.sort((a, b) => (b.end - b.start) - (a.end - a.start))
   const covered = new Uint8Array(text.length)
   const stated: StatedDate[] = []
+  const originalAt = (start: number, end: number): string => collapse(originalOf(start, end))
   for (const span of spans) {
     // Prose that only looks like a number is dropped before it takes up space, so it hides no real date.
     const date = span.read(span.match, text)
@@ -411,7 +452,8 @@ export const statedDates = (raw: string): StatedDate[] => {
     if (covered.subarray(span.start, span.end).some((mark) => mark === 1)) continue
     covered.fill(1, span.start, span.end)
     if (date !== null && 'half' in date) {
-      stated.push({ date: null, written: collapse(text.slice(span.start, span.end)), half: date.half, sure: false })
+      stated.push({ date: null, written: collapse(text.slice(span.start, span.end)),
+        original: originalAt(span.start, span.end), half: date.half, sure: false })
       continue
     }
     // A date that runs into a further four-digit year was read in half, so nothing about its year is known.
@@ -422,20 +464,26 @@ export const statedDates = (raw: string): StatedDate[] => {
     const malformedYear = date !== null && date.year === null && digitsAfter !== null
       && malformedYearDigits(digitsAfter[2]!, digitsAfter[1]!, tail.slice(digitsAfter[0].length))
     if (malformedYear) {
-      stated.push({ date: null, written: collapse(text.slice(span.start, span.end + digitsAfter[0].length)), half: date, sure: true })
+      const end = span.end + digitsAfter[0].length
+      stated.push({ date: null, written: collapse(text.slice(span.start, end)), original: originalAt(span.start, end),
+        half: date, sure: true })
       continue
     }
     // The year it ran into belongs to the writing: "15 March-2023" is not "15 March-2024".
     const halfRead = date === null ? null : HALF_READ_DATE.exec(text.slice(span.end, span.end + 7))
-    stated.push(halfRead === null ? { date, written }
-      : { date: null, written: collapse(text.slice(span.start, span.end + halfRead[0].length)) })
+    if (halfRead === null) {
+      stated.push({ date, written, original: originalAt(span.start, span.end) })
+    } else {
+      const end = span.end + halfRead[0].length
+      stated.push({ date: null, written: collapse(text.slice(span.start, end)), original: originalAt(span.start, end) })
+    }
   }
   for (const match of text.matchAll(UNREADABLE_DATE)) {
     const start = match.index
     const end = start + match[0].length
     if (covered.subarray(start, end).some((mark) => mark === 1)) continue
     covered.fill(1, start, end)
-    stated.push({ date: null, written: collapse(match[0]) })
+    stated.push({ date: null, written: collapse(match[0]), original: originalAt(start, end) })
   }
   return stated
 }
@@ -1217,7 +1265,8 @@ const asksFutureDateOnly = (text: string, today: string | null): boolean => {
   const stated = dates[0]!
   const iso = stated.date === null ? null : isoOfParsed(stated.date)
   if (iso === null || iso >= today) return false
-  const residue = text.replace(stated.written, ' ').replace(/\s+/g, ' ').trim()
+  const written = new RegExp(escapeRegExp(stated.original).replace(/ /g, '\\s+'), 'u')
+  const residue = text.replace(written, ' ').replace(/\s+/g, ' ').trim()
   return FUTURE_DATE_FRAME.test(residue)
 }
 
@@ -1252,7 +1301,7 @@ const dateOfFieldFact = (facts: ReadonlyMap<string, string>, key: string): strin
   for (const stated of statedDates(text)) {
     if (stated.date === null) continue
     const iso = isoOfParsed(stated.date)
-    if (iso !== null && !found.has(iso)) found.set(iso, stated.written)
+    if (iso !== null && !found.has(iso)) found.set(iso, stated.original)
   }
   return found.size === 1 ? [...found.values()][0]! : null
 }

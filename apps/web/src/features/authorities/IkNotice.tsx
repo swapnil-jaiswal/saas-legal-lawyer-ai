@@ -141,18 +141,21 @@ export const IkNotConnected = () => {
 
 export interface IkCreditProps { attribution: IkAttribution | null; logoUrl?: string | null }
 
+const WEB_ADDRESS = /^https?:\/\/[^\s/?#]+[^\s]*$/i;
+
 /** Only a web address is linked: anything else (a script address, a file path the relay did not vet) stays text. */
-const safeHref = (url: string): string | null => {
+export const safeHref = (url: string): string | null => {
+  if (typeof url !== 'string') return null;
   const asked = url.trim();
-  return /^https?:\/\/[^\s]+$/i.test(asked) ? asked : null;
+  return WEB_ADDRESS.test(asked) ? asked : null;
 };
 
 /** The owner's own logo file. It is never copied into the repository: a web address or a file on this site only. */
 const safeLogoSrc = (url: string | null | undefined): string | null => {
   const asked = (url ?? '').trim();
   if (asked === '') return null;
-  if (/^https?:\/\/[^\s]+$/i.test(asked)) return asked;
-  return asked.startsWith('/') && !asked.startsWith('//') ? asked : null;
+  if (WEB_ADDRESS.test(asked)) return asked;
+  return asked.startsWith('/') && !asked.startsWith('//') && !asked.startsWith('/\\') ? asked : null;
 };
 
 /**

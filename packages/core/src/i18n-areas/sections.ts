@@ -224,6 +224,16 @@ export const sectionsWords: UiCatalogue = {
   'sections.revision': { en: 'Revision', hi: 'संस्करण' },
   // The number is the record's own and is written as it is.
   'sections.revision_number': { en: 'Revision {rev}', hi: 'संस्करण {rev}' },
+  // A revision in force with fewer paragraphs than the one before: one line on the card with the count, beside the
+  // Earlier versions button. Hindi wording to confirm.
+  'sections.fewer_paragraphs_one': {
+    en: 'The new version has 1 paragraph fewer than the one before.',
+    hi: 'नए संस्करण में पिछले संस्करण से 1 अनुच्छेद कम है।', // to confirm
+  },
+  'sections.fewer_paragraphs_many': {
+    en: 'The new version has {count} paragraphs fewer than the one before.',
+    hi: 'नए संस्करण में पिछले संस्करण से {count} अनुच्छेद कम हैं।', // to confirm
+  },
   'sections.revision_instruction': { en: 'Revision instruction', hi: 'संस्करण के लिए निर्देश' },
   // Piece PB1: the Dictate bar's name for a section's revision instruction box, prefixed with the section title as
   // the card shows it, so one screen's boxes are told apart.
@@ -401,14 +411,34 @@ export const sectionsWords: UiCatalogue = {
     hi: 'पूर्वावलोकन के बाद अनुरोध बदल गया। उसे देखें और पुष्टि करके भेजें दबाएँ।',
   },
   // translator: check
+  'sections.draft_all.context_new': {
+    en: 'This body now carries text this run drafted for an earlier section. Check the body before it is sent, then press Go on.',
+    hi: 'इस पाठ में अब इस चाल में पहले तैयार किए गए खंड का पाठ जुड़ा है। भेजने से पहले पाठ देखें, फिर आगे बढ़ें दबाएँ।',
+  },
+  // translator: check
   'sections.draft_all.check_note': {
-    en: 'This section has a warning that needs a check before it is sent. Open it and see the warning, hide the word or tick to confirm.',
-    hi: 'इस खंड को भेजने से पहले एक चेतावनी की जाँच चाहिए। इसे खोलें, चेतावनी देखें, शब्द छिपाएँ या पुष्टि के लिए निशान लगाएँ।',
+    en: 'A body stopped with a warning that needs a tick. Tick it in the list before going on.',
+    hi: 'एक पाठ चेतावनी के साथ रुका है जिस पर निशान लगाना है। आगे बढ़ने से पहले सूची में उस पर निशान लगाएँ।',
   },
   // translator: check
   'sections.draft_all.check_message': {
-    en: 'Some sections have a warning that needs a check in their own sheet. Confirm and send all is not offered until each is checked there.',
-    hi: 'कुछ खंडों में ऐसी चेतावनी है जिसकी जाँच उनकी अपनी शीट में चाहिए। जब तक हर एक वहाँ जाँचा न जाए, पुष्टि करके सभी भेजें नहीं दिया जाता।',
+    en: 'Some bodies have warnings that need a tick. Tick each body to send all of them; Confirm and send all is offered when every body is ticked.',
+    hi: 'कुछ पाठों में ऐसी चेतावनियाँ हैं जिन पर निशान लगाना है। सभी भेजने के लिए हर पाठ पर निशान लगाएँ; हर पाठ पर निशान लगने पर पुष्टि करके सभी भेजें दिया जाता है।',
+  },
+  // translator: check
+  'sections.draft_all.warnings_label': {
+    en: 'Warnings for this body',
+    hi: 'इस पाठ की चेतावनियाँ',
+  },
+  // translator: check
+  'sections.draft_all.warning_visible_part': {
+    en: 'Part of a registered name can still be read: {word}',
+    hi: 'पंजीकृत नाम का एक भाग अभी पढ़ा जा सकता है: {word}',
+  },
+  // translator: check
+  'sections.draft_all.warning_not_in_register': {
+    en: 'This name is not in the register: {names}',
+    hi: 'यह नाम पंजी में नहीं है: {names}',
   },
   // translator: check
   'sections.draft_all.open_section': {
@@ -450,5 +480,22 @@ export const sectionsWords: UiCatalogue = {
   'sections.draft_all.none': {
     en: 'Every section already has words.',
     hi: 'हर खंड में पहले से शब्द हैं।',
+  },
+
+  'sections.notice_opening.question': {
+    en: "Your text already has {parts}. Print Arzi's own lines too?",
+    hi: 'आपके पाठ में पहले से {parts} है। क्या अर्ज़ी की अपनी पंक्तियाँ भी छापें?', // translator: check
+  },
+  'sections.notice_opening.part.date': { en: 'a date', hi: 'तारीख़', // translator: check
+  },
+  'sections.notice_opening.part.to': { en: 'a "To," line', hi: '"प्रति," पंक्ति', // translator: check
+  },
+  'sections.notice_opening.part.greeting': { en: 'a greeting', hi: 'संबोधन', // translator: check
+  },
+  'sections.notice_opening.part.opening': { en: 'an opening sentence', hi: 'आरंभिक वाक्य', // translator: check
+  },
+  'sections.notice_opening.keep': { en: 'Keep mine only', hi: 'केवल मेरा ही रखें', // translator: check
+  },
+  'sections.notice_opening.print': { en: "Print Arzi's line too", hi: 'अर्ज़ी की पंक्ति भी छापें', // translator: check
   },
 }

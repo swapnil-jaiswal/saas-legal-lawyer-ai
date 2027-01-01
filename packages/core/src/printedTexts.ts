@@ -494,8 +494,8 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
       const revision = revisionInForce(m.sections[sectionId]);
       let printed = false;
       if (sectionSlots.includes(sectionId)) {
-        printed = revision !== null && ((section.required === true && !sectionPrintsOnlyWithText(definition, section, m))
-          || revision.paragraphs.some(paragraphPrints));
+        printed = revision !== null && (revision.paragraphs.some(paragraphPrints)
+          || (!isNewPaperLayout(m) && section.required === true && !sectionPrintsOnlyWithText(definition, section, m)));
       } else if (partSections.includes(sectionId)) {
         printed = section.source === 'model' && draftedText(sectionId) && !templateHasVerificationHeading;
       }

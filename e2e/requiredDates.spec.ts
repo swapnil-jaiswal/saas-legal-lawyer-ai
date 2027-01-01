@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { translate } from '../packages/core/src/i18n';
 import {
-  BARE_FACTS, NAME_A, NAME_B, fakeWorld, openSettings, openStep, openTab, readDocxPart, setCaseDetail, signIn,
+  BARE_FACTS, NAME_A, NAME_B, fakeWorld, fillRequiredSections, openSettings, openStep, openTab, readDocxPart, setCaseDetail, signIn,
   showDrafts, wordText, type World,
 } from './fixtures/flow';
 
@@ -88,9 +88,10 @@ const exportRow = (page: Page, name: string): ReturnType<Page['locator']> => pag
   .getByRole('list', { name: en('export_panel.checks_label') })
   .getByRole('listitem').filter({ hasText: name });
 
-// The one enabled download control on Check and download. A paper that still stands open (here: the parts and dates
-// nobody filled) offers the deliberate "Download anyway" in place of the plain button; it asks once, naming the same
-// open points, and the file is made on "Yes, download anyway".
+// The one enabled download control on Check and download. A paper that still stands open (here: a filled section
+// left drafted and not approved) offers the deliberate "Download anyway" in place of the plain button; it asks once,
+// naming the same open points, and the file is made on "Yes, download anyway". Blank case details do not keep a paper
+// open.
 const downloadControl = (page: Page, lang: 'en' | 'hi' = 'en'): ReturnType<Page['locator']> => page
   .getByRole('button', { name: lang === 'en' ? en('export_panel.download_anyway') : hi('export_panel.download_anyway'), exact: true });
 
@@ -123,6 +124,9 @@ test('a notice with no notice date blocks, its repair opens the date box and the
   await openStep(page, 'Questions about the case');
   await page.getByLabel('Filed under (section, order or rule, and the Act)', { exact: true }).fill('Invented provision of the Invented Act');
   await extractAndConfirm(page, world);
+  // A new draft stops while a required section is empty; give the required sections text, leaving one drafted and
+  // not approved, so the paper still stands open after the date is typed. Blank case details do not keep it open.
+  await fillRequiredSections(page, 'Invented undated notice', { leaveOneUnapproved: true });
 
   await openTab(page, 'Export');
   const row = exportRow(page, en('export_panel.check.required_date_missing'));

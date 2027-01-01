@@ -11,7 +11,7 @@ import type { AuthorityEntry } from '@arzi/core/citations';
 import { showInLang, useT } from '../../i18n/language';
 import { useTouchScreen } from '../dictation/dictationScreen';
 import { useWide } from '../../ui/useWide';
-import { IkCreditMark } from './IkNotice';
+import { IkCreditMark, safeHref } from './IkNotice';
 import { CheckedTick, useChecked } from '../matter/CheckedTick';
 import { warningKeys } from '../matter/MaskPreview';
 import type { HeldText } from './heldText';
@@ -124,13 +124,18 @@ const noticeStyle: CSSProperties = { margin: '6px 0', color: 'var(--ok)', overfl
 const emptyStyle: CSSProperties = { margin: 0 };
 
 /** The Indian Kanoon attribution. Its wording and address come from the response or the prop, never from here. */
-const Attribution = ({ attribution }: { attribution: IkAttribution }) => (
-  <p style={attributionStyle}>
-    <a href={attribution.url} target="_blank" rel="noreferrer" style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }}>
-      {attribution.text}
-    </a>
-  </p>
-);
+const Attribution = ({ attribution }: { attribution: IkAttribution }) => {
+  const href = safeHref(attribution.url);
+  return (
+    <p style={attributionStyle}>
+      {href === null ? <span>{attribution.text}</span> : (
+        <a href={href} target="_blank" rel="noreferrer noopener" style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }}>
+          {attribution.text}
+        </a>
+      )}
+    </p>
+  );
+};
 
 const badgeTone = (identity: AuthorityEntry['identity']): string => {
   switch (identity) {
@@ -408,7 +413,8 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
   const entriesCameFromIk = entries.some((entry) => entry.authority.ikDocId.trim() !== '');
   // The search answer as one polite status line that is on the page before and after every search.
   const resultsShown = results !== null && !(searchError && results.hits.length === 0);
-  const resultsStatus = results === null || !resultsShown ? ''
+  const resultsStatus = searching ? t('authorities.search.searching')
+    : results === null || !resultsShown ? ''
     : results.hits.length > 0 ? `${t('authorities.search.results')}: ${results.hits.length}`
     : t(page === 0 ? 'authorities.search.no_results_first' : 'authorities.search.no_results');
 
@@ -438,6 +444,11 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
             // would bring the keyboard up.
             // On a touch screen that would open the keyboard over the results.
             if (wide && !touch) queryRef.current?.focus();
+            if (query.trim() === '') {
+              setHitNotice(null);
+              setSearchError({ key: 'authorities.search.empty_query' });
+              return;
+            }
             void runSearch(query, 0, ticket !== null && checked.checked ? ticket : undefined);
           }}
         >
@@ -464,7 +475,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
         )}
         {registerHasParty === false ? null : (
           <p role="status" aria-live="polite" data-search-results-status style={emptyStyle}
-            className={results !== null && resultsShown && results.hits.length === 0 ? 'muted' : 'visually-hidden'}>
+            className={searching || (results !== null && resultsShown && results.hits.length === 0) ? 'muted' : 'visually-hidden'}>
             {resultsStatus}
           </p>
         )}

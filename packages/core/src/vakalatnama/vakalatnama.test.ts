@@ -33,7 +33,7 @@ const W = VAKALATNAMA_WORDING
 describe('the fields', () => {
   it('start from the draft: every named petitioner in register order, the advocate, the place and no date or extra power', () => {
     expect(readVakalatnamaFields(matter())).toEqual({ clients: ['p2', 'p1'], advocates: 'Invented Advocate Mira, UP 0000/2020', address: '',
-      mobile: '', email: '', signatory: '', signatoryFor: '', place: 'Lucknow', date: '', settle: false, money: false, witness: false })
+      mobile: '', email: '', signatory: '', signatoryFor: '', place: 'Lucknow', date: '', settle: false, money: false, witness: false, clientKinds: {} })
   })
   it('starts the date from the draft date until the panel stores or clears one', () => {
     const draft = matter({ caseDetails: { court: 'Invented High Court', caseNumber: 'Writ 12 of 2026',

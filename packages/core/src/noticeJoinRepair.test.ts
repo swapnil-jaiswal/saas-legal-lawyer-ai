@@ -157,10 +157,10 @@ describe('gf244: amount checks in the demand', () => {
       } as MatterBodyV1['sections'],
     })
 
-  it('warns that the amounts differ on a minus before the mark', () => {
+  it('gives the soft note on a minus before the mark when the wording is not a strict demand', () => {
     const m = demand('Please pay -₹50,000 within 15 days of the receipt of this notice.', '50,000')
     expect(item(gateOf(m), 'cheque_demand_amount')).toEqual({ id: 'cheque_demand_amount', status: 'warn',
-      detail: ['50,000', '-50,000'] })
+      detail: ['Check the amount in the demand yourself'] })
   })
 
   it('warns on a sum in words in brackets beside the figure', () => {

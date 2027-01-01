@@ -13,6 +13,7 @@ import { hasWording } from './answerDelta';
 import { withRequestHidden } from './docAnswerNames';
 import { guardLinkedRequest, withLeaveSkip } from './caseGuardRequest';
 import { canonicalPartyMarks, settlePartyMarks } from '@arzi/core/partyMarks';
+import { wordsChanged } from '@arzi/core/paragraphEdit';
 import { mergeSectionChange, parseSectionChangeOutput, refersTo } from '@arzi/core/sectionChange';
 import { paragraphPrints } from '@arzi/core/paragraphPrints';
 
@@ -236,18 +237,31 @@ export const runSection: RunSection = async (input, deps) => {
   // other word stays as written. A paragraph the clean-up left with
   // no words — its marker taken out, or its citation replaced by the placeholder and nothing else — is dropped, so an
   // empty revision is never written; the questions that took its words away are kept below.
+  // A paragraph whose words come back exactly as they stood is the one in force, byte for byte: its text, basis
+  // (or explicit not set), fact ids, label, citations, confirmation and edited mark. A changed word clears them, as
+  // an edit of a paragraph does, keeping only an explicit not set.
+  const reviseOnly = request.task === 'revise_section';
+  const previousById = new Map(previous.map((p) => [p.id, p]));
   const savedParagraphs = core.unmaskDeep(paragraphs.filter((p) => hasWording(p.text)), map)
-    .map((p) => ({ ...p, text: settlePartyMarks(p.text, map) }));
+    .map((p) => {
+      const text = settlePartyMarks(p.text, map);
+      const held = reviseOnly ? previousById.get(p.id) : undefined;
+      if (held === undefined) return { ...p, text };
+      if (!wordsChanged(held.text, text)) return held;
+      return { ...p, text, ...(held.basisNotSet === true ? { basisNotSet: true as const } : {}) };
+    });
   const questions = core.unmaskDeep([...grounded.questions, ...citeQuestions], map);
   // Piece C2: put the change-only answer together — untouched paragraphs exact, kept replacements new, a rejected
   // replacement leaving the original words in force, and a rejected addition left out.
   const savedById = new Map(savedParagraphs.map((p) => [p.id, p]));
+  // The answer's own order and its omissions stand: a paragraph it did not return is left out, and a new one stays
+  // where the answer put it. An empty answer leaves the revision in force as it was (below).
   const finalParagraphs: M.Paragraph[] = changeSteps === null ? savedParagraphs
     : changeSteps.flatMap((step) => {
       if (step.kind === 'keep') return [step.paragraph];
       const replacement = savedById.get(step.id);
       if (replacement === undefined) return step.kind === 'changed' ? [step.original] : [];
-      return [{ id: replacement.id, text: replacement.text, factIds: [...replacement.factIds], basis: null }];
+      return [{ ...replacement, factIds: [...replacement.factIds] }];
     });
 
   // A change-only answer whose every replacement and addition was rejected leaves the section exactly as it was: no

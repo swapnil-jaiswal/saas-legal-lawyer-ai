@@ -4,7 +4,7 @@
 // and, on a draft that records nothing, the one line "No page numbers are recorded for any annexure in this draft.";
 // the download is never stopped by a warning. Fails today: nothing is mounted and the panel is a stub.
 import { expect, test, type Page } from '@playwright/test';
-import { signedInReady } from './fixtures/flow';
+import { fillRequiredSections, signedInReady } from './fixtures/flow';
 
 const fakeGisScript = `
 (() => {
@@ -128,6 +128,8 @@ for (const width of [375, 1280]) {
     await page.getByLabel('Bare facts').fill(`${NAME_A} was dismissed by ${NAME_B} (invented).`);
     await page.getByLabel('Bare facts').blur();
 
+    // A new draft stops while a required section is empty; give the required sections text, then reopen it.
+    await fillRequiredSections(page, title);
     await page.getByRole('tab', { name: 'Check and download' }).click();
     // The shorter check screen keeps the annexure panel in its one fold; one press opens it.
     const more = page.getByRole('button', { name: /^(More checks and settings|और जाँचें और सेटिंग)$/ });
@@ -143,10 +145,9 @@ for (const width of [375, 1280]) {
     // A draft with no annexure at all records nothing, so it gets no not-recorded line either: the panel is simply empty.
     await expect(page.getByRole('heading', { name: 'Annexure warnings' })).toBeVisible();
 
-    // A warning is never a stop: the download stays offered. No section is drafted on this paper yet, so open points
-    // stand and the one control is the deliberate "Download anyway".
-    await expect(page.getByRole('button', { name: 'Download Word file', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Download anyway', exact: true })).toBeEnabled();
+    // A warning is never a stop: the download stays offered directly.
+    await expect(page.getByRole('button', { name: 'Download Word file', exact: true })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Download anyway', exact: true })).toHaveCount(0);
 
     const scrollWidth = await page.evaluate<number>('document.documentElement.scrollWidth');
     expect(scrollWidth, `${width}px`).toBeLessThanOrEqual(width);

@@ -5,6 +5,7 @@
 // {{placeholder}} ever reaches the file. A token the values map does not know at all is reported once as
 // placeholder_missing and printed as the same blank, never as matter text.
 import type { BuildPartFn } from './signatures45';
+import type { DocTypeDefinition } from './doctype';
 import type { BlockAlign, BlockSpec, CourtTemplateV1, EmphasisUse } from './courtFormat';
 import type { CaseDetails, DocumentId } from './matter';
 import type { DocBlock, DocParagraph, DocRun, DocTable, ExportWarning } from './document';
@@ -327,30 +328,23 @@ export function unplacedSigningCapacities(m: MatterBodyV1): SigningCapacity[] {
   return out;
 }
 
-export const buildPart: BuildPartFn = (id, ctx, newId) => {
-  const t: CourtTemplateV1 = ctx.template;
-  const hindiDraft = printLanguageOf(ctx.matter) === 'hi';
-  // The fixed English lines (VERSUS, Place, Date, ...) in the proposed Hindi, only for a Hindi draft whose switch is
-  // on through the one function in hindiFixedLines.ts; off, every line is the template's own English.
-  const fixed = (line: string, extra: { petitioners?: number } = {}): string =>
-    hindiFixedLine(line, { language: hindiDraft ? 'hi' : 'en', hindiLines: ctx.hindiLines, ...extra });
-  // The choice of the draft on whether a side's label follows the number of parties. Default: the bracketed label the
-  // court format prints today.
-  const byCount = labelsByCount(paperChoicesOf(ctx.matter));
-  const register = registerOrder(ctx.matter);
-  const petitionerCount = register.petitioners.filter((p) => p.name.trim() !== '').length;
-  const values = placeholderValues(ctx, register);
-  const missing: string[] = [];
-
-  // The English side label this part would print: the document type's own label when it supplies one that means a
-  // different word from the template's side, else the template's side wording with its ellipsis and plural bracket.
-  // The proposed party (the person to be added) has no template side: its label comes from the catalogue, so the
-  // proposed party can be named beside the petition's own sides in English and in Hindi.
-  type SideRole = 'petitioner' | 'respondent' | 'proforma' | 'otherPerson';
+// The one source of the side word a cause title prints, used by the title printer and by matter.paperSides.
+export type SideRole = 'petitioner' | 'respondent' | 'proforma' | 'otherPerson';
+export interface SideWordSource {
+  definition: DocTypeDefinition | undefined;
+  matter: MatterBodyV1;
+  template: CourtTemplateV1;
+  partyLabels?: PartContext['partyLabels'];
+  hindiLines?: boolean;
+}
+/** Returns the side-label function the cause title prints from: the label for a side before the count bracket. */
+export const sideWordLabelOf = (src: SideWordSource): ((role: SideRole) => string) => {
+  const m = src.matter;
+  const t = src.template;
+  const hindiDraft = printLanguageOf(m) === 'hi';
+  const register = registerOrder(m);
   const givenLabel = (role: SideRole): string | undefined =>
-    role === 'otherPerson' ? undefined : ctx.partyLabels?.[role];
-  const hasOtherPersonSide = ALL_DEFINITIONS.find((d) => d.id === ctx.matter.docTypeId)
-    ?.parties.some((side) => side.role === 'other_person') === true;
+    role === 'otherPerson' ? undefined : src.partyLabels?.[role];
   const templateSide = (role: SideRole): string => {
     const c = t.causeTitle;
     if (role === 'otherPerson') return '';
@@ -366,49 +360,65 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
     if (given === undefined) return fallback;
     return fallback === '' || !sameEnglishLabel(given, fallback) ? given : fallback;
   };
-  const namedParties = (parties: readonly Party[]): boolean => parties.some((p) => hasDraftText(ctx.matter, p.name));
+  const namedParties = (parties: readonly Party[]): boolean => parties.some((p) => hasDraftText(m, p.name));
   const presentRoles = ([
     namedParties(register.petitioners) ? 'petitioner' : null,
     namedParties(register.respondents) ? 'respondent' : null,
     namedParties(register.proforma) ? 'proforma' : null,
   ].filter((role) => role !== null)) as ('petitioner' | 'respondent' | 'proforma')[];
-  // The language of every side label of one document type is decided by the type's own side labels when the type
-  // supplies them, not by which party happens to have a name now.
   const allRoles: readonly SideRole[] = ['petitioner', 'respondent', 'proforma', 'otherPerson'];
   const typeRoles = allRoles.filter((role) => givenLabel(role) !== undefined);
-  const languageRoles = ctx.partyLabels !== undefined ? typeRoles : presentRoles;
-  // A pair never prints half in Hindi and half in English: every side of the type must have its exact Hindi word,
-  // else all sides print their English label.
+  const languageRoles = src.partyLabels !== undefined ? typeRoles : presentRoles;
   const hindiSides = new Map<string, string | null>();
   if (hindiDraft) {
     for (const role of languageRoles) {
       const english = englishSide(role);
-      // An old draft keeps the English side word of a suit paper as 50aecd18 printed it: the Hindi Plaintiff and
-      // Defendant words were added by this release for a new draft only.
       const word = english.replace(/^[\s.\u2026]+/, '').replace(/\s*\([^)]*\)\s*$/, '').trim();
-      const oldSuitSide = !isNewPaperLayout(ctx.matter) && /^(?:Plaintiff|Defendant)$/i.test(word);
-      hindiSides.set(role, oldSuitSide ? null : hindiPartyLabel(english, ctx.hindiLines === true));
+      const oldSuitSide = !isNewPaperLayout(m) && /^(?:Plaintiff|Defendant)$/i.test(word);
+      hindiSides.set(role, oldSuitSide ? null : hindiPartyLabel(english, src.hindiLines === true));
     }
   }
   const sidesHindi = hindiDraft && languageRoles.length > 0
     && languageRoles.every((role) => (hindiSides.get(role) ?? null) !== null);
-  const sideLabel = (role: SideRole): string => {
+  return (role: SideRole): string => {
     if (role === 'otherPerson') {
-      const more = register.otherPerson.filter((p) => hasDraftText(ctx.matter, p.name)).length > 1
+      const more = register.otherPerson.filter((p) => hasDraftText(m, p.name)).length > 1;
       const word = translate(hindiDraft ? 'hi' : 'en',
-        more ? 'doctype.side.other_person_plural' : 'doctype.side.other_person')
-      return `\u2026${word}`
+        more ? 'doctype.side.other_person_plural' : 'doctype.side.other_person');
+      return `\u2026${word}`;
     }
     if (sidesHindi) {
       const held = hindiSides.get(role);
       if (held !== undefined) return held as string;
-      return hindiPartyLabel(englishSide(role), ctx.hindiLines === true) ?? englishSide(role);
+      return hindiPartyLabel(englishSide(role), src.hindiLines === true) ?? englishSide(role);
     }
-    // A pair with no Hindi word stays wholly in the document type's own English side labels.
     if (hindiDraft && givenLabel(role) !== undefined) return givenLabel(role) as string;
     return englishSide(role);
   };
+};
 
+export const buildPart: BuildPartFn = (id, ctx, newId) => {
+  const t: CourtTemplateV1 = ctx.template;
+  const hindiDraft = printLanguageOf(ctx.matter) === 'hi';
+  // The fixed English lines (VERSUS, Place, Date, ...) in the proposed Hindi, only for a Hindi draft whose switch is
+  // on through the one function in hindiFixedLines.ts; off, every line is the template's own English.
+  const fixed = (line: string, extra: { petitioners?: number } = {}): string =>
+    hindiFixedLine(line, { language: hindiDraft ? 'hi' : 'en', hindiLines: ctx.hindiLines, ...extra });
+  // The choice of the draft on whether a side's label follows the number of parties. Default: the bracketed label the
+  // court format prints today.
+  const byCount = labelsByCount(paperChoicesOf(ctx.matter));
+  const register = registerOrder(ctx.matter);
+  const petitionerCount = register.petitioners.filter((p) => p.name.trim() !== '').length;
+  const values = placeholderValues(ctx, register);
+  const missing: string[] = [];
+
+  const definition = ALL_DEFINITIONS.find((d) => d.id === ctx.matter.docTypeId);
+  const hasOtherPersonSide = definition?.parties.some((side) => side.role === 'other_person') === true;
+  const sideLabel = sideWordLabelOf({ definition, matter: ctx.matter, template: t,
+    partyLabels: ctx.partyLabels, hindiLines: ctx.hindiLines });
+  const givenLabel = (role: SideRole): string | undefined =>
+    role === 'otherPerson' ? undefined : ctx.partyLabels?.[role];
+  const namedParties = (parties: readonly Party[]): boolean => parties.some((p) => hasDraftText(ctx.matter, p.name));
   // Emphasis is a template permission: a run is bold or italic only where the template allows that use.
   const run = (text: string, use: EmphasisUse | null): DocRun => ({
     text,

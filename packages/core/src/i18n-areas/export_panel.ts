@@ -57,6 +57,10 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.check.required_answer_missing': { en: 'Required answers', hi: 'ज़रूरी उत्तर' },
   'export_panel.check.required_date_missing': { en: 'Required dates', hi: 'ज़रूरी तिथियाँ' }, // translator: check
   'export_panel.check.earlier_petition': { en: 'Earlier petition', hi: 'पूर्व याचिका' },
+  'export_panel.earlier.conflict_none_answer': { en: 'Earlier petition: you chose none, but the answer in the Brief names one.', hi: 'पूर्व याचिका: आपने “कोई नहीं” चुना, पर ब्रीफ़ का उत्तर एक नाम लेता है।' }, // translator: check
+  'export_panel.earlier.conflict_none_recorded': { en: 'Earlier petition: you chose none, but an earlier case is recorded.', hi: 'पूर्व याचिका: आपने “कोई नहीं” चुना, पर एक पूर्व मामला दर्ज है।' }, // translator: check
+  'export_panel.earlier.question_note': { en: 'Earlier petition: the Brief answer says no earlier petition was filed. Choose whether the declaration is printed.', hi: 'पूर्व याचिका: ब्रीफ़ का उत्तर कहता है कि पहले कोई याचिका दाख़िल नहीं हुई। चुनें कि घोषणा छपे या नहीं।' }, // translator: check
+  'export_panel.action.open_question_on_brief': { en: 'Open the question on the Brief', hi: 'ब्रीफ़ पर प्रश्न खोलें' }, // translator: check
   'export_panel.check.party_role_missing': { en: 'Party roles', hi: 'पक्षकारों की भूमिका' },
   // translator: check
   'export_panel.check.party_side_missing': { en: 'First and second party', hi: 'पहला और दूसरा पक्षकार' },
@@ -108,6 +112,18 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.import_waiting': {
     en: 'The text has been read. Press "Keep imported text" to keep it, or "Discard imported text" to drop it, then export again.',
     hi: 'पाठ पढ़ा जा चुका है। उसे रखने के लिए "आयात किया पाठ रखें" या हटाने के लिए "आयात किया पाठ हटाएँ" दबाएँ, फिर दोबारा निर्यात करें।',
+  },
+  'export_panel.gate.details_missing_held': {
+    en: "The download is held until the empty case details named here are filled: the deponent's age, parentage and address are in the party register under Parties.",
+    hi: 'सूची में नामित खाली मुकदमे की जानकारी भरने तक डाउनलोड रुका है: शपथकर्ता की आयु, माता-पिता का नाम और पता पक्षकार रजिस्टर में, पक्षकार चरण में भरें।',
+  },
+  'export_panel.gate.details_missing_held_particulars': {
+    en: "The download is held until the empty case details named here are filled: the deponent's particulars are in the party register under Parties.",
+    hi: 'सूची में नामित खाली मुकदमे की जानकारी भरने तक डाउनलोड रुका है: शपथकर्ता का विवरण पक्षकार रजिस्टर में, पक्षकार चरण में भरें।',
+  },
+  'export_panel.gate.details_missing_held_both': {
+    en: "The download is held until the empty case details named here are filled: the deponent's particulars are in the party register under Parties, and the other named details are under Brief > Court and counsel.",
+    hi: 'सूची में नामित खाली मुकदमे की जानकारी भरने तक डाउनलोड रुका है: शपथकर्ता का विवरण पक्षकार रजिस्टर में, पक्षकार चरण में, और बाकी नामित जानकारी ब्रीफ़ > न्यायालय और अधिवक्ता में भरें।',
   },
   // The annexure check status when no file is attached and the text never names the annexure: separate from
   // not_attached, which is said of an annexure the text does name.

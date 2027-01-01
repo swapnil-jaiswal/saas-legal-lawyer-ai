@@ -5,6 +5,10 @@ import type { CourtTemplateV1 } from '../courtFormat'
 import type { DocumentId, MatterBodyV1 } from '../matter'
 import type { BuildCaseDocumentFn, BuildPartFn } from '../signatures45'
 
+/** What the advocate says about a client who signs: an adult who signs personally, a minor who needs a guardian or
+ * next friend, or not answered. An understood age only sets the starting choice; the stored choice decides. */
+export type VakalatnamaClientKind = 'adult' | 'minor' | 'not_answered'
+
 /**
  * What the advocate typed or ticked. Kept in matter.fieldValues under FIELD_PREFIX, so it is saved and synced with the
  * draft like the other typed particulars. It is never part of an AI request and never prints in another paper.
@@ -30,6 +34,8 @@ export interface VakalatnamaFields {
   money: boolean
   /** A line for a witness who saw the client sign. */
   witness: boolean
+  /** The advocate's choice for each client who signs, by party id. A client with no entry starts from the age. */
+  clientKinds: Readonly<Record<string, VakalatnamaClientKind>>
 }
 
 export const FIELD_PREFIX = 'vakalatnama.'
@@ -46,7 +52,7 @@ export type WriteVakalatnamaFieldFn = <K extends keyof VakalatnamaFields>(matter
  * 'guardian' is no blank line either: a ticked minor with no signatory typed for them prints "through" and a blank; the
  * panel says so in a sentence for each minor.
  */
-export type VakalatnamaGap = 'court' | 'bench' | 'case_number' | 'clients' | 'advocates' | 'address' | 'mobile' | 'place' | 'date' | 'signatory_for' | 'guardian' | 'age_unknown'
+export type VakalatnamaGap = 'court' | 'bench' | 'case_number' | 'clients' | 'advocates' | 'address' | 'mobile' | 'place' | 'date' | 'signatory_for' | 'guardian' | 'age_unknown' | 'client_unanswered' | 'client_age_conflict'
 /** What the paper is built from, so the gaps name the same lines the paper prints. */
 export interface VakalatnamaGapsContext {
   /** The document the paper is built for; absent reads the draft's own type. */

@@ -15,6 +15,7 @@ import { expect, test, type Page } from '@playwright/test';
 import {
   BARE_FACTS, NAME_A, NAME_B, PASSAGE, docMeta,
   fakeWorld, openMore, openNewDraft, openSettings, openStep, openTab, selectInJudgment, showDrafts, signIn, signedInReady,
+  fillRequiredSections,
 } from './fixtures/flow';
 import { fakeOneSignIn } from './fixtures/oneSignIn';
 
@@ -681,6 +682,10 @@ test('print stays as 1.16.0 for the Overview, Brief fold, paper, draft header an
     await expect(page.locator('.draft-header')).toBeHidden();
   }
   await screenAt(page, 1440);
+
+  // A new draft stops while a required section holds no text; the fixture fills the empty required ones, then reopens.
+  // The saved 1.16.0 print references hold over an old draft, so this draft stays old (rule 5).
+  await fillRequiredSections(page, 'Invented print check writ', { oldDraft: true });
 
   // Check and download: the cards, the layout note of the unconfirmed layout, the notes card, the annexure check and
   // registry defects headings, and the annexure warnings disclosure button.

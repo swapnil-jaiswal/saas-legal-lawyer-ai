@@ -34,8 +34,9 @@ import { docAnswerLines } from '@arzi/core/docAnswers';
 import { NOTICE_SECTION_NOTE } from '@arzi/core/doctypes/notices';
 import { noticeRequestParties, noticeSideWordAnswer, noticeSideWordsFor } from '@arzi/core/noticeSideWords';
 import { paperSideWordAnswer, paperSidesFor } from '@arzi/core/paperSideWords';
+import { readHindiLinesSetting } from './hindiLinesSetting';
 import { advocateRowsFor, rowWordsOwnedByApp } from '@arzi/core/appRowTitles';
-import { noteAppWrittenRow, requestFreeTexts, withOutgoingHidden, withRequestHidden } from '../drafting/docAnswerNames';
+import { noteAppWrittenRow, outgoingNamesNotInRegister, requestFreeTexts, withOutgoingHidden, withRequestHidden } from '../drafting/docAnswerNames';
 import { findPossibleNamesIn } from '@arzi/core/possibleNames';
 import { guardLinkedRequest, withLeaveSkip } from '../drafting/caseGuardRequest';
 import { NAMES_FIRST } from '../drafting/runExtract';
@@ -55,10 +56,8 @@ import { contextLang, resolveContextText } from '@arzi/core/contextRefs';
 import { draftNumerals } from '@arzi/core/draftLanguage';
 import { basisOf } from '@arzi/core/oneBasis';
 import { useT, useUiLang } from '../i18n/language';
-import { previewMask, suggestNames, visibleNameParts } from '@arzi/core/masking';
+import { previewMask, visibleNameParts } from '@arzi/core/masking';
 import { textOfBody } from '../drafting/bodyText';
-import { extractText } from '../drafting/runExtract';
-import { suggestHindiNames } from '../features/hindi/hindiNames';
 import { blockLine } from '@arzi/core/referencePapers/coverageText';
 import type { DraftBlock } from '@arzi/core/referencePapers/contract';
 import { UI_CATALOGUE, translate } from '@arzi/core/i18n';
@@ -216,10 +215,30 @@ const sameApartFromRequestId = (a: string, b: string): boolean => {
 
 /**
  * True when a batch preview built earlier and the body built again before its send say the same thing, apart from the
- * request id and the context entries that the earlier sections' new text adds.
+ * request id. The whole body counts, its context included, as on the single sheet: text added to the context since the
+ * preview is something the advocate has not seen in that body.
  */
 const sameBatchBody = (a: string, b: string): boolean => {
-  const rest = (json: string): string | null => {
+  const left = batchBodyKey(a);
+  return left !== null && left === batchBodyKey(b);
+};
+
+/** The words of a body apart from the request id; null when unreadable. Context entries are part of the body. */
+const batchBodyKey = (json: string): string | null => {
+  try {
+    const parsed: unknown = JSON.parse(json);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
+    const copy: Record<string, unknown> = { ...(parsed as Record<string, unknown>) };
+    delete copy.requestId;
+    return JSON.stringify(copy);
+  } catch {
+    return null;
+  }
+};
+
+/** The body apart from the request id and its context entries: true when only the context differs. */
+const sameBatchWordsOnly = (a: string, b: string): boolean => {
+  const wordsOnly = (json: string): string | null => {
     try {
       const parsed: unknown = JSON.parse(json);
       if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
@@ -231,8 +250,13 @@ const sameBatchBody = (a: string, b: string): boolean => {
       return null;
     }
   };
-  const left = rest(a);
-  return left !== null && left === rest(b);
+  const left = wordsOnly(a);
+  return left !== null && left === wordsOnly(b);
+};
+
+const BATCH_WARNING_KEYS: Record<string, string> = {
+  phone: 'masking.warning.phone',
+  aadhaar_like: 'masking.warning.aadhaar_like',
 };
 
 /**
@@ -567,10 +591,12 @@ export const buildDocRequest = (i: { matter: MatterBodyV1; matterId: string; doc
         + 'the opening sentence that says for whom this notice is sent, and the signature block. Do not write any of '
         + 'these again in this section.'
       : NOTICE_SECTION_NOTE };
-  const paperSideRow = notice ? null : paperSideWordAnswer(definition, i.matter);
-  // The plain words of the same sides go as matter.paperSides, for a new draft of a paper whose title prints its
-  // own pair only: never for a notice, never for an old draft. The answer row below stays as it is.
-  const paperSides = notice ? null : paperSidesFor(definition, i.matter);
+  const hindiLines = readHindiLinesSetting().enabled;
+  const paperSideRow = notice ? null : paperSideWordAnswer(definition, i.matter, { hindiLines });
+  // The plain words of the same sides go as matter.paperSides, in the title's language with the same Hindi-lines
+  // setting the printer gets. Only for a paper that carries the row above: where the title prints Petitioner and
+  // Respondent the request stays as it was, so the instructions name the sides alone. Never for an old draft.
+  const paperSides = paperSideRow === null ? null : paperSidesFor(definition, i.matter, { hindiLines });
   const appRows: { question: string; answer: string }[] = [];
   if (words !== null) appRows.push(appRow(noticeSideWordAnswer(words, definition.id, newLayout)));
   if (paperSideRow !== null) appRows.push(appRow(paperSideRow));
@@ -1220,6 +1246,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     message: string | null;
     canGoOn: boolean;
     sent: Set<ModelSectionId>;
+    /** Each ticked body, by its whole body apart from the request id (context included); any change of the body clears it. */
+    ticks: Map<ModelSectionId, string>;
     judgmentsAsked?: boolean;
     askJudgments?: boolean;
   }
@@ -1234,16 +1262,26 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     if (revision === null) return null;
     return { rev: revision.rev, text: revision.paragraphs.map((p) => p.text).join('\n') };
   };
-  // The same checks the single section's sheet shows: visible parts of a registered name, number warnings, and names
-  // the register does not hold.
-  const needsCheckOf = useCallback((m: MatterBodyV1, json: string): boolean => {
+  // The warnings the single section's own sheet shows, in full words: visible parts of a registered name, number
+  // warnings, and names the register does not hold, read by the very function the sheet reads them with.
+  const warningsOf = useCallback((m: MatterBodyV1, json: string): string[] => {
     const words = textOfBody(json);
-    if (visibleNameParts(words, m.parties).length > 0) return true;
-    if (previewMask(words, core.buildMaskMapFromParties(m.parties)).warnings.length > 0) return true;
-    const known = new Set(m.parties.flatMap((party) => [party.name, ...party.aliases]).map((name) => name.toLowerCase()));
-    const source = extractText(m);
-    return [...suggestNames(source), ...suggestHindiNames(source)].some((name) => !known.has(name.toLowerCase()));
-  }, [core]);
+    const out: string[] = [];
+    for (const part of visibleNameParts(words, m.parties)) {
+      const line = t('sections.draft_all.warning_visible_part', { word: part.word });
+      if (!out.includes(line)) out.push(line);
+    }
+    for (const kind of previewMask(words, core.buildMaskMapFromParties(m.parties)).warnings) {
+      const key = BATCH_WARNING_KEYS[kind];
+      out.push(key === undefined ? kind : t(key));
+    }
+    const definition = definitionFor(chosenDocType ?? m.docTypeId ?? 'petition');
+    const registerNames = m.parties.flatMap((party) => [party.name, ...party.aliases]);
+    for (const name of outgoingNamesNotInRegister(definition, m, registerNames, null)) {
+      out.push(t('sections.draft_all.warning_not_in_register', { names: name }));
+    }
+    return out;
+  }, [chosenDocType, core, t]);
   const papersHold = useCallback((): string | null => {
     const given = papersBlocksRef.current;
     const blocks = typeof given === 'function' ? given() : given ?? [];
@@ -1258,10 +1296,12 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       : null;
     const nextItem = nextId === null ? null : b.items.find((item) => item.sectionId === nextId);
     const next = nextId === null ? null : { sectionId: nextId, title: nextItem?.title ?? nextId };
+    const items = b.items.map((item) => ({ ...item,
+      ticked: item.check && b.ticks.get(item.sectionId) === batchBodyKey(item.json) }));
     const view: DraftAllView = {
-      phase: b.phase, items: b.items, current: b.current, done: b.done, total: b.total, message: b.message,
+      phase: b.phase, items, current: b.current, done: b.done, total: b.total, message: b.message,
       canGoOn: b.canGoOn, canStop: b.phase === 'running', next, askJudgments: b.askJudgments === true,
-      blocked: b.items.some((item) => item.check),
+      blocked: items.some((item) => item.check && !item.ticked),
     };
     setDraftAll(view);
   }, [stopped]);
@@ -1348,12 +1388,19 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     const typeOfDraft = chosenDocType ?? m.docTypeId;
     const definition = definitionFor(typeOfDraft ?? 'petition');
     if (definition === null) return;
+    // The record of each context section is taken here, from the matter the listed bodies are built from.
+    const seeded = new Map<ModelSectionId, { rev: number; text: string }>();
+    for (const id of Object.keys(m.sections) as ModelSectionId[]) {
+      const w = wordsNowOf(m, id);
+      if (w !== null) seeded.set(id, w);
+    }
+    runWrote.current = seeded;
     let order = draftAllOrder(definition, m);
     if (restrict !== undefined) order = order.filter((id) => restrict.includes(id));
     if (order.length === 0) {
       publishBatch({ phase: 'idle', order: [], items: [], previews: new Map(), done: 0, total: 0, current: null,
         message: t('sections.draft_all.none'), canGoOn: false, sent: batchRef.current?.sent ?? new Set(),
-        judgmentsAsked: batchRef.current?.judgmentsAsked });
+        ticks: batchRef.current?.ticks ?? new Map(), judgmentsAsked: batchRef.current?.judgmentsAsked });
       return;
     }
     const items: DraftAllItem[] = [];
@@ -1366,21 +1413,22 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
         const sent = batchRef.current?.sent ?? new Set<ModelSectionId>();
         publishBatch({ phase: 'stopped', order, items: [], previews: new Map(),
           done: restrict !== undefined ? 0 : batchRef.current?.done ?? 0, total: order.length,
-          current: null, message: built.message, canGoOn: true, sent, askJudgments: false,
+          current: null, message: built.message, canGoOn: true, sent, ticks: new Map(), askJudgments: false,
           judgmentsAsked: batchRef.current?.judgmentsAsked });
         return;
       }
       const title = definition?.sections.find((one) => one.key === sectionId)?.title ?? sectionId;
+      const warnings = warningsOf(m, built.preview.json);
       items.push({ sectionId, title: titleInLang(title), json: built.preview.json,
-        note: noteOf(m, definition, order, sectionId), check: needsCheckOf(m, built.preview.json) });
+        note: noteOf(m, definition, order, sectionId), check: warnings.length > 0, warnings, ticked: false });
       previews.set(sectionId, built.preview);
     }
     const sent = batchRef.current?.sent ?? new Set<ModelSectionId>();
     const blocked = items.some((item) => item.check);
     publishBatch({ phase: 'preview', order, items, previews, done: 0, total: order.length, current: null,
-      message: blocked ? t('sections.draft_all.check_message') : null, canGoOn: false, sent,
+      message: blocked ? t('sections.draft_all.check_message') : null, canGoOn: false, sent, ticks: new Map(),
       judgmentsAsked: batchRef.current?.judgmentsAsked });
-  }, [buildBatchOne, chosenDocType, clearStatus, deps, needsCheckOf, noteOf, papersHold, publishBatch, t, titleInLang]);
+  }, [buildBatchOne, chosenDocType, clearStatus, deps, noteOf, papersHold, publishBatch, t, titleInLang, warningsOf]);
 
   const startDraftAll = useCallback((): void => {
     batchStop.current = false;
@@ -1408,12 +1456,6 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     const sent = b.sent;
     if (runWrote.current === null) runWrote.current = new Map();
     const written = runWrote.current;
-    for (const id of Object.keys(latest.current.sections) as ModelSectionId[]) {
-      if (!written.has(id)) {
-        const w = wordsNowOf(latest.current, id);
-        if (w !== null) written.set(id, w);
-      }
-    }
     publishBatch({ ...b, phase: 'running', current: sections[0] ?? null, done, message: null, canGoOn: false,
       askJudgments: false });
     const stopWith = (message: string, canGoOn: boolean, phase: DraftAllPhase): void => {
@@ -1472,30 +1514,34 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
         }
       }
       if (listed === undefined || !sameBatchBody(built.preview.json, listed.json)) {
+        const typeNow = chosenDocType ?? latest.current.docTypeId;
+        const defNow = definitionFor(typeNow ?? 'petition');
+        const contextKeys = defNow?.sections.find((one) => one.key === sectionId)?.contextFrom ?? [];
+        // A context section is edited when its words now differ from what the run last recorded for it; no record
+        // means it was empty at the preview, so words there now were typed since.
+        const contextEdited = contextKeys.some((key) => {
+          const before = written.get(key as ModelSectionId);
+          const now = wordsNowOf(latest.current, key as ModelSectionId);
+          return before === undefined ? now !== null
+            : now !== null && (now.rev !== before.rev || now.text !== before.text);
+        });
+        if (listed !== undefined && !contextEdited && sameBatchWordsOnly(built.preview.json, listed.json)) {
+          // Only text the run itself wrote moved the context: pause once and show this body before it leaves.
+          stopWith(t('sections.draft_all.context_new'), true, 'paused');
+          showPreviewRef.current(sectionId, null);
+          return;
+        }
+        b.ticks = new Map();
         stopWith(t('sections.draft_all.changed'), true, 'paused');
         showPreviewRef.current(sectionId, null);
         return;
       }
-      if (!hasWordsNow(latest.current, sectionId)) {
-        const typeNow = chosenDocType ?? latest.current.docTypeId;
-        const defNow = definitionFor(typeNow ?? 'petition');
-        const contextKeys = defNow?.sections.find((one) => one.key === sectionId)?.contextFrom ?? [];
-        const contextEdited = contextKeys.some((key) => {
-          const before = written.get(key as ModelSectionId);
-          if (before === undefined) return false;
-          const now = wordsNowOf(latest.current, key as ModelSectionId);
-          return now !== null && (now.rev !== before.rev || now.text !== before.text);
-        });
-        if (contextEdited) {
-          stopWith(t('sections.draft_all.changed'), true, 'paused');
-          showPreviewRef.current(sectionId, null);
-          return;
-        }
-        if (needsCheckOf(latest.current, built.preview.json)) {
-          stopWith(t('sections.draft_all.check_note'), true, 'paused');
-          showPreviewRef.current(sectionId, null);
-          return;
-        }
+      if (!hasWordsNow(latest.current, sectionId)
+        && warningsOf(latest.current, built.preview.json).length > 0
+        && b.ticks.get(sectionId) !== batchBodyKey(built.preview.json)) {
+        stopWith(t('sections.draft_all.check_note'), true, 'paused');
+        showPreviewRef.current(sectionId, null);
+        return;
       }
       sent.add(sectionId);
       const outcome = await sendPreview(built.preview, true, (next) => { latest.current = next; });
@@ -1516,8 +1562,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     running.current = false;
     publishBatch({ ...b, phase: 'done', current: null, done, message: t('sections.draft_all.done'), canGoOn: false,
       askJudgments: false });
-  }, [buildBatchOne, chosenDocType, deps, needsCheckOf, papersHold, passageText, possibleNamesOf, publishBatch,
-    sendPreview, stopped, t]);
+  }, [buildBatchOne, chosenDocType, deps, papersHold, passageText, possibleNamesOf, publishBatch,
+    sendPreview, stopped, t, warningsOf]);
 
   const addJudgmentsDraftAll = useCallback((): void => {
     const b = batchRef.current;
@@ -1536,7 +1582,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   const confirmDraftAll = useCallback((): void => {
     const b = batchRef.current;
     if (b === null || b.phase !== 'preview' || running.current) return;
-    if (b.items.some((item) => item.check)) return;
+    if (b.items.some((item) => item.check && b.ticks.get(item.sectionId) !== batchBodyKey(item.json))) return;
     const held = papersHold();
     if (held !== null) { setError(held); return; }
     const sections = b.order.filter((id) => !b.sent.has(id) && !hasWordsNow(latest.current, id));
@@ -1550,6 +1596,18 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   const stopDraftAll = useCallback((): void => {
     batchStop.current = true;
   }, []);
+
+  const setTickedDraftAll = useCallback((sectionId: ModelSectionId, ticked: boolean): void => {
+    const b = batchRef.current;
+    if (b === null || running.current || b.phase !== 'preview') return;
+    const item = b.items.find((one) => one.sectionId === sectionId);
+    if (item === undefined || !item.check) return;
+    const next = new Map(b.ticks);
+    const key = batchBodyKey(item.json);
+    if (ticked && key !== null) next.set(sectionId, key);
+    else next.delete(sectionId);
+    publishBatch({ ...b, ticks: next });
+  }, [publishBatch]);
 
   const goOnDraftAll = useCallback((): void => {
     const b = batchRef.current;
@@ -1580,10 +1638,10 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
 
   const draftAllControlRef = useRef({ start: startDraftAll, stop: stopDraftAll, goOn: goOnDraftAll, cancel: cancelDraftAll,
     confirm: confirmDraftAll, addJudgments: addJudgmentsDraftAll, withoutJudgments: withoutJudgmentsDraftAll,
-    previewSection: previewSectionDraftAll });
+    previewSection: previewSectionDraftAll, setTicked: setTickedDraftAll });
   draftAllControlRef.current = { start: startDraftAll, stop: stopDraftAll, goOn: goOnDraftAll, cancel: cancelDraftAll,
     confirm: confirmDraftAll, addJudgments: addJudgmentsDraftAll, withoutJudgments: withoutJudgmentsDraftAll,
-    previewSection: previewSectionDraftAll };
+    previewSection: previewSectionDraftAll, setTicked: setTickedDraftAll };
   useEffect(() => {
     live.current = true;
     const off = registerDraftAll({
@@ -1595,6 +1653,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       addJudgments: () => draftAllControlRef.current.addJudgments(),
       withoutJudgments: () => draftAllControlRef.current.withoutJudgments(),
       previewSection: (sectionId) => draftAllControlRef.current.previewSection(sectionId),
+      setTicked: (sectionId, ticked) => draftAllControlRef.current.setTicked(sectionId, ticked),
     });
     return () => {
       live.current = false;

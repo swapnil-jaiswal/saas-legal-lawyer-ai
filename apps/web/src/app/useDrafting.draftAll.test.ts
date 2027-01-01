@@ -21,6 +21,8 @@ const usage = { model: 'm-test', promptVersion: 'v-test', inputTokens: 1, output
 const VISIBLE = 'Zorvan Quillfeather';
 const FULL_NAME = 'Mirel Tandakar';
 const WORD = 'Tandakar';
+// Assembled from pieces so the privacy check does not read the invented number as a telephone in the source.
+const MOBILE = ['98765', '43210'].join('');
 
 const markedAuthority = {
   authority: { id: 'a1', ikDocId: '4242', title: 'Invented Board v. Invented Clerk', citation: '(2001) 1 INV 1',
@@ -586,7 +588,7 @@ describe('useDrafting: Draft all', () => {
     expect(view.phase).toBe('preview');
     expect(view.blocked).toBe(true);
     expect(view.items.every((item) => item.check)).toBe(true);
-    expect(view.message).toMatch(/check/i);
+    expect(view.message).toMatch(/tick/i);
     await act(async () => { confirmDraftAllForTest(t); });
     expect(t.runSectionFn).not.toHaveBeenCalled();
   });
@@ -679,6 +681,194 @@ describe('useDrafting: Draft all', () => {
     expect(getDraftAll().phase).toBe('idle');
     expect(t.runSectionFn).not.toHaveBeenCalled();
     expect(t.result.current.error).toBeTruthy();
+  });
+
+  it('records context sections in the preview, so an edit to Facts while the list is open stops the send and clears its tick (S3 before confirm, D)', async () => {
+    const masking = await realMasking();
+    const core = { ...coreWith((m) => [
+      m.bareFacts,
+      ...Object.values(m.sections).flatMap((s) => {
+        const rev = revisionInForce(s);
+        return rev === null ? [] : rev.paragraphs.map((p) => p.text);
+      }),
+    ]), ...masking } as DraftingCore;
+    const factsSection = {
+      sectionId: 'facts', status: 'drafted', currentRev: 1, staleBecause: null,
+      revisions: [{ rev: 1, createdAt: AT, instruction: null, model: null, promptVersion: null,
+        paragraphs: [{ id: 'p-facts', text: `Facts words with mobile ${MOBILE}.`, factIds: [], basis: null }] }],
+    };
+    const matter = baseMatter({ sections: { facts: factsSection } as unknown as MatterBodyV1['sections'] });
+    const t = setup({ matter, core });
+    act(() => { draftAllActions.start(); });
+    expect(getDraftAll().phase).toBe('preview');
+    expect(getDraftAll().items.map((item) => item.sectionId))
+      .toEqual(['grounds', 'prayer', 'affidavit', 'verification', 'synopsis']);
+    expect(getDraftAll().blocked).toBe(true);
+    expect(getDraftAll().items.find((item) => item.sectionId === 'grounds')?.warnings.length).toBeGreaterThan(0);
+    for (const item of getDraftAll().items) act(() => { draftAllActions.setTicked(item.sectionId, true); });
+    expect(getDraftAll().blocked).toBe(false);
+    const before = t.current();
+    const facts = before.sections.facts!;
+    const first = facts.revisions[0]!;
+    const edited: MatterBodyV1 = {
+      ...before,
+      sections: { ...before.sections, facts: { ...facts, currentRev: 2, revisions: [...facts.revisions,
+        { ...first, rev: 2, paragraphs: [{ id: 'p-facts', text: 'The landlord told the tenant about his illness.',
+          factIds: [], basis: null }] }] } },
+    };
+    t.rerender({ matter: edited });
+    await act(async () => { confirmDraftAllForTest(t); });
+    await waitFor(() => expect(getDraftAll().phase).toBe('paused'));
+    expect(t.runSectionFn).not.toHaveBeenCalled();
+    expect(getDraftAll().message).toMatch(/changed/i);
+    expect(t.result.current.preview?.sectionId).toBe('grounds');
+    expect(t.result.current.preview?.json).toContain('The landlord told the tenant');
+    expect(getDraftAll().items.find((item) => item.sectionId === 'grounds')?.ticked).toBe(false);
+    expect(getDraftAll().blocked).toBe(true);
+  });
+
+  it('Go on after a shown change continues and never stops twice for the same text (S3 minor 1)', async () => {
+    const core = coreWith((m) => [
+      m.bareFacts,
+      ...Object.values(m.sections).flatMap((s) => {
+        const rev = revisionInForce(s);
+        return rev === null ? [] : rev.paragraphs.map((p) => p.text);
+      }),
+    ]) as DraftingCore;
+    const factsSection = {
+      sectionId: 'facts', status: 'drafted', currentRev: 1, staleBecause: null,
+      revisions: [{ rev: 1, createdAt: AT, instruction: null, model: null, promptVersion: null,
+        paragraphs: [{ id: 'p-facts', text: 'Facts words.', factIds: [], basis: null }] }],
+    };
+    const matter = baseMatter({ sections: { facts: factsSection } as unknown as MatterBodyV1['sections'] });
+    const t = setup({ matter, core });
+    act(() => { draftAllActions.start(); });
+    const before = t.current();
+    const facts = before.sections.facts!;
+    const first = facts.revisions[0]!;
+    const edited: MatterBodyV1 = {
+      ...before,
+      sections: { ...before.sections, facts: { ...facts, currentRev: 2, revisions: [...facts.revisions,
+        { ...first, rev: 2, paragraphs: [{ id: 'p-facts', text: 'The landlord told the tenant about his illness.',
+          factIds: [], basis: null }] }] } },
+    };
+    t.rerender({ matter: edited });
+    await act(async () => { confirmDraftAllForTest(t); });
+    await waitFor(() => expect(getDraftAll().phase).toBe('paused'));
+    expect(getDraftAll().message).toMatch(/changed/i);
+    expect(t.runSectionFn).not.toHaveBeenCalled();
+    act(() => { draftAllActions.goOn(); });
+    expect(getDraftAll().phase).toBe('preview');
+    expect(getDraftAll().items.find((item) => item.sectionId === 'grounds')?.json).toContain('The landlord told the tenant');
+    await act(async () => { confirmDraftAllForTest(t); });
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    const call = (t.runSectionFn.mock.calls as unknown as [{ sectionId: string; m: MatterBodyV1 }][])[0]?.[0];
+    expect(call?.sectionId).toBe('grounds');
+    expect(getDraftAll().message ?? '').not.toMatch(/changed/i);
+    await act(async () => { t.pending[0]!.resolve(t.answerFor('grounds', 'Grounds words.')); });
+    await waitFor(() => expect(t.runSectionFn.mock.calls.length).toBeGreaterThanOrEqual(1));
+  });
+
+  it('checks unregistered names the way the single sheet does, from the document answers and not from bare facts (D minor 2)', async () => {
+    const masking = await realMasking();
+    const core = { ...coreWith(), ...masking } as DraftingCore;
+    const plain = baseMatter({ bareFacts: 'The clerk Suresh Kumar took the receipt.' });
+    const t1 = setup({ matter: plain, core });
+    act(() => { draftAllActions.start(); });
+    expect(getDraftAll().phase).toBe('preview');
+    expect(getDraftAll().blocked).toBe(false);
+    expect(getDraftAll().items.some((item) => item.check)).toBe(false);
+    t1.unmount();
+    resetDraftAllStore();
+    const withAnswer = baseMatter({ interview: [{ key: 'delay',
+      answer: 'Suresh Kumar signed the memo.' }] as unknown as MatterBodyV1['interview'] });
+    const t2 = setup({ matter: withAnswer, core });
+    act(() => { draftAllActions.start(); });
+    expect(getDraftAll().phase).toBe('preview');
+    expect(getDraftAll().blocked).toBe(true);
+    expect(getDraftAll().items.every((item) => item.check)).toBe(true);
+    expect(getDraftAll().items[0]?.warnings.join(' ')).toContain('Suresh Kumar');
+    expect(t2.result.current.error).toBeNull();
+  });
+
+  it('stops and clears the tick when a section empty at the preview gets words as a context edit (context counts)', async () => {
+    const masking = await realMasking();
+    const core = { ...coreWith((m) => [
+      m.bareFacts,
+      ...Object.values(m.sections).flatMap((s) => {
+        const rev = revisionInForce(s);
+        return rev === null ? [] : rev.paragraphs.map((p) => p.text);
+      }),
+    ]), ...masking } as DraftingCore;
+    const matter = baseMatter({ bareFacts: `A bare fact with mobile ${MOBILE}.` });
+    const t = setup({ matter, core });
+    act(() => { draftAllActions.start(); });
+    expect(getDraftAll().phase).toBe('preview');
+    expect(getDraftAll().blocked).toBe(true);
+    for (const item of getDraftAll().items) act(() => { draftAllActions.setTicked(item.sectionId, true); });
+    expect(getDraftAll().blocked).toBe(false);
+    const before = t.current();
+    const typed = {
+      sectionId: 'facts', status: 'drafted', currentRev: 1, staleBecause: null,
+      revisions: [{ rev: 1, createdAt: AT, instruction: null, model: null, promptVersion: null,
+        paragraphs: [{ id: 'p-facts', text: 'The typed paragraph in facts.', factIds: [], basis: null }] }],
+    };
+    t.rerender({ matter: { ...before, sections: { ...before.sections, facts: typed } } as unknown as MatterBodyV1 });
+    await act(async () => { confirmDraftAllForTest(t); });
+    await waitFor(() => expect(getDraftAll().phase).toBe('paused'));
+    expect(t.runSectionFn).not.toHaveBeenCalled();
+    expect(getDraftAll().message).toMatch(/changed/i);
+    expect(t.result.current.preview?.sectionId).toBe('grounds');
+    expect(t.result.current.preview?.json).toContain('The typed paragraph in facts.');
+    expect(getDraftAll().items.find((item) => item.sectionId === 'grounds')?.ticked).toBe(false);
+    expect(getDraftAll().blocked).toBe(true);
+  });
+
+  it('pauses once and shows the next body when its context carries text the run itself wrote', async () => {
+    const core = coreWith((m) => [
+      m.bareFacts,
+      ...Object.values(m.sections).flatMap((s) => {
+        const rev = revisionInForce(s);
+        return rev === null ? [] : rev.paragraphs.map((p) => p.text);
+      }),
+    ]) as DraftingCore;
+    const matter = baseMatter();
+    const t = setup({ matter, core });
+    act(() => { draftAllActions.start(); });
+    expect(getDraftAll().phase).toBe('preview');
+    await act(async () => { confirmDraftAllForTest(t); });
+    await act(async () => { t.pending[0]!.resolve(t.answerFor('facts', 'The facts the run wrote.')); });
+    await waitFor(() => expect(getDraftAll().phase).toBe('paused'));
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    expect(getDraftAll().message).toContain('This body now carries text this run drafted');
+    expect(getDraftAll().canGoOn).toBe(true);
+    expect(t.result.current.preview?.sectionId).toBe('grounds');
+    expect(t.result.current.preview?.json).toContain('The facts the run wrote.');
+    act(() => { draftAllActions.goOn(); });
+    expect(getDraftAll().phase).toBe('preview');
+    await act(async () => { confirmDraftAllForTest(t); });
+    await waitFor(() => expect(t.runSectionFn).toHaveBeenCalledTimes(2));
+    const second = (t.runSectionFn.mock.calls as unknown as [{ sectionId: string }][])[1]?.[0];
+    expect(second?.sectionId).toBe('grounds');
+  });
+
+  it('offers Confirm and send all only when every warned body is ticked, and sends when all are (D)', async () => {
+    const masking = await realMasking();
+    const core = { ...coreWith(), ...masking } as DraftingCore;
+    const matter = baseMatter({ bareFacts: `The receipt carries mobile ${MOBILE}.` });
+    const t = setup({ matter, core });
+    act(() => { draftAllActions.start(); });
+    expect(getDraftAll().blocked).toBe(true);
+    expect(getDraftAll().items.every((item) => !item.ticked)).toBe(true);
+    await act(async () => { confirmDraftAllForTest(t); });
+    expect(t.runSectionFn).not.toHaveBeenCalled();
+    for (const item of getDraftAll().items) {
+      act(() => { draftAllActions.setTicked(item.sectionId, true); });
+    }
+    expect(getDraftAll().blocked).toBe(false);
+    expect(getDraftAll().items.every((item) => item.ticked)).toBe(true);
+    await act(async () => { confirmDraftAllForTest(t); });
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -32,7 +32,7 @@ The rows for presenting the cheque and for sending the notice keep their own day
 
 ## When a date cannot be used
 
-A date that is not a real date is not used, and neither is a date before the step it follows. A date after today is not used for the presentation, the return memo, the bank's information or the notice received. The box says what is wrong. It says so under its own two date fields, or in a list below them for the other dates.
+A date that is not a real date is not used, and neither is a date before the step it follows. A date after today is not used for the presentation, the return memo, the bank's information or the notice received. The box says what is wrong. It says so under its own two date fields, or in a list below them for the other dates. That line says the day is after today, so the later dates cannot be worked out yet.
 
 The pay and complaint rows are held while a date cannot be used. A line above the rows says that one of the dates cannot be used. A row that needs a date you have not typed shows a line asking you to type or correct it.
 

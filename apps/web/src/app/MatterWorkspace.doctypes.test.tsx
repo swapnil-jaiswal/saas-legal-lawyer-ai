@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { DraftRecord } from '@arzi/core/types';
-import type { MatterBodyV1, Party } from '@arzi/core/matter';
+import type { MatterBodyV1, Party, SectionDraft } from '@arzi/core/matter';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
 import { emptyMatter } from '@arzi/core/matterOps';
 import type { UiLang } from '@arzi/core/signaturesNext';
@@ -42,6 +42,12 @@ const parties: Party[] = [
   { id: 'r1', role: 'respondent', order: 2, name: ADDRESSEE_NAME, aliases: [], description: '' },
 ];
 const matter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({ ...emptyMatter(), parties, ...over });
+// A section that already holds text: a new draft is not downloaded while any required section has none.
+const draftedSection = (sectionId: string, text: string): SectionDraft => ({
+  sectionId, status: 'approved', currentRev: 1, staleBecause: null,
+  revisions: [{ rev: 1, createdAt: NOW, instruction: null, model: null, promptVersion: null,
+    paragraphs: [{ id: `${sectionId}-1`, text, factIds: [], basis: 'personal_knowledge' }] }],
+});
 
 type Call = { url: string; body: string };
 const usage = { model: 'm-test', promptVersion: 'v-test', inputTokens: 10, outputTokens: 10, costMicroUsd: 1 };
@@ -207,7 +213,9 @@ const changeCourt = (value: string) => {
 describe('a new draft of another type, from empty to a downloaded file', () => {
   it('a notice: the type is written to the matter and the meta, the date is kept, the section is drafted and the file follows its layout', async () => {
     const { store, rows } = fakeStore([record({ id: 'd1', title: 'Invented notice', docType: NOTICE },
-      { ...emptyMatter(), paperLayout: 2 })]);
+      { ...emptyMatter(), paperLayout: 2,
+        // Every required section but the one drafted here already holds text, or the new draft is held back.
+        sections: { notice_body: draftedSection('notice_body', 'Invented body of the notice.') } })]);
     const f = modelFetch('The tenancy is an invented tenancy of a made-up shop.');
     mount({ store, fetchImpl: f.impl });
     await opened();
@@ -301,7 +309,13 @@ describe('a new draft of another type, from empty to a downloaded file', () => {
 
   it('an appeal: its own tab, its own sections and numbering, and a downloaded file in its layout', async () => {
     const { store } = fakeStore([record({ id: 'd1', title: 'Invented appeal', docType: APPEAL },
-      { ...emptyMatter(), paperLayout: 2 })]);
+      { ...emptyMatter(), paperLayout: 2,
+        // Every required section but the one drafted here already holds text, or the new draft is held back.
+        sections: {
+          facts: draftedSection('facts', 'Invented facts of the appeal.'),
+          grounds_of_appeal: draftedSection('grounds_of_appeal', 'Invented grounds of the appeal.'),
+          prayer: draftedSection('prayer', 'Invented prayer for relief.'),
+        } })]);
     const f = modelFetch('Whether an invented question of law arises for decision.');
     mount({ store, fetchImpl: f.impl });
     await opened();

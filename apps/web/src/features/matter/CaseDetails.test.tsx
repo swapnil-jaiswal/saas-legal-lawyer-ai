@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
+import { renderHindi } from '../../i18n/testing';
 import { CaseDetails } from './CaseDetails';
 import type { CaseDetails as CaseDetailsValue, InterviewAnswer } from '@arzi/core/matter';
 
@@ -246,12 +247,12 @@ describe('CaseDetails: the stay application number and the earlier petition', ()
     expect(Object.keys(last())).not.toContain('earlierPetition');
   });
 
-  it('pre-fills the earlier petition answer from the written interview answer', () => {
-    render(<CaseDetails details={{}} onChange={() => undefined} paperLayout={2} interview={[{ key: 'earlier_proceedings',
-      answer: 'No', notApplicable: false,
-      answeredAt: '2026-01-05T09:00:00.000Z' }]} />);
-    expect(screen.getByRole('radio', { name: 'No earlier petition was filed' })).toBeChecked();
-    expect(screen.getByRole('radio', { name: 'Not answered yet' })).not.toBeChecked();
+  it('shows no earlier petition choice on a new draft when only a written no answer exists', () => {
+    render(<CaseDetails details={{}} onChange={() => undefined} paperLayout={2}
+      interview={[{ key: 'earlier_proceedings', answer: 'No', notApplicable: false,
+        answeredAt: '2026-01-05T09:00:00.000Z' }] as never} />);
+    expect(screen.getByRole('radio', { name: 'No earlier petition was filed' })).not.toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Not answered yet' })).toBeChecked();
   });
 
   it('leaves the earlier petition unanswered when the written answer is a sentence, which settles no declaration', () => {
@@ -269,13 +270,14 @@ describe('CaseDetails: the stay application number and the earlier petition', ()
     let latest: CaseDetailsValue = {};
     const Harness = () => {
       const [details, setDetails] = useState<CaseDetailsValue>({});
-      return <CaseDetails details={details} onChange={(next) => { latest = next; setDetails(next); }} paperLayout={2} interview={INTERVIEW} />;
+      return <CaseDetails details={details} onChange={(next) => { latest = next; setDetails(next); }} paperLayout={2}
+        interview={INTERVIEW as never} />;
     };
     render(<Harness />);
-    expect(screen.getByRole('radio', { name: 'No earlier petition was filed' })).toBeChecked();
-    fireEvent.click(screen.getByRole('radio', { name: 'Not answered yet' }));
     expect(screen.getByRole('radio', { name: 'Not answered yet' })).toBeChecked();
     expect(screen.getByRole('radio', { name: 'No earlier petition was filed' })).not.toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: 'Not answered yet' }));
+    expect(screen.getByRole('radio', { name: 'Not answered yet' })).toBeChecked();
     expect(Object.keys(latest)).not.toContain('earlierPetition');
   });
 
@@ -312,13 +314,11 @@ describe('CaseDetails: the stay application number and the earlier petition', ()
     expect(screen.getByRole('radio', { name: 'Not answered yet' })).toBeChecked();
   });
 
-  it('fills the radio from a written no answer on a new draft only', () => {
+  it('never fills the radio from a written no answer, on a new draft or an old one', () => {
     const interview: InterviewAnswer[] =
       [{ key: 'earlier_proceedings', answer: 'No', notApplicable: false, answeredAt: '2026-01-01T00:00:00.000Z' as InterviewAnswer['answeredAt'] }];
-    const { unmount } = render(<CaseDetails details={{}} onChange={vi.fn()} paperLayout={2} interview={interview} />);
-    expect(screen.getByRole('radio', { name: 'No earlier petition was filed' })).toBeChecked();
-    unmount();
-    render(<CaseDetails details={{}} onChange={vi.fn()} interview={interview} />);
+    render(<CaseDetails details={{}} onChange={vi.fn()} paperLayout={2} interview={interview as never} />);
+    expect(screen.getByRole('radio', { name: 'No earlier petition was filed' })).not.toBeChecked();
     expect(screen.getByRole('radio', { name: 'Not answered yet' })).toBeChecked();
   });
 
@@ -384,9 +384,9 @@ describe('CaseDetails: case details by document type', () => {
       }
       view.unmount();
     }
-    // gf40: a district court has no bench, so its paper asks no bench; the evidence affidavit asks its own court
-    // and suit number as the injunction application does, so none of the three case details is asked for it.
-    const replication = render(<CaseDetails docType="replication" details={{}} onChange={vi.fn()} />);
+    // gf40: a district court has no bench, so its new-draft paper asks no bench; the evidence affidavit asks its own
+    // court and suit number as the injunction application does, so none of the three case details is asked for it.
+    const replication = render(<CaseDetails docType="replication" details={{}} onChange={vi.fn()} paperLayout={2} />);
     expect(screen.getByRole('textbox', { name: 'Court' })).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Case number' })).toBeInTheDocument();
     // The bench of a district court paper is not needed and kept apart under the words that say it does not print.
@@ -428,4 +428,52 @@ describe('CaseDetails: an open optional field survives being cleared', () => {
       expect(box).toHaveValue('Invented Replacement Court');
     });
   }
+});
+
+// The gate reads a detail holding only an unclear mark as blank on every draft; the form shows the box for that blank
+// on an old draft too, so the Fix that names the detail lands on a box that is there.
+describe('CaseDetails: an old draft holding only an unclear mark shows its box', () => {
+  const CASES: readonly (readonly [keyof CaseDetailsValue, string, string])[] = [
+    ['court', 'Court', 'न्यायालय'],
+    ['bench', 'Bench', 'न्यायपीठ'],
+    ['caseNumber', 'Case number', 'वाद संख्या'],
+    ['advocateName', 'Advocate name', 'अधिवक्ता का नाम'],
+    ['advocateEnrolment', 'Advocate enrolment', 'अधिवक्ता का नामांकन'],
+    ['counselFor', 'Counsel for', 'किसकी ओर से'],
+    ['deponent', 'Deponent', 'शपथकर्ता'],
+    ['place', 'Place', 'स्थान'],
+    ['date', 'Date', 'दिनांक'],
+  ];
+  it.each(CASES)('%s: shows its box in English and Hindi', (field, en, hi) => {
+    const details = { [field]: '\u200B' } as CaseDetailsValue;
+    for (const lang of ['en', 'hi'] as const) {
+      const label = lang === 'en' ? en : hi;
+      const view = lang === 'en'
+        ? render(<CaseDetails docType="petition" paperLayout={1} details={details} onChange={vi.fn()} />)
+        : renderHindi(<CaseDetails docType="petition" paperLayout={1} details={details} onChange={vi.fn()} />);
+      expect(screen.getByRole('textbox', { name: label }), `${field} ${lang}`).toBeInTheDocument();
+      expect(screen.queryByText(`${label}: \u200B`), `${field} ${lang} line`).not.toBeInTheDocument();
+      view.unmount();
+    }
+  });
+});
+
+// A typed bench the paper does not print stands under the heading that says so, never under the values printed on the
+// file; an old first appeal still prints its bench line, so its bench is a needed detail.
+describe('CaseDetails: a filled detail the paper does not print', () => {
+  it('shows a filled bench of a new first appeal under the group that says the paper does not print it', () => {
+    render(<CaseDetails docType="first_appeal" paperLayout={2}
+      details={{ bench: 'Invented Bench at Qorvath' }} onChange={() => undefined} />);
+    const unprinted = screen.getByRole('group', { name: 'This paper does not print these' });
+    expect(within(unprinted).getByText('Bench: Invented Bench at Qorvath')).toBeInTheDocument();
+    expect(within(unprinted).getByRole('button', { name: 'Change' })).toBeInTheDocument();
+  });
+
+  it('keeps a blank bench of an old first appeal under the unprinted group, not the needed group', () => {
+    render(<CaseDetails docType="first_appeal" paperLayout={1} details={{}} onChange={() => undefined} />);
+    const needed = screen.getByRole('group', { name: 'Needed for the file' });
+    expect(within(needed).queryByRole('textbox', { name: 'Bench' })).not.toBeInTheDocument();
+    const unprinted = screen.getByRole('group', { name: 'This paper does not print these' });
+    expect(within(unprinted).getByRole('textbox', { name: 'Bench' })).toBeInTheDocument();
+  });
 });

@@ -93,7 +93,10 @@ export interface CauseTitle { petitioners: Party[]; respondents: Party[]; profor
 export type EarlierPetitionChoice = 'none_filed' | 'filed';
 export interface CaseDetails { court?: string; bench?: string; caseNumber?: string; advocateName?: string;
   advocateEnrolment?: string; counselFor?: string; deponent?: string; place?: string; date?: string;
-  applicationNumber?: string; earlierPetition?: string }
+  applicationNumber?: string; earlierPetition?: string
+  // The plain-no answer typed in the Brief when the advocate answered No to "print that no earlier petition was
+  // filed?": the question stays away while that exact answer stands. Kept here, never printed and never sent to a model.
+  earlierQuestionDismissed?: string }
 export type MatterBodyV1 = {            // a type alias, not an interface, so it is assignable to DraftRecord.body
   templateId?: string; // absent selects the default template; paper choice stays in DraftMeta
   kind: 'matter'; version: 1; entryMode: 'interview' | 'full_form';
@@ -174,11 +177,12 @@ export type MatterBodyV1 = {            // a type alias, not an interface, so it
   // any other value on an old draft, which keeps the build it was written in (paperLayout.ts).
   paperLayout?: number;
 };
-// The plain words a paper's cause title prints for its two sides, for one named party and for several, in the
-// paper's own language and without the title's brackets. Only the app fills it, from the same source as the title.
+// The plain word a paper's cause title prints for each of its two sides, for the parties named now, in the
+// paper's own language and without the title's leader dots or plural bracket. Only the app fills it, from the same
+// source as the title.
 export interface PaperSides {
-  petitioner: { one: string; many: string };
-  respondent: { one: string; many: string };
+  petitioner: string;
+  respondent: string;
 }
 // Unmasked here; the browser masks it with maskDeep only via the shared outgoing body builder:
 export interface PromptMatter { parties: { name: string; role: PartyRole | 'sender' | 'addressee'; description: string }[];

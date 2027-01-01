@@ -15,37 +15,62 @@ const PLAIN_YES = /^\s*(yes|y|हाँ|हां)(?![\p{L}\p{M}])(?!\s*(?:[-/]|
 // and stays for the advocate.
 const PLAIN_NO_ANSWER = /^\s*(?:no|no\.|none|none\s+filed|nil|नहीं|नहीं।|कोई\s+नहीं)\s*$/iu;
 
-// The written interview answer on an earlier petition, read as the none_filed choice only when the whole answer
-// is one of the fixed list. Any answer with more words is not read as filed or as none_filed, because prose
-// does not settle a declaration.
-export const earlierPetitionChoiceFromInterview = (
+// The written interview answer on an earlier petition: true when the whole answer is one of the fixed plain no list,
+// English or Hindi. It never decides the declaration; it only says whether the typed answer is a plain no (for the
+// question offered on the Brief step and to keep that plain no from printing again under a stored none_filed choice).
+export const earlierPetitionPlainNoAnswer = (
   interview: readonly InterviewAnswer[] | undefined,
-): EarlierPetitionChoice | null => {
+): string | null => {
   const given = [...(interview ?? [])].reverse().find((one) =>
     one.key === 'earlier_proceedings' && !one.notApplicable && hasVisibleText(one.answer));
   if (given === undefined) return null;
   const text = given.answer.trim();
-  return PLAIN_NO_ANSWER.test(text) ? 'none_filed' : null;
+  return PLAIN_NO_ANSWER.test(text) ? text : null;
 };
+
+export const earlierPetitionChoiceFromInterview = (
+  interview: readonly InterviewAnswer[] | undefined,
+): EarlierPetitionChoice | null => (earlierPetitionPlainNoAnswer(interview) === null ? null : 'none_filed');
 
 // Register order, as every reader uses it (printedTexts.byRegisterOrder). Written out here so printedTexts can import
 // this file without a cycle.
 const byRegisterOrder = (a: Party, b: Party): number => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
-
-// The advocate's choice on an earlier petition. Only the two exact values count; anything else stored, blank or
-// absent, is no choice at all, so nothing is declared for them. A new draft whose written answer on earlier
-// proceedings is a plain no takes the none_filed choice; an old draft reads the stored choice only, as it always did.
+// The advocate's choice on an earlier petition, new draft and old alike: only the two exact stored values count;
+// anything else stored, blank or absent, is no choice at all, so nothing is declared for them. A typed answer is
+// never read as the choice: a declaration in court papers never comes from a guess.
 export const earlierPetitionChoice = (m: MatterBodyV1): EarlierPetitionChoice | null => {
   const stored: CaseDetails['earlierPetition'] = m.caseDetails?.earlierPetition;
-  if (stored === 'none_filed' || stored === 'filed') return stored;
-  if (!isNewPaperLayout(m)) return null;
-  const inferred = earlierPetitionChoiceFromInterview(m.interview);
-  // A draft that recorded an earlier case keeps printing it when no choice was stored: a written no answer
-  // fills the radio but never turns the recorded case into a conflict that hides both lines.
-  if (inferred === 'none_filed' && (m.earlierProceedingRefs ?? []).some((ref) => hasVisibleText(ref))) return null;
-  return inferred;
+  return stored === 'none_filed' || stored === 'filed' ? stored : null;
 };
+
+// A new draft with a plain no typed in the interview and no stored choice: this opens a question for the advocate
+// (print the declaration?), never the declaration itself.
+export const earlierPetitionQuestion = (m: MatterBodyV1): boolean => {
+  if (!isNewPaperLayout(m) || earlierPetitionChoice(m) !== null) return false;
+  const typed = earlierPetitionPlainNoAnswer(m.interview);
+  if (typed === null) return false;
+  // Answered No to the question for this same typed answer: the question stays away until the answer changes.
+  return m.caseDetails?.earlierQuestionDismissed !== typed;
+};
+
+// A new draft that stores none_filed while the record names an earlier case or the written answer says more than a
+// plain no: the declaration and the record disagree, so the download stops instead of printing nothing in silence.
+// The detail names the cause so the panel can say which place disagrees: a fuller typed answer in the Brief comes
+// first when both are there, else an earlier case recorded in the case details.
+export type EarlierPetitionNoneConflictDetail = 'conflict_none' | 'conflict_none_record';
+export const earlierPetitionNoneConflictDetail = (m: MatterBodyV1): EarlierPetitionNoneConflictDetail | null => {
+  if (!isNewPaperLayout(m) || earlierPetitionChoice(m) !== 'none_filed') return null;
+  if (earlierPetitionStatement(m) !== 'conflict') return null;
+  const answered = m.interview.some((given) => given.key === 'earlier_proceedings' && !given.notApplicable
+    && hasVisibleText(given.answer));
+  const plainNoAnswer = earlierPetitionChoiceFromInterview(m.interview) === 'none_filed';
+  if (answered && !plainNoAnswer) return 'conflict_none';
+  const recorded = (m.earlierProceedingRefs ?? []).some((ref) => hasVisibleText(ref));
+  return recorded ? 'conflict_none_record' : null;
+};
+export const earlierPetitionNoneConflict = (m: MatterBodyV1): boolean =>
+  earlierPetitionNoneConflictDetail(m) !== null;
 
 // The party the register names as the deponent: the first with that role in register order, whatever order the stored
 // list is in. A hidden word is no party and is never the deponent (hiddenWords.ts). The export prints this name when

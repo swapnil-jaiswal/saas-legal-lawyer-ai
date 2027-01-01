@@ -14,7 +14,7 @@ const parties: Party[] = [
 ];
 const EMPTY: VakalatnamaFields = {
   clients: [], advocates: '', address: '', mobile: '', email: '', signatory: '', signatoryFor: '', place: '', date: '',
-  settle: false, money: false, witness: false,
+  settle: false, money: false, witness: false, clientKinds: {},
 };
 const matter: MatterBodyV1 = emptyMatter();
 let fields: VakalatnamaFields = EMPTY;

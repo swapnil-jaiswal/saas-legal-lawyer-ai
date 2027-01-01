@@ -9,8 +9,12 @@ export interface DraftAllItem {
   json: string;
   /** Null when nothing will be added to this body before it is sent. */
   note: string | null;
-  /** True when this body has a warning that its own section sheet would show, so it is checked there first. */
+  /** True when this body has a warning that its own section sheet would show, so it needs a tick before sending. */
   check: boolean;
+  /** Every warning the single section's sheet shows for this body, in full words. */
+  warnings: readonly string[];
+  /** True when this body's tick is set for its words as listed; a changed body asks for a new tick. */
+  ticked: boolean;
 }
 
 export type DraftAllPhase = 'idle' | 'preview' | 'running' | 'paused' | 'stopped' | 'done';
@@ -71,6 +75,7 @@ export interface DraftAllControl {
   addJudgments(): void;
   withoutJudgments(): void;
   previewSection(sectionId: ModelSectionId): boolean;
+  setTicked(sectionId: ModelSectionId, ticked: boolean): void;
 }
 
 let control: DraftAllControl | null = null;
@@ -99,6 +104,7 @@ export const draftAllActions = {
   previewSection(sectionId: ModelSectionId): boolean {
     return control === null ? false : control.previewSection(sectionId);
   },
+  setTicked(sectionId: ModelSectionId, ticked: boolean): void { control?.setTicked(sectionId, ticked); },
 };
 
 export const isDraftAllRegistered = (): boolean => control !== null;

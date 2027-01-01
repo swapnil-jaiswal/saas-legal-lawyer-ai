@@ -12,7 +12,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import {
   BARE_FACTS, NAME_A, NAME_B, NAME_PARTS, expectNoHorizontalScroll, expectNoNameSent, fakeWorld,
-  openStep, openTab, readDocxPart, signIn, showDrafts, wordText, type World,
+  fillRequiredSections, openStep, openTab, readDocxPart, signIn, showDrafts, wordText, type World,
 } from './fixtures/flow';
 
 /** Add a party with its role and address chosen: a party left without a role holds the export gate (piece K3), and a
@@ -116,6 +116,10 @@ for (const width of [375, 1280]) {
     expect(drafted?.body).toContain('"sectionId":"notice_subject"');
     await expect(card).toContainText('dismissed by');
     await expectNoNameSent(world);
+
+    // A new draft stops while a required section is empty; give the empty required sections text, then reopen it.
+    // The drafted section already holds text, so it keeps its unapproved state.
+    await fillRequiredSections(page, title);
 
     // The export screen names this type, keeps its unconfirmed badge and offers the download.
     await openTab(page, 'Export');

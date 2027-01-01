@@ -18,12 +18,12 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { CaseDetails as CaseDetailsValue, DocumentId, InterviewAnswer } from '@arzi/core/matter';
-import { earlierPetitionChoiceFromInterview } from '@arzi/core/filingChoices';
 import { CAUSE_TITLE_DETAIL_FIELDS, neededCaseDetailsFor, unprintedCaseDetailsFor } from '@arzi/core/neededCaseDetails';
 import { definitionFor } from '@arzi/core/buildDocument';
 import { isNewPaperLayout } from '@arzi/core/paperLayout';
 import { noSuchDate } from '@arzi/core/noSuchDate';
 import { draftCourtOf } from '@arzi/core/draftCourt';
+import { hasVisibleText } from '@arzi/core/visibleText';
 import { useT } from '../../i18n/language';
 import { loadMyDetails, saveMyDetails } from '../settings/myDetails';
 import { Icon } from '../../ui/Icon';
@@ -41,7 +41,7 @@ export interface CaseDetailsProps {
   templateId?: string;
   /** The draft's paper layout mark: an old notice (not paperLayout 2) still shows its Date box. */
   paperLayout?: unknown;
-  /** The interview answers, so a written no answer on earlier proceedings fills the radio on a new draft. */
+  /** Kept so older callers compile; never read: the radio shows only the stored choice. */
   interview?: readonly InterviewAnswer[];
 }
 
@@ -152,7 +152,7 @@ const controlStyle: CSSProperties = {
 // keeps a blank field that was typed into in its place under its heading while the advocate is still in it.
 interface Editing { field: keyof CaseDetailsValue; inGroup: boolean }
 
-export const CaseDetails = ({ details, onChange, docType = 'petition', accountKey = null, fromMyDetails, templateId, paperLayout, interview }: CaseDetailsProps) => {
+export const CaseDetails = ({ details, onChange, docType = 'petition', accountKey = null, fromMyDetails, templateId, paperLayout }: CaseDetailsProps) => {
   const t = useT();
   const id = useId();
   const headingId = `${id}-heading`;
@@ -161,11 +161,9 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', accountKe
   const unprintedHeadingId = `${id}-unprinted`;
   const choiceHintId = `${id}-earlier-hint`;
   const offerTextId = `${id}-my-details-offer`;
-  // A press on "Not answered yet" is remembered so the written answer does not fill the radio again over the
-  // advocate's own choice until a choice is stored. The written answer fills a new draft only.
-  const [earlierCleared, setEarlierCleared] = useState(false);
-  const chosen = chosenEarlierPetition(details)
-    || (isNewPaperLayout({ paperLayout }) && !earlierCleared ? (earlierPetitionChoiceFromInterview(interview) ?? '') : '');
+  // The radio shows only the advocate's own stored choice, on a new draft and an old one alike: a typed interview
+  // answer never fills it in, so no declaration is ever guessed from the written answer.
+  const chosen = chosenEarlierPetition(details);
   const [editing, setEditing] = useState<Editing | null>(null);
   // "Keep these for your next draft" is offered once, after the advocate themself types a detail here, and nothing is
   // kept unless Keep is pressed. Not now dismisses the line for this draft only.
@@ -201,7 +199,9 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', accountKe
   }, []);
 
   const rawOf = (field: keyof CaseDetailsValue): string => details[field] ?? '';
-  const isBlank = (field: keyof CaseDetailsValue): boolean => rawOf(field).trim() === '';
+  // A value the paper would print as a blank shows its box, under the same rule the gate reads: an invisible mark
+  // alone is blank on every draft, old or new.
+  const isBlank = (field: keyof CaseDetailsValue): boolean => !hasVisibleText(rawOf(field));
 
   // The offer: only after a detail was typed here, only while something typed differs from what is already kept for
   // this account, and only until Keep or Not now. Loaded fresh so it never stands on another account's details.
@@ -232,7 +232,7 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', accountKe
   // and the case number does not ask them here: a blank one of the three is hidden, and one that already holds
   // text stays visible and editable as an optional detail so that nothing the advocate typed is hidden.
   const needed = new Set(neededCaseDetailsFor(docType, { paperLayout }).map(({ field }) => field));
-  const unprinted = unprintedCaseDetailsFor(docType);
+  const unprinted = unprintedCaseDetailsFor(docType, { paperLayout });
   // The stay application's number and the earlier-petition declaration print only in a writ petition and its stay
   // application. Another paper is not asked for them, but shows one it already holds, and keeps showing it while the
   // screen is open so that changing it does not take the box away.
@@ -253,11 +253,9 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', accountKe
   // all and nothing is sworn about an earlier petition that the advocate did not say.
   const setEarlierPetition = (value: string): void => {
     if (value !== '') {
-      setEarlierCleared(false);
       onChange({ ...details, earlierPetition: value });
       return;
     }
-    setEarlierCleared(true);
     const cleared: CaseDetailsValue = { ...details };
     delete cleared.earlierPetition;
     onChange(cleared);
@@ -326,15 +324,18 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', accountKe
   };
 
   // A field sits in the "filled" list while it holds a value or while it is open for a change from its line; a
-  // blank field, and a blank field the advocate is typing into, sits under its group heading.
+  // blank field, and a blank field the advocate is typing into, sits under its group heading. A filled field the
+  // paper does not print stays under the group that says so, never under the values printed on the file.
   const inGroup = (field: keyof CaseDetailsValue): boolean => {
     if (editing?.field === field) return editing.inGroup;
     return isBlank(field);
   };
-  const filledFields = fields.filter(({ field }) => {
+  const isFilled = (field: keyof CaseDetailsValue): boolean => {
     if (editing?.field === field) return !editing.inGroup;
     return !isBlank(field);
-  });
+  };
+  const filledFields = fields.filter(({ field }) => !unprinted.has(field) && isFilled(field));
+  const filledUnprintedFields = fields.filter(({ field }) => unprinted.has(field) && isFilled(field));
   // A counter affidavit's heading and opening name the deponent, and the impleadment application's affidavit names
   // its deponent from the added-party answer or register row, so that field is needed for those papers.
   const neededGroup = docType === 'counter_affidavit' || docType === 'other_party_application'
@@ -345,6 +346,28 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', accountKe
   const laterFields = groupFields(false);
   const unprintedFields = fields.filter(({ field }) => unprinted.has(field) && inGroup(field));
 
+  const renderLine = (field: keyof CaseDetailsValue, labelKey: string, hintKey: string) => {
+    if (editing?.field === field) return renderField(field, labelKey, hintKey);
+    const lineId = `${id}-${field}-line`;
+    return (
+      <div style={lineRowStyle} key={field}>
+        <p id={lineId} style={lineStyle}>{`${t(labelKey)}: ${rawOf(field)}`}</p>
+        <button
+          type="button"
+          style={changeButtonStyle}
+          aria-describedby={lineId}
+          onClick={() => beginChange(field)}
+        >
+          {t('stagesix_entry.change')}
+        </button>
+        {fromSet.has(field) ? (
+          <span className="muted" style={tagStyle}>{t('my_details.from')}</span>
+        ) : null}
+        {dateNote(field)}
+      </div>
+    );
+  };
+
   return (
     <section className="card" style={pageStyle} aria-labelledby={headingId}>
       <h2 className="section-title" style={headingStyle} id={headingId}>
@@ -353,27 +376,7 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', accountKe
       </h2>
       <p className="muted" style={introStyle}>{t('parties.case.intro')}</p>
 
-      {filledFields.map(({ field, labelKey, hintKey }) => {
-        if (editing?.field === field) return renderField(field, labelKey, hintKey);
-        const lineId = `${id}-${field}-line`;
-        return (
-          <div style={lineRowStyle} key={field}>
-            <p id={lineId} style={lineStyle}>{`${t(labelKey)}: ${rawOf(field)}`}</p>
-            <button
-              type="button"
-              style={changeButtonStyle}
-              aria-describedby={lineId}
-              onClick={() => beginChange(field)}
-            >
-              {t('stagesix_entry.change')}
-            </button>
-            {fromSet.has(field) ? (
-              <span className="muted" style={tagStyle}>{t('my_details.from')}</span>
-            ) : null}
-            {dateNote(field)}
-          </div>
-        );
-      })}
+      {filledFields.map(({ field, labelKey, hintKey }) => renderLine(field, labelKey, hintKey))}
 
       {neededFields.length > 0 ? (
         <div role="group" aria-labelledby={neededHeadingId}>
@@ -393,12 +396,15 @@ export const CaseDetails = ({ details, onChange, docType = 'petition', accountKe
         </div>
       ) : null}
 
-      {unprintedFields.length > 0 ? (
+      {unprintedFields.length > 0 || filledUnprintedFields.length > 0 ? (
         <div role="group" aria-labelledby={unprintedHeadingId}>
           <h3 id={unprintedHeadingId} style={groupHeadingStyle}>{t('stagesix_entry.unprinted')}</h3>
-          <div className="form-grid" style={{ alignItems: 'end' }}>
-            {unprintedFields.map(({ field, labelKey, hintKey }) => renderField(field, labelKey, hintKey))}
-          </div>
+          {filledUnprintedFields.map(({ field, labelKey, hintKey }) => renderLine(field, labelKey, hintKey))}
+          {unprintedFields.length > 0 ? (
+            <div className="form-grid" style={{ alignItems: 'end' }}>
+              {unprintedFields.map(({ field, labelKey, hintKey }) => renderField(field, labelKey, hintKey))}
+            </div>
+          ) : null}
         </div>
       ) : null}
 

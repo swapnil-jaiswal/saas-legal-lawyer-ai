@@ -106,7 +106,6 @@ describe('the repair of a blocked check lands the keyboard in the very field', (
   })
 
   it.each([
-    ['deponent', 'party-detail:deponent:name'],
     ['deponent age', 'party-detail:deponent:age'],
     ['deponent parentage', 'party-detail:deponent:parentage'],
     ['deponent address', 'party-detail:deponent:address'],
@@ -121,5 +120,12 @@ describe('the repair of a blocked check lands the keyboard in the very field', (
     render(<ExportChecks gate={gateOf('details_missing', [detail])} gateText={gateText} onRepair={onRepair} />)
     await fix('details_missing')
     expect(onRepair.mock.calls[0]).toEqual(['entry', 'parties', field])
+  })
+
+  it('opens the Case step at the deponent box for a blank deponent', async () => {
+    const onRepair = vi.fn()
+    render(<ExportChecks gate={gateOf('details_missing', ['deponent'])} gateText={gateText} onRepair={onRepair} />)
+    await fix('details_missing')
+    expect(onRepair.mock.calls[0]).toEqual(['entry', 'case'])
   })
 })

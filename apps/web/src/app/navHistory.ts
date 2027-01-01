@@ -136,10 +136,14 @@ let sheetListening = false;
 // The address of the sheet entry the browser is on (open or already closed), or null on any other entry.
 let sheetHere: string | null = null;
 
+const flushAfterBack = (): void => {
+  for (const run of afterBack.splice(0)) run();
+};
+
 const settleBack = (): void => {
   if (backPending !== null) clearTimeout(backPending.timer);
   backPending = null;
-  for (const run of afterBack.splice(0)) run();
+  flushAfterBack();
 };
 
 /**
@@ -178,6 +182,18 @@ export const whenSheetSettled = (run: () => void): void => {
 /** Whether a step back over a closed sheet's entry is under way. */
 export const sheetBackPending = (): boolean => backPending !== null;
 
+/** Whether a closed sheet's step back over its entry is due (waiting its turn) or under way. */
+export const sheetStepPending = (): boolean => releasing !== null || backPending !== null;
+
+/**
+ * Runs `run` once no closed sheet's step back over its entry is left in the way: after that step's popstate has
+ * landed, or at once when none is due (a wide screen, or an entry an address write took over).
+ */
+export const whenSheetClosed = (run: () => void): void => {
+  if (!sheetStepPending()) run();
+  else afterBack.push(run);
+};
+
 /**
  * The app wrote a new place over a sheet's entry: that entry is gone, so nothing steps back over it. A sheet still open
  * (the "More" menu, left open while a tab was chosen by keyboard) still closes on the next Back, but that Back is the
@@ -185,14 +201,21 @@ export const sheetBackPending = (): boolean => backPending !== null;
  */
 export const sheetEntryOverwritten = (): void => {
   if (openSheet !== null) openSheet.href = null;
+  const stepDue = releasing !== null;
   if (releasing !== null) clearTimeout(releasing.timer);
   releasing = null;
   sheetHere = null;
+  // No step back over the closed sheet's entry is due any more: nothing is left to wait for.
+  if (stepDue) flushAfterBack();
 };
 
 const stepBackOver = (id: number): void => {
   releasing = null;
-  if (sheetIdOf(window.history.state) !== id) return;
+  if (sheetIdOf(window.history.state) !== id) {
+    // The entry is gone (taken over while the step waited its turn): no step is due, nothing is left to wait for.
+    flushAfterBack();
+    return;
+  }
   backPending = { href: window.location.href, timer: setTimeout(settleBack, SHEET_BACK_MS) };
   window.history.back();
 };
@@ -219,9 +242,13 @@ export const pushSheetEntry = (onBack: () => void): (() => void) => {
       clearTimeout(releasing.timer);
       releasing = null;
       window.history.replaceState(entry, '', window.location.href);
-    } else {
-      window.history.pushState(entry, '', window.location.href);
+      openSheet = { id, href: window.location.href, onBack };
+      sheetHere = window.location.href;
+      // No step back over the closed sheet's entry is due any more: nothing is left to wait for.
+      flushAfterBack();
+      return;
     }
+    window.history.pushState(entry, '', window.location.href);
     openSheet = { id, href: window.location.href, onBack };
     sheetHere = window.location.href;
   };

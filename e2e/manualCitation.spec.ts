@@ -5,7 +5,7 @@
 // "Confirmed by advocate" in the "Authorities" list and the download on "Check and download".
 import { expect, test, type Page } from '@playwright/test';
 import {
-  BARE_FACTS, NAME_A, NAME_B, addParty, fakeWorld, openNewDraft, openStep, openTab, signIn,
+  BARE_FACTS, NAME_A, NAME_B, addParty, fakeWorld, fillRequiredSections, openNewDraft, openStep, openTab, signIn,
 } from './fixtures/flow';
 
 const CITE = ['(2031)', '4', 'ZQX', '912'].join(' ');
@@ -64,6 +64,9 @@ test('a citation confirmed by hand marks the authority and opens the download, a
   await openNewDraft(page, 'Invented manual citation writ');
   await enterMatter(page);
   await draftFactsWithCitation(page);
+  // A new draft stops while a required section is empty; give the required sections text (the drafted Facts keeps
+  // its unapproved state), then reopen it.
+  await fillRequiredSections(page, 'Invented manual citation writ');
 
   // The citation is in the draft but not yet confirmed: the download is stopped. The blocked paper names its
   // blockers at the top of the check screen, in the list "To fix before Download", each with the word Blocked.

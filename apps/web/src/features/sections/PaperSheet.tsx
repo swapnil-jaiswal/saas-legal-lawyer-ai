@@ -39,7 +39,7 @@ import type { DraftView, EntryStep } from '../../app/stages';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { SheetFootContext, SideSheet } from '../../ui/SideSheet';
-import { sheetBackPending, whenSheetSettled } from '../../app/navHistory';
+import { sheetStepPending, whenSheetClosed } from '../../app/navHistory';
 import { paperCitationStyle, paperCitationText } from '../authorities/paperCitation';
 import type { PaperCitationLinkProps } from '../authorities/paperCitation';
 import { SectionParagraphEditor } from './ParagraphEditor';
@@ -333,20 +333,18 @@ export function PaperSheet({
     // paragraph may be gone after a redraft: then the paragraph itself, else its section's heading, takes the focus.
     focusOnPaper(root, `${back.sectionId}:${back.paragraphId}`, back.sectionId);
   }, []);
-  // An outline row of the phone's sheet: the sheet closes (its opener gets the focus back), then the paper jumps to
-  // the section, whose heading takes the focus.
+  // An outline row of the phone's sheet: the sheet closes (its opener gets the focus back), then the paper jumps once
+  // to the section, whose heading takes the focus. The closed sheet steps back over its history entry, and the
+  // browser puts the page back where it was before the sheet after that step's popstate has been handled: the jump
+  // runs only once that step has landed, on the next frame. With no step due (a laptop, or an entry an address write
+  // took over) the jump runs at once.
   useEffect(() => {
     if (jumpTo === null || outlineOpen) return;
     setJumpTo(null);
-    const jump = (): void => jumpToSection(sheetRef.current, jumpTo);
-    jump();
-    // The closed sheet steps back over its history entry a moment later, and the browser then puts the page where it
-    // was before the sheet: jump once more once that step has landed. A Back or Forward of the advocate's own in the
-    // same second is not that step and leaves the paper alone.
-    globalThis.setTimeout(() => {
-      if (!sheetBackPending()) return;
-      whenSheetSettled(() => { globalThis.requestAnimationFrame(jump); });
-    }, 0);
+    const target = jumpTo;
+    const jump = (): void => jumpToSection(sheetRef.current, target);
+    if (!sheetStepPending()) { jump(); return; }
+    whenSheetClosed(() => { globalThis.requestAnimationFrame(jump); });
   }, [jumpTo, outlineOpen]);
   // The screen became wide while the phone's sheet was open (review 22, m1): the sheet closes for good, so it never
   // comes back unasked on a phone again, any jump it held is dropped, and the focus, left on the sheet that went, is
