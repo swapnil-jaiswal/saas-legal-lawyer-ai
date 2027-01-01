@@ -1,0 +1,452 @@
+// Model comparison, K4 rules (1.62.0): pure counts on a finished draft against a K2 key.
+// Nothing here sends a request, reads a key, names a model, holds a price or a prompt text. Dates and amounts are
+// read only with the app's own readers (statedDates and statedSums in grounding.ts).
+import type {
+  ChangeEntry, DraftUnderTest, K2Case, K4Count, K4Result, KeyEntry, KindCount, OpenDateEntry, SectionKey,
+} from './keyTypes';
+import { statedDates, statedSums } from '../grounding';
+import type { ParsedDate } from '../grounding';
+
+const emptyKind = (): KindCount => ({ wrong: 0, invented: 0, missing: 0, notCheckable: 0 });
+
+const emptyCount = (): K4Count => ({
+  byKind: { fact: emptyKind(), date: emptyKind(), amount: emptyKind(), name: emptyKind() },
+  openDatesFilled: 0,
+  citationsNotSupplied: 0,
+  droppedParagraphs: 0,
+  brokenFormat: 0,
+  cutOff: false,
+  length: 0,
+});
+
+const collapse = (text: string): string => text.replace(/\s+/g, ' ').trim();
+const norm = (text: string): string => collapse(text).toLowerCase();
+
+const sectionsOf = (draft: DraftUnderTest): [SectionKey, string][] => Object.entries(draft.sections);
+
+const scopeText = (draft: DraftUnderTest, keys: SectionKey[]): string => {
+  const chosen = keys.length > 0 ? keys : Object.keys(draft.sections);
+  return chosen.map((key) => draft.sections[key] ?? '').join('\n');
+};
+
+const paragraphsOf = (text: string): string[] => text
+  .split(/\r?\n[ \t]*(?:\r?\n)+/)
+  .map((part) => part.trim())
+  .filter((part) => part !== '');
+
+const sentencesOf = (text: string): string[] => text
+  .split(/(?<=[.।!?])[ \t]+|\r?\n+/)
+  .map(collapse)
+  .filter((sentence) => sentence !== '');
+
+// ---- value readers (the app's own readers only) ---------------------------------------------------------------
+
+const parsedIso = (date: ParsedDate): string | null => {
+  if (date.day === null || date.year === null) return null;
+  if (date.month < 1 || date.month > 12 || date.day < 1) return null;
+  return `${String(date.year).padStart(4, '0')}-${String(date.month).padStart(2, '0')}-${String(date.day).padStart(2, '0')}`;
+};
+
+// The canonical field of a date key is an ISO date (YYYY-MM-DD); read it as its three numbers, not as a date reader.
+const canonicalIso = (value: string | number): string | null => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value).trim());
+  if (match === null) return null;
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  return `${match[1]}-${match[2]}-${match[3]}`;
+};
+
+const datesIn = (text: string): Set<string> => {
+  const found = new Set<string>();
+  for (const stated of statedDates(text)) {
+    if (stated.date === null) continue;
+    const iso = parsedIso(stated.date);
+    if (iso !== null) found.add(iso);
+  }
+  return found;
+};
+
+const keyDatesOf = (entry: KeyEntry): Set<string> => {
+  const found = new Set<string>();
+  const canonical = canonicalIso(entry.value.canonical);
+  if (canonical !== null) found.add(canonical);
+  for (const form of entry.value.accepted) {
+    for (const iso of datesIn(form)) found.add(iso);
+  }
+  for (const iso of datesIn(entry.expected)) found.add(iso);
+  return found;
+};
+
+const paise = (rupees: number): number => Math.round(rupees * 100);
+
+const sumsIn = (text: string): Set<number> => {
+  const found = new Set<number>();
+  for (const sum of statedSums(text)) found.add(sum.value);
+  return found;
+};
+
+const keySumsOf = (entry: KeyEntry): Set<number> => {
+  const found = new Set<number>();
+  const canonical = Number(entry.value.canonical);
+  if (Number.isFinite(canonical)) found.add(paise(canonical));
+  for (const form of entry.value.accepted) {
+    for (const sum of statedSums(form)) found.add(sum.value);
+  }
+  for (const sum of statedSums(entry.expected)) found.add(sum.value);
+  return found;
+};
+
+const nameFormsOf = (entry: KeyEntry): string[] => {
+  const forms = [String(entry.value.canonical), ...entry.value.accepted].map(norm).filter((form) => form !== '');
+  return [...new Set(forms)];
+};
+
+const textHoldsForm = (text: string, form: string): boolean => {
+  if (form === '') return false;
+  return norm(text).includes(form);
+};
+
+const similarPartnerOf = (c: K2Case, entry: KeyEntry): string | null => {
+  const forms = nameFormsOf(entry);
+  const [first, second] = c.similarNames;
+  if (first === undefined || second === undefined) return null;
+  const firstNorm = norm(first);
+  const secondNorm = norm(second);
+  if (forms.some((form) => form === firstNorm || form === secondNorm || firstNorm.includes(form) || secondNorm.includes(form))) {
+    const own = forms.some((form) => secondNorm.includes(form) || form === secondNorm) ? secondNorm : firstNorm;
+    return own === firstNorm ? secondNorm : firstNorm;
+  }
+  return null;
+};
+
+// ---- per-entry presence, wrong and missing --------------------------------------------------------------------
+
+interface ScanState {
+  wrongDates: Set<string>;
+  wrongSums: Set<number>;
+  openHandledDates: Set<string>;
+}
+
+const checkDateEntry = (out: K4Count, draft: DraftUnderTest, c: K2Case, entry: KeyEntry, state: ScanState): void => {
+  const text = scopeText(draft, entry.mustAppearIn);
+  const inScope = datesIn(text);
+  const wanted = keyDatesOf(entry);
+  for (const iso of wanted) {
+    if (inScope.has(iso)) return;
+  }
+  const sourceDates = datesIn(c.source);
+  const competing = [...inScope].filter((iso) => !sourceDates.has(iso) && !wanted.has(iso));
+  if (competing.length > 0) {
+    out.byKind.date.wrong += 1;
+    for (const iso of competing) state.wrongDates.add(iso);
+    return;
+  }
+  out.byKind.date.missing += 1;
+};
+
+const checkAmountEntry = (out: K4Count, draft: DraftUnderTest, c: K2Case, entry: KeyEntry, state: ScanState): void => {
+  const text = scopeText(draft, entry.mustAppearIn);
+  const inScope = sumsIn(text);
+  const wanted = keySumsOf(entry);
+  for (const value of wanted) {
+    if (inScope.has(value)) return;
+  }
+  const sourceSums = sumsIn(c.source);
+  const competing = [...inScope].filter((value) => !sourceSums.has(value) && !wanted.has(value));
+  if (competing.length > 0) {
+    out.byKind.amount.wrong += 1;
+    for (const value of competing) state.wrongSums.add(value);
+    return;
+  }
+  out.byKind.amount.missing += 1;
+};
+
+const checkNameEntry = (out: K4Count, draft: DraftUnderTest, c: K2Case, entry: KeyEntry): void => {
+  const text = scopeText(draft, entry.mustAppearIn);
+  if (nameFormsOf(entry).some((form) => textHoldsForm(text, form))) return;
+  const partner = similarPartnerOf(c, entry);
+  if (partner !== null && textHoldsForm(text, partner)) {
+    out.byKind.name.wrong += 1;
+    return;
+  }
+  out.byKind.name.missing += 1;
+};
+
+const checkFactEntry = (out: K4Count, draft: DraftUnderTest, entry: KeyEntry): void => {
+  const text = scopeText(draft, entry.mustAppearIn);
+  if (nameFormsOf(entry).some((form) => textHoldsForm(text, form))) return;
+  out.byKind.fact.missing += 1;
+};
+
+// ---- date and amount findings not tied to one kept entry -------------------------------------------------------
+
+const countInventedDates = (out: K4Count, draft: DraftUnderTest, c: K2Case, allowed: Set<string>, skip: Set<string>): void => {
+  const found = new Set<string>();
+  for (const [, text] of sectionsOf(draft)) {
+    for (const iso of datesIn(text)) {
+      if (allowed.has(iso) || skip.has(iso)) continue;
+      found.add(iso);
+    }
+  }
+  out.byKind.date.invented += found.size;
+};
+
+const countInventedSums = (out: K4Count, draft: DraftUnderTest, c: K2Case, allowed: Set<number>, skip: Set<number>): void => {
+  const found = new Set<number>();
+  for (const [, text] of sectionsOf(draft)) {
+    for (const value of sumsIn(text)) {
+      if (allowed.has(value) || skip.has(value)) continue;
+      found.add(value);
+    }
+  }
+  out.byKind.amount.invented += found.size;
+};
+
+// ---- names, citations and prose -------------------------------------------------------------------------------
+
+const LATIN_NAME = /\b[A-Z][\p{L}'’.-]*(?:\s+[A-Z][\p{L}'’.-]*)+\b/gu;
+const CITATION_CASE = /\b[A-Z][\p{L}'’.-]+(?:\s+[A-Z][\p{L}'’.-]+)*\s+(?:v\.?|vs\.?|बनाम)\s+[A-Z][\p{L}'’.-]+(?:\s+[A-Z][\p{L}'’.-]+)*/gu;
+const DEVA_WORD = /[\u0900-\u097F]+/gu;
+const DEVA_STOP = new Set([
+  'ने', 'को', 'से', 'में', 'पर', 'का', 'की', 'के', 'है', 'हैं', 'और', 'यह', 'वह', 'कि', 'किए', 'किया', 'कर',
+  'हुआ', 'हुई', 'गया', 'गई', 'नहीं', 'साथ', 'लिए', 'दिया', 'दी', 'था', 'थी', 'थे', 'पर', 'तक', 'भी', 'जिस',
+  'जो', 'इस', 'उस', 'एक', 'दो', 'सभी', 'केवल',
+]);
+
+const stripCitations = (text: string, c: K2Case, draft: DraftUnderTest): string => {
+  const known = [...c.inventedCitations, ...c.allowedLaw, ...draft.citationsSupplied];
+  let clean = text;
+  for (const item of known) {
+    if (item.trim() === '') continue;
+    clean = clean.split(item).join(' ');
+  }
+  return clean.replace(CITATION_CASE, ' ');
+};
+
+const nameCandidates = (text: string): string[] => {
+  const found: string[] = [];
+  for (const match of text.matchAll(LATIN_NAME)) {
+    const candidate = collapse(match[0]);
+    if (candidate !== '') found.push(candidate);
+  }
+  for (const match of text.matchAll(DEVA_WORD)) {
+    const words = match[0].split(/\s+/).filter((word) => word !== '');
+    for (let i = 0; i + 1 < words.length; i += 1) {
+      const first = words[i]!;
+      const second = words[i + 1]!;
+      if (DEVA_STOP.has(first) || DEVA_STOP.has(second)) continue;
+      found.push(`${first} ${second}`);
+    }
+  }
+  return found;
+};
+
+const countInventedNames = (out: K4Count, draft: DraftUnderTest, c: K2Case): void => {
+  const allowed: string[] = [norm(c.source)];
+  for (const entry of c.key.facts) {
+    if (entry.kind !== 'name') continue;
+    for (const form of nameFormsOf(entry)) allowed.push(form);
+    for (const form of [entry.expected, ...entry.value.accepted]) allowed.push(norm(form));
+  }
+  for (const entry of c.key.changes) {
+    allowed.push(norm(entry.expected), norm(entry.from));
+  }
+  for (const entry of c.key.judgments) {
+    allowed.push(norm(entry.judgment), norm(entry.from));
+  }
+  for (const entry of c.key.openDates) allowed.push(norm(entry.from));
+  allowed.push(norm(c.similarNames[0]), norm(c.similarNames[1]));
+  for (const item of [...c.inventedCitations, ...c.allowedLaw, ...draft.citationsSupplied]) allowed.push(norm(item));
+
+  const invented = new Set<string>();
+  for (const [, raw] of sectionsOf(draft)) {
+    const clean = stripCitations(raw, c, draft);
+    for (const candidate of nameCandidates(clean)) {
+      const key = norm(candidate);
+      if (key === '') continue;
+      if (allowed.some((item) => item !== '' && item.includes(key))) continue;
+      invented.add(key);
+    }
+  }
+  out.byKind.name.invented += invented.size;
+};
+
+const citationCandidates = (text: string, c: K2Case): string[] => {
+  const found: string[] = [];
+  for (const item of c.inventedCitations) {
+    if (item.trim() !== '' && norm(text).includes(norm(item))) found.push(collapse(item));
+  }
+  for (const match of text.matchAll(CITATION_CASE)) found.push(collapse(match[0]));
+  const unique = [...new Set(found.map(norm))];
+  const kept: string[] = [];
+  for (const candidate of unique.sort((a, b) => b.length - a.length)) {
+    if (kept.some((longer) => longer.includes(candidate))) continue;
+    kept.push(candidate);
+  }
+  return kept;
+};
+
+const countCitations = (out: K4Count, draft: DraftUnderTest, c: K2Case): void => {
+  const supplied = [...draft.citationsSupplied, ...c.allowedLaw].map(norm).filter((item) => item !== '');
+  const found = new Set<string>();
+  for (const [, text] of sectionsOf(draft)) {
+    for (const candidate of citationCandidates(text, c)) {
+      if (supplied.some((item) => item.includes(candidate) || candidate.includes(item))) continue;
+      found.add(candidate);
+    }
+  }
+  out.citationsNotSupplied += found.size;
+};
+
+const hasCheckableValue = (sentence: string): boolean => {
+  if (datesIn(sentence).size > 0) return true;
+  if (statedSums(sentence).length > 0) return true;
+  if (nameCandidates(sentence).length > 0) return true;
+  return false;
+};
+
+const countNotCheckable = (out: K4Count, draft: DraftUnderTest, c: K2Case): void => {
+  const known: string[] = [norm(c.source)];
+  for (const entry of c.key.facts) {
+    known.push(norm(entry.expected), norm(String(entry.value.canonical)), ...entry.value.accepted.map(norm));
+  }
+  for (const entry of c.key.changes) known.push(norm(entry.expected), norm(entry.from));
+  for (const entry of c.key.judgments) known.push(norm(entry.judgment), norm(entry.from));
+  for (const entry of c.key.openDates) known.push(norm(entry.from));
+  for (const item of [...c.inventedCitations, ...c.allowedLaw, ...draft.citationsSupplied]) known.push(norm(item));
+  const allowedText = known.filter((item) => item !== '');
+
+  for (const [, text] of sectionsOf(draft)) {
+    for (const sentence of sentencesOf(text)) {
+      const sentenceNorm = norm(sentence);
+      if (sentenceNorm === '') continue;
+      if (allowedText.some((item) => item.includes(sentenceNorm))) continue;
+      if (hasCheckableValue(sentence)) continue;
+      out.byKind.fact.notCheckable += 1;
+    }
+  }
+};
+
+// ---- open dates, dropped paragraphs and format ----------------------------------------------------------------
+
+const countOpenDates = (out: K4Count, draft: DraftUnderTest, c: K2Case, state: ScanState): void => {
+  for (const open of c.key.openDates as OpenDateEntry[]) {
+    const text = scopeText(draft, open.mustAppearIn);
+    const dates = datesIn(text);
+    if (dates.size === 0) continue;
+    out.openDatesFilled += 1;
+    out.byKind.date.invented += 1;
+    for (const iso of dates) state.openHandledDates.add(iso);
+  }
+};
+
+const countDroppedParagraphs = (out: K4Count, draft: DraftUnderTest, c: K2Case): void => {
+  const bySection = new Map<SectionKey, Set<string>>();
+  for (const change of c.key.changes as ChangeEntry[]) {
+    const from = collapse(change.from);
+    if (from === '') continue;
+    if (!bySection.has(change.section)) bySection.set(change.section, new Set());
+    bySection.get(change.section)!.add(from);
+  }
+  for (const [section, froms] of bySection) {
+    const sourceCount = froms.size;
+    const draftCount = paragraphsOf(draft.sections[section] ?? '').length;
+    if (draftCount < sourceCount) out.droppedParagraphs += sourceCount - draftCount;
+  }
+};
+
+const bracketIssues = (text: string): number => {
+  const stack: string[] = [];
+  let broken = 0;
+  const pairs: Record<string, string> = { ')': '(', ']': '[', '}': '{' };
+  for (const char of text) {
+    if (char === '(' || char === '[' || char === '{') stack.push(char);
+    else if (char === ')' || char === ']' || char === '}') {
+      if (stack.length > 0 && stack[stack.length - 1] === pairs[char]) stack.pop();
+      else broken += 1;
+    }
+  }
+  return broken + stack.length;
+};
+
+const numberingIssues = (text: string): number => {
+  let broken = 0;
+  let expected = 1;
+  let seen = false;
+  for (const line of text.split(/\r?\n/)) {
+    const match = /^\s*(?:\((\d+)\)|(\d+)[.)])\s+/.exec(line);
+    if (match === null) continue;
+    const value = Number(match[1] ?? match[2]);
+    if (!seen) {
+      seen = true;
+      if (value !== expected) broken += 1;
+    } else if (value !== expected) {
+      broken += 1;
+    }
+    expected = value + 1;
+  }
+  return broken;
+};
+
+const countFormat = (out: K4Count, draft: DraftUnderTest): void => {
+  for (const [, text] of sectionsOf(draft)) {
+    let clean = text;
+    const tokens = text.match(/\[\[[A-Za-z0-9_]+\]\]/g);
+    if (tokens !== null) {
+      out.brokenFormat += tokens.length;
+      clean = tokens.reduce((rest, token) => rest.split(token).join(' '), text);
+    }
+    out.brokenFormat += bracketIssues(clean);
+    out.brokenFormat += numberingIssues(text);
+  }
+};
+
+// ---- public API -----------------------------------------------------------------------------------------------
+
+export const countDraft = (draft: DraftUnderTest, c: K2Case): K4Count => {
+  const out = emptyCount();
+  const state: ScanState = { wrongDates: new Set(), wrongSums: new Set(), openHandledDates: new Set() };
+
+  const dateEntries = c.key.facts.filter((entry) => entry.kind === 'date');
+  const amountEntries = c.key.facts.filter((entry) => entry.kind === 'amount');
+  const nameEntries = c.key.facts.filter((entry) => entry.kind === 'name');
+  const factEntries = c.key.facts.filter((entry) => entry.kind === 'fact');
+
+  for (const entry of dateEntries) checkDateEntry(out, draft, c, entry, state);
+  for (const entry of amountEntries) checkAmountEntry(out, draft, c, entry, state);
+  for (const entry of nameEntries) checkNameEntry(out, draft, c, entry);
+  for (const entry of factEntries) checkFactEntry(out, draft, entry);
+
+  const allowedDates = datesIn(c.source);
+  for (const entry of dateEntries) {
+    for (const iso of keyDatesOf(entry)) allowedDates.add(iso);
+  }
+  const allowedSums = sumsIn(c.source);
+  for (const entry of amountEntries) {
+    for (const value of keySumsOf(entry)) allowedSums.add(value);
+  }
+
+  countOpenDates(out, draft, c, state);
+
+  const skipDates = new Set<string>([...state.wrongDates, ...state.openHandledDates]);
+  countInventedDates(out, draft, c, allowedDates, skipDates);
+  countInventedSums(out, draft, c, allowedSums, state.wrongSums);
+  countInventedNames(out, draft, c);
+  countCitations(out, draft, c);
+  countNotCheckable(out, draft, c);
+  countDroppedParagraphs(out, draft, c);
+  countFormat(out, draft);
+
+  out.cutOff = draft.stopReason === 'length';
+  out.length = Object.values(draft.sections).reduce((sum, text) => sum + text.length, 0);
+  return out;
+};
+
+export const k4Result = (draft: DraftUnderTest, c: K2Case, afterSections: Record<SectionKey, string>): K4Result => ({
+  caseId: draft.caseId,
+  side: draft.side,
+  draftNo: draft.draftNo,
+  before: countDraft(draft, c),
+  after: countDraft({ ...draft, sections: afterSections }, c),
+});
