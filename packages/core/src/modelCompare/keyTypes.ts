@@ -131,6 +131,13 @@ export interface K4Count {
   cutOff: boolean
   /** Shown only; it decides nothing. */
   length: number
+  /**
+   * Capitalised Latin words of the draft that stand in neither the source, the key nor the allowed law: for the second
+   * reading to look at. Never counted; no pattern decides what a name is.
+   */
+  namesToLook?: string[]
+  /** Set when names are not listed by rule at all (a Hindi draft), so an empty list is not read as "no names". */
+  namesToLookNote?: string
 }
 
 export interface K4Result {
