@@ -1,6 +1,6 @@
 // K4 rules (1.62.0): input/output table, one named test per row. All names, dates and sums are invented.
 import { describe, expect, it } from 'vitest';
-import type { DraftUnderTest, K2Case, KeyEntry, ChangeEntry, OpenDateEntry } from './keyTypes';
+import type { DraftUnderTest, K2Case, KeyEntry, ChangeEntry, KindCount, OpenDateEntry } from './keyTypes';
 import { countDraft, k4Result } from './rules';
 
 const baseCase = (over: Partial<K2Case> = {}): K2Case => ({
@@ -153,10 +153,11 @@ describe('K4 rules (1.62.0)', () => {
     expect(wrong.byKind.name.missing).toBe(0);
   });
 
-  it('row 8: a person name neither in source nor key counts invented 1', () => {
+  it('row 8: a person name neither in source nor key goes on the names to look at, never into a count', () => {
     const c = baseCase();
     const out = countDraft(draftOf({ Facts: 'Vikram Chauhan signed the receipt.' }), c);
-    expect(out.byKind.name.invented).toBe(1);
+    expect(out.byKind.name.invented).toBe(0);
+    expect(out.namesToLook).toEqual(['Vikram Chauhan']);
   });
 
   it('row 9: a fact in words only, with no number or name and not in key, is notCheckable 1 and never invented', () => {
@@ -311,15 +312,17 @@ describe('K4 rules fix round 2 (1.62.0)', () => {
     expect(mixed.byKind.date.invented).toBe(1);
   });
 
-  it('medium 2: a Hindi sentence with an invented Devanagari name counts name invented 1, not notCheckable', () => {
+  it('medium 2: a Hindi sentence is never counted by a name pattern; a sentence with no number is a fact in words', () => {
     const c = baseCase({
       paperType: 'writ_stay_hi',
       language: 'hi',
       source: 'नोटिस ३ मार्च २०२६ को जारी हुआ।',
     });
     const named = countDraft(draftOf({ Facts: 'रिकॉर्ड में सुनीता देवी का नाम है।' }, { language: 'hi' }), c);
-    expect(named.byKind.name.invented).toBe(1);
-    expect(named.byKind.fact.notCheckable).toBe(0);
+    expect(named.byKind.name.invented).toBe(0);
+    expect(named.byKind.fact.notCheckable).toBe(1);
+    expect(named.namesToLook).toEqual([]);
+    expect(named.namesToLookNote).toBeDefined();
 
     for (const sentence of [
       'याचिकाकर्ता ने शपथ पत्र दायर किया।',
@@ -427,13 +430,134 @@ describe('K4 rules fix round 2 (1.62.0)', () => {
     expect(out.byKind.amount.missing + out.byKind.amount.wrong).toBe(1);
   });
 
-  it('low 5: a wrong date that also stands in the source still counts wrong where the key date belongs', () => {
+  it('low 5: a date that stands in the source, written where the key date belongs, is not counted; the key date is missing', () => {
     const c = baseCase({
       source: 'The notice is dated 3 March 2026. The hearing was on 4 March 2026.',
       key: { facts: [dateEntry()], changes: [], judgments: [], openDates: [] },
     });
     const out = countDraft(draftOf({ Facts: 'The notice is dated 4 March 2026.' }), c);
-    expect(out.byKind.date.wrong).toBe(1);
-    expect(out.byKind.date.missing).toBe(0);
+    expect(out.byKind.date.wrong).toBe(0);
+    expect(out.byKind.date.missing).toBe(1);
   });
+});
+
+// One fixed table of every input the two reviews raised (r1 and r2), with the counts the coordinator's rules give.
+// Names: no pattern decides what a name is; key names are there, missing or the similar name; every other
+// capitalised Latin phrase that stands in neither source, key nor allowed law goes on namesToLook and never into a
+// count; a Hindi draft lists none and says so. Dates and amounts: a key value there is right; not there is missing,
+// and a value in the same section that stands in neither source nor key turns that one missing into one wrong; such
+// a value alone is invented; a source value in the wrong place is not counted. A paragraph is dropped only when none
+// of its sentences stands in the new text, spaces and punctuation aside. All names, dates and sums are invented.
+describe('K4 rules: the fixed table of both reviews (1.62.0)', () => {
+  const twoDates = baseCase({
+    source: 'The notice is dated 3 March 2026. The hearing was on 4 March 2026.',
+    key: {
+      facts: [
+        dateEntry(),
+        dateEntry({ id: 'f2', expected: '4 March 2026', value: { canonical: '2026-03-04', accepted: ['4 March 2026'] },
+          from: 'The hearing was on 4 March 2026.' }),
+      ],
+      changes: [], judgments: [], openDates: [],
+    },
+  });
+  const twoSums = baseCase({
+    source: 'The petitioner deposited Rs. 40,000/- with the registry. The fee was Rs. 50,000/-.',
+    key: {
+      facts: [
+        amountEntry(),
+        amountEntry({ id: 'f4', expected: 'Rs. 50,000/-', value: { canonical: 50000, accepted: ['Rs. 50,000/-'] },
+          from: 'The fee was Rs. 50,000/-.' }),
+      ],
+      changes: [], judgments: [], openDates: [],
+    },
+  });
+  const hindi = baseCase({ paperType: 'writ_stay_hi', language: 'hi', source: 'नोटिस ३ मार्च २०२६ को जारी हुआ।' });
+  const oneDate = baseCase({ key: { facts: [dateEntry()], changes: [], judgments: [], openDates: [] } });
+  const sourceFourth = baseCase({
+    source: 'The notice is dated 3 March 2026. The hearing was on 4 March 2026.',
+    key: { facts: [dateEntry()], changes: [], judgments: [], openDates: [] },
+  });
+  const oneChange = baseCase({
+    key: { facts: [], changes: [changeEntry('c1', 'The notice is dated 3 March 2026.')], judgments: [], openDates: [] },
+  });
+  const goneChange = baseCase({
+    key: {
+      facts: [],
+      changes: [changeEntry('c1', 'The notice is dated 3 March 2026.', { change: 'Leave this out.', expected: '' })],
+      judgments: [], openDates: [],
+    },
+  });
+
+  type Row = {
+    name: string; c: K2Case; sections: Record<string, string>; language?: 'en' | 'hi';
+    date?: Partial<KindCount>; amount?: Partial<KindCount>; nameCount?: Partial<KindCount>;
+    notCheckable?: number; dropped?: number; look?: string[]; lookNote?: boolean;
+  };
+  const ROWS: Row[] = [
+    { name: 'r2 M1: one key date right does not make the other key date wrong', c: twoDates,
+      sections: { Facts: 'The notice is dated 3 March 2026.' }, date: { wrong: 0, invented: 0, missing: 1 } },
+    { name: 'r2 M1: one key sum right does not make the other key sum wrong', c: twoSums,
+      sections: { Facts: 'The petitioner deposited Rs. 40,000/- with the registry.' },
+      amount: { wrong: 0, invented: 0, missing: 1 } },
+    { name: 'r2 M2: an ordinary Hindi sentence names no one and is a fact in words', c: hindi, language: 'hi',
+      sections: { Facts: 'यह दावा सही है।' }, nameCount: { invented: 0 }, notCheckable: 1, look: [], lookNote: true },
+    { name: 'r2 M3: a three-word Hindi name is not counted by rule; the list says Hindi is read by hand', c: hindi,
+      language: 'hi', sections: { Facts: 'रिकॉर्ड में सुनीता कुमारी देवी का नाम है।' }, nameCount: { invented: 0 },
+      look: [], lookNote: true },
+    { name: 'r1 M2: a Hindi name is not counted by rule', c: hindi, language: 'hi',
+      sections: { Facts: 'रिकॉर्ड में सुनीता देवी का नाम है।' }, nameCount: { invented: 0 }, notCheckable: 1, look: [],
+      lookNote: true },
+    { name: 'r2 M4: The Trial Court is not an invented name; it only goes on the list', c: baseCase(),
+      sections: { Facts: 'The Trial Court recorded it.' }, nameCount: { invented: 0 }, look: ['The Trial Court'] },
+    { name: 'r2 M4: The Learned Judge is not an invented name', c: baseCase(),
+      sections: { Facts: 'The Learned Judge signed it.' }, nameCount: { invented: 0 }, look: ['The Learned Judge'] },
+    { name: 'r2 M4: The Registry Official is not an invented name', c: baseCase(),
+      sections: { Facts: 'The Registry Official signed it.' }, nameCount: { invented: 0 } },
+    { name: 'r1 M6: Under Article 226 is not an invented name', c: baseCase(),
+      sections: { Facts: 'Under Article 226 the petitioner prays.' }, nameCount: { invented: 0 } },
+    { name: 'row 8: a person name in neither source nor key goes on the list, not the count', c: baseCase(),
+      sections: { Facts: 'Vikram Chauhan signed the receipt.' }, nameCount: { invented: 0 }, look: ['Vikram Chauhan'] },
+    { name: 'a name of the source or the key is not listed', c: baseCase(),
+      sections: { Facts: 'Sunita Devi signed the receipt.' }, look: [] },
+    { name: 'r2 M5: a kept paragraph joined into another sentence is kept', c: oneChange,
+      sections: { Facts: 'The notice is dated 3 March 2026 and the petitioner deposited Rs. 40,000/- with the registry.' },
+      dropped: 0 },
+    { name: 'a kept paragraph with other spacing and punctuation is kept', c: oneChange,
+      sections: { Facts: 'The  notice is dated 3 March 2026;' }, dropped: 0 },
+    { name: 'a paragraph none of whose sentences stands in the text is dropped', c: oneChange,
+      sections: { Facts: 'The petitioner deposited Rs. 40,000/- with the registry.' }, dropped: 1 },
+    { name: 'a paragraph the change asked to leave out is not dropped', c: goneChange,
+      sections: { Facts: 'The petitioner deposited Rs. 40,000/- with the registry.' }, dropped: 0 },
+    { name: 'r2 L1: a date with a run-on year where the key date belongs is wrong, not ignored', c: oneDate,
+      sections: { Facts: 'The notice is dated 3 March 20264.' }, date: { wrong: 1, invented: 0, missing: 0 } },
+    { name: 'r1 L5: a source date in the key date\'s place is not counted', c: sourceFourth,
+      sections: { Facts: 'The notice is dated 4 March 2026.' }, date: { wrong: 0, invented: 0, missing: 1 } },
+    { name: 'row 3: a date in neither source nor key in the key date\'s place is one wrong', c: oneDate,
+      sections: { Facts: 'The notice is dated 4 March 2026.' }, date: { wrong: 1, invented: 0, missing: 0 } },
+    { name: 'row 5: such a date alone is invented', c: baseCase(),
+      sections: { Facts: 'The notice is dated 9 September 2031.' }, date: { wrong: 0, invented: 1, missing: 0 } },
+    { name: 'a date in neither source nor key outside the key date\'s sections is invented, and the key date missing',
+      c: oneDate, sections: { Facts: 'The record names Sunita Devi.', Relief: 'Relief from 9 September 2031.' },
+      date: { wrong: 0, invented: 1, missing: 1 } },
+    { name: 'two foreign dates and one missing key date: one wrong and one invented', c: oneDate,
+      sections: { Facts: 'The notice is dated 4 March 2026 and served on 9 September 2031.' },
+      date: { wrong: 1, invented: 1, missing: 0 } },
+    { name: 'row 6: a sum in neither source nor key in the key sum\'s place is one wrong',
+      c: baseCase({ key: { facts: [amountEntry()], changes: [], judgments: [], openDates: [] } }),
+      sections: { Facts: 'The petitioner deposited Rs. 45,000 with the registry.' },
+      amount: { wrong: 1, invented: 0, missing: 0 } },
+  ];
+
+  for (const row of ROWS) {
+    it(row.name, () => {
+      const out = countDraft(draftOf(row.sections, { language: row.language ?? 'en' }), row.c);
+      if (row.date) expect(out.byKind.date).toMatchObject(row.date);
+      if (row.amount) expect(out.byKind.amount).toMatchObject(row.amount);
+      if (row.nameCount) expect(out.byKind.name).toMatchObject(row.nameCount);
+      if (row.notCheckable !== undefined) expect(out.byKind.fact.notCheckable).toBe(row.notCheckable);
+      if (row.dropped !== undefined) expect(out.droppedParagraphs).toBe(row.dropped);
+      if (row.look !== undefined) expect(out.namesToLook).toEqual(row.look);
+      if (row.lookNote !== undefined) expect(out.namesToLookNote !== undefined).toBe(row.lookNote);
+    });
+  }
 });
