@@ -78,7 +78,7 @@ describe('judgments in the petition', () => {
 
   it('says each new screen line in English and in Hindi', () => {
     const keys = ['authorities.passage_offer', 'authorities.petition.marked_not_in_petition',
-      'authorities.petition.revise_grounds', 'authorities.petition.revise_instruction',
+      'authorities.petition.revise_grounds', 'authorities.petition.revise_instruction_passage',
       'authorities.offer.add', 'authorities.offer.mark_one', 'authorities.offer.mark_many',
       'authorities.offer.go', 'authorities.offer.without', 'authorities.offer.heading']
     for (const key of keys) {

@@ -960,7 +960,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   useEffect(() => {
     return setReviseGroundsHandler((title, passage) => {
       const sentence = passage === undefined
-        ? t('authorities.petition.revise_instruction', { title })
+        ? t('next_step.revise_grounds_instruction', { title })
         : t('authorities.petition.revise_instruction_passage', { title, passage: passage.excerpt });
       const state = latest.current;
       const definition = definitionFor(chosenDocType ?? state.docTypeId ?? 'petition');
