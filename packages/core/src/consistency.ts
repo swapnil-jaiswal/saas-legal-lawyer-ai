@@ -16,6 +16,7 @@ import { shortYearOf } from './shortYear'
 import { definitionFor } from './buildDocument'
 import { isGeneralApplicationDocType } from './causeLabels'
 import { paperSidesFor } from './paperSideWords'
+import { printLanguageOf } from './hindiPrint'
 import { sentenceBoundaries } from './sentences'
 
 // Sections are read in the register order of matter.ts, so the same matter always yields the same list.
@@ -362,6 +363,8 @@ const ROLE_WORD_OF: Readonly<Record<PartyRole, string>> = {
 // The edge of a role word. `\b` finds no edge beside a Devanagari letter, because that letter is not a word
 // character, so the edge is stated with the letter and number classes, with the underscore a word carries.
 const ROLE_EDGE = '[\\p{L}\\p{N}_]'
+// A new draft also counts a vowel sign as part of the word, so a word inside a longer Devanagari word is never read.
+const ROLE_EDGE_WITH_MARKS = '[\\p{L}\\p{M}\\p{N}_]'
 // "respondent no. 2", "respondent no-2", "विपक्षी संख्या 2", "याची नं0 1": the party is named by its number. A
 // bare number is not read: it may be something else ("the petitioner 3 times applied").
 const ROLE_NUMBER_LEAD = '\\s*(?:no\\.?|number|संख्या|क्रमांक|सं[.०0]|नंबर|नम्बर|नं[.०0]?)\\s*[-:]?\\s*'
@@ -369,20 +372,35 @@ const NO_PARTY_NUMBER = '(?![0-9०-९]|[./-][0-9०-९])'
 // A word the check reads: the register role words above, and the paper's own side words (true) for a new draft.
 type RoleWord = readonly [string, PartyRole, boolean]
 
-const roleSource = (words: readonly RoleWord[]): string =>
-  `(?<!${ROLE_EDGE})(?:${words.map(([phrase]) => escapeRegex(phrase)).join('|')})`
-  + `(?!${ROLE_EDGE})(?:${ROLE_NUMBER_LEAD}([0-9०-९]{1,3})${NO_PARTY_NUMBER})?`
+const roleSource = (words: readonly RoleWord[], edge: string = ROLE_EDGE): string =>
+  `(?<!${edge})(?:${words.map(([phrase]) => escapeRegex(phrase)).join('|')})`
+  + `(?!${edge})(?:${ROLE_NUMBER_LEAD}([0-9०-९]{1,3})${NO_PARTY_NUMBER})?`
 
 const ROLE_MATCHER = new RegExp(roleSource(ROLE_WORDS.map(([phrase, role]): RoleWord => [phrase, role, false])), 'giu')
 
-// A side word with its singular and plural forms, as the title prints it for the paper's parties.
+// A side word with its singular, plural and oblique forms, built from the word's own ending: a word in ी takes ियों
+// and ियो (प्रत्यर्थी -> प्रत्यर्थियों), one in ा takes ओं (याचिकाकर्ता -> याचिकाकर्ताओं), any other takes ों
+// (आवेदक -> आवेदकों); the plural adds गण (प्रत्यर्थीगण). No list of other words.
 const sideWordForms = (word: string): string[] => {
   const base = word.trim()
   if (base === '') return []
   const forms = new Set<string>([base])
   if (/[\u0900-\u097F]/u.test(base)) {
-    if (base.endsWith('गण') && base.length > 3) forms.add(base.slice(0, -2))
-    else forms.add(`${base}गण`)
+    const stem = base.endsWith('गण') && base.length > 3 ? base.slice(0, -2) : base
+    if (stem !== base) {
+      forms.add(stem)
+    } else {
+      forms.add(`${base}गण`)
+    }
+    if (stem.endsWith('ी')) {
+      const drop = stem.slice(0, -1)
+      forms.add(`${drop}ियों`)
+      forms.add(`${drop}ियो`)
+    } else if (stem.endsWith('ा')) {
+      forms.add(`${stem}ओं`)
+    } else {
+      forms.add(`${stem}ों`)
+    }
   } else if (/ies$/i.test(base)) {
     forms.add(`${base.slice(0, -3)}y`)
   } else if (/y$/i.test(base)) {
@@ -396,26 +414,34 @@ const sideWordForms = (word: string): string[] => {
 }
 
 // The paper's own two side words for a new non-notice draft, beside the register words. An appeal never adds
-// plaintiff or defendant: those are the court below's names.
+// plaintiff or defendant: those are the court below's names. A Hindi draft reads every Hindi word the title can
+// print for a side, whatever the Hindi lines switch says, and the paper's own title decides which side its word
+// means (shadowing a register word of the same shape, so the paper's own quotation and court-below rules apply).
 const ownRoleWordsFor = (m: MatterBodyV1): RoleWord[] => {
   if (m.docTypeId === undefined) return []
   const definition = definitionFor(m.docTypeId)
   if (definition === null || definition.family === 'notice') return []
   const sides = paperSidesFor(definition, m)
   if (sides === null) return []
+  const hindi = printLanguageOf(m) === 'hi'
+  const pairs: [string, PartyRole][] = [[sides.petitioner, 'petitioner'], [sides.respondent, 'respondent']]
+  if (hindi) {
+    const switched = paperSidesFor(definition, m, { hindiLines: true })
+    if (switched !== null) pairs.push([switched.petitioner, 'petitioner'], [switched.respondent, 'respondent'])
+  }
   const words: RoleWord[] = []
   const given = new Set(ROLE_WORDS.map(([phrase]) => phrase))
-  const add = (word: string, role: PartyRole): void => {
+  const seen = new Set<string>()
+  for (const [word, role] of pairs) {
     for (const form of sideWordForms(word)) {
       const phrase = form.toLowerCase()
-      if (phrase.length < 3 || given.has(phrase)) continue
+      if (phrase.length < 3 || seen.has(phrase)) continue
+      if (!hindi && given.has(phrase)) continue
       if (definition.family === 'appeal' && /^plaintiffs?$|^defendants?$/i.test(form)) continue
-      given.add(phrase)
+      seen.add(phrase)
       words.push([phrase, role, true])
     }
   }
-  add(sides.petitioner, 'petitioner')
-  add(sides.respondent, 'respondent')
   return words
 }
 
@@ -714,8 +740,13 @@ export const findContradictions: FindContradictionsFn = (m, template, newId) => 
   const placesOfRole = new Map<string, number>()
   for (const party of activeParties) placesOfRole.set(party.id, placeWithinRole(activeParties, party))
   const ownWords = ownRoleWordsFor(m)
-  const roleWords: RoleWord[] = [...ROLE_WORDS.map(([phrase, role]): RoleWord => [phrase, role, false]), ...ownWords]
-  const roleMatcher = ownWords.length === 0 ? ROLE_MATCHER : new RegExp(roleSource(roleWords), 'giu')
+  // The paper's own words come first: an own word that has the shape of a register word is read as this paper's
+  // title uses it.
+  const ownPhrases = new Set(ownWords.map(([phrase]) => phrase))
+  const roleWords: RoleWord[] = [...ownWords, ...ROLE_WORDS
+    .filter(([phrase]) => !ownPhrases.has(phrase.toLowerCase()))
+    .map(([phrase, role]): RoleWord => [phrase, role, false])]
+  const roleMatcher = ownWords.length === 0 ? ROLE_MATCHER : new RegExp(roleSource(roleWords, ROLE_EDGE_WITH_MARKS), 'giu')
   const generalApp = isGeneralApplicationDocType(m.docTypeId)
 
   const contradictions: Contradiction[] = []
