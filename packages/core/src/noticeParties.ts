@@ -10,6 +10,9 @@ import type { PrintedText } from './printedTexts';
 import { ALL_DEFINITIONS } from './doctypes';
 import { docAnswerOf } from './docAnswers';
 import { draftNumerals } from './draftLanguage';
+import { dateFieldLabel } from './dateFacts';
+import { translate } from './i18n';
+import { SENDER_LABEL_DEFAULT, noticeSenderLabel } from './doctypes/notices';
 import { applyNumeralScript } from './devanagari';
 import { dateInWords } from './dateWords';
 import { isIsoDate } from './drafts';
@@ -149,6 +152,30 @@ export const noticeBodyTypedOpening = (matter: MatterBodyV1): NoticeBodyOpening 
   return { dateLine, salutationLine, openingLike };
 };
 
+/** The sender lines of a notice: each Sender party under the typed label the advocate gave that side
+ * ("Landlord: ..."), the label in Hindi only when it is the default Sender and the draft is Hindi. */
+const noticeSenderLines = (matter: MatterBodyV1, definition: DocTypeDefinition, hindi: boolean): string[] => {
+  if (definition.family !== 'notice') return [];
+  const typed = noticeSenderLabel(matter.docAnswers);
+  // translator: check
+  const label = hindi && typed === SENDER_LABEL_DEFAULT ? translate('hi', 'parties.shown.sender') : typed;
+  return noticePartiesFor(matter, 'petitioner').map((party) => `${label}: ${party.name.trim()}`);
+};
+
+/** The lines a notice prints for the dates the advocate entered: each date field's own label in the draft's
+ * language and the date in words, in the draft's numeral script. A value that is not a real date prints nothing. */
+const noticeDateLines = (matter: MatterBodyV1, definition: DocTypeDefinition, hindi: boolean): string[] => {
+  if (definition.family !== 'notice') return [];
+  return definition.dateFields.flatMap((field) => {
+    const value = (matter.dateValues?.[field.key] ?? '').trim();
+    if (!isIsoDate(value)) return [];
+    const words = dateInWords(value, hindi ? 'hi' : 'en');
+    if (words === null) return [];
+    const shown = hindi ? applyNumeralScript(words, draftNumerals(matter)) : words;
+    return [`${dateFieldLabel(field, hindi)}: ${shown}`];
+  });
+};
+
 export interface NoticeOpening {
   readonly before: readonly string[];
   readonly after: readonly string[];
@@ -189,6 +216,12 @@ export const noticeOpening = (matter: MatterBodyV1, definition: DocTypeDefinitio
     before.push(dateLine);
     addPrinted('Notice opening, date', 'Notice opening', 'notice_opening', 'notice_date', dateLine);
   }
+  const senderLines = noticeSenderLines(matter, definition, hindi);
+  senderLines.forEach((text, at) => {
+    before.push(text);
+    addPrinted(`Notice opening, sender ${String(at + 1)}`, 'Notice opening', 'notice_opening',
+      `sender_${String(at + 1)}`, text);
+  });
   if (!startsWithTo && addressees.length > 0) {
     before.push(hindi ? 'प्रति,' : 'To,');
     addressees.forEach((party, at) => {
@@ -217,6 +250,11 @@ export const noticeOpening = (matter: MatterBodyV1, definition: DocTypeDefinitio
       }
     });
   }
+  const dateLines = noticeDateLines(matter, definition, hindi);
+  dateLines.forEach((text) => {
+    before.push(text);
+    addPrinted(`Notice opening, ${text.split(':')[0]}`, 'Notice opening', 'notice_opening', 'notice_date_line', text);
+  });
 
   // A sender's address is printed in the opening sentence when this builds it, and in the sender's closing block
   // when no advocate is named: with an advocate named and the opening sentence already in the body the paper prints

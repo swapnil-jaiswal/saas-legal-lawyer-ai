@@ -272,9 +272,9 @@ describe('a new draft of another type, from empty to a downloaded file', () => {
     const checkPanel = document.getElementById('panel-check') as HTMLElement;
     expect(within(checkPanel).getByText(NOTICE_TITLE)).toBeTruthy();
     expect(screen.getAllByText(/Template not yet confirmed/).length).toBeGreaterThan(1);
-    const checks = screen.getByRole('list', { name: 'Export checks' });
-    expect(checks.textContent).toContain('Warning');
-    // Every check that passed is counted rather than given a row of its own.
+    const checks = screen.queryByRole('list', { name: 'Export checks' });
+    // The entered dates and the sender label now print, so every check passes and no warning row stands.
+    expect(checks).toBeNull();
     // Every check that passed is counted rather than given a row of its own.
     expect(screen.getByRole('button', { name: /^Show \d+ passed checks$/ })).toBeTruthy();
     // The layout note is the one the version 1 panel draws, in the same words.
