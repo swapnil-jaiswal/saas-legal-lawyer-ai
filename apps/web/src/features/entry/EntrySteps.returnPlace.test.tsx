@@ -114,3 +114,97 @@ describe('the Brief place beyond the page height', () => {
     await waitFor(() => expect(scrollTo).toHaveBeenCalledWith(0, 1232));
   });
 });
+
+function Controlled({ initial = 'overview', onStepSpy }: { initial?: EntryStep; onStepSpy?: (next: EntryStep) => void }) {
+  const [step, setStep] = useState<EntryStep>(initial);
+  return (
+    <div>
+      <button type="button" onClick={() => setStep('facts')}>explicit-facts</button>
+      <EntrySteps steps={STEPS} step={step} onStep={(next) => { onStepSpy?.(next); setStep(next); }} wide />
+    </div>
+  );
+}
+
+function PhoneHarness() {
+  const [step, setStep] = useState<EntryStep>('overview');
+  return <EntrySteps steps={STEPS} step={step} onStep={setStep} wide={false} />;
+}
+
+describe('the Brief place fixed in round 2', () => {
+  it('keeps the stored Brief place when a pending scroll save fires after the panel is hidden', async () => {
+    localStorage.setItem('arzi.place.d1', JSON.stringify({ step: 'overview', scrollY: 640, scrollTarget: 'step-overview' }));
+    const tree = (hidden: boolean) => (<div hidden={hidden}><Harness /></div>);
+    const view = render(tree(false));
+    await settle(100);
+    Object.defineProperty(window, 'scrollY', { configurable: true, writable: true, value: 900 });
+    act(() => { fireEvent.scroll(window); });
+    view.rerender(tree(true));
+    await settle(200);
+    expect(JSON.parse(localStorage.getItem('arzi.place.d1') ?? '{}').scrollY).toBe(640);
+  });
+
+  it('keeps an explicit Brief step set while hidden over the stored place', async () => {
+    localStorage.setItem('arzi.place.d1', JSON.stringify({ step: 'overview', scrollY: 640 }));
+    const spy = vi.fn();
+    const tree = (hidden: boolean) => (<div hidden={hidden}><Controlled onStepSpy={spy} /></div>);
+    const view = render(tree(true));
+    await settle(50);
+    fireEvent.click(view.getByText('explicit-facts'));
+    expect(pane('facts')).toHaveAttribute('hidden');
+    view.rerender(tree(false));
+    await waitFor(() => expect(pane('facts')).not.toHaveAttribute('hidden'));
+    expect(spy).not.toHaveBeenCalledWith('overview');
+  });
+
+  it('restores the open fold and the place on a phone', async () => {
+    const view = render(<PhoneHarness />);
+    await settle(50);
+    fireEvent.click(document.getElementById('step-facts-fold-button')!);
+    expect(pane('facts')).not.toHaveAttribute('hidden');
+    Object.defineProperty(window, 'scrollY', { configurable: true, writable: true, value: 500 });
+    act(() => { fireEvent.scroll(window); });
+    await settle(200);
+    expect(JSON.parse(localStorage.getItem('arzi.place.d1') ?? '{}').step).toBe('facts');
+    view.unmount();
+    scrollTo.mockClear();
+    Object.defineProperty(window, 'scrollY', { configurable: true, writable: true, value: 0 });
+    render(<PhoneHarness />);
+    await waitFor(() => expect(pane('facts')).not.toHaveAttribute('hidden'));
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith(0, 500));
+  });
+
+  it('saves the block target and not a step heading', async () => {
+    render(<Harness initial="facts" />);
+    await settle(100);
+    const facts = document.getElementById('step-facts')!;
+    const heading = document.getElementById('step-facts-heading')!;
+    const rect = (top: number, bottom: number) => ({
+      top, bottom, left: 0, right: 100, width: 100, height: bottom - top, x: 0, y: top, toJSON: () => ({}),
+    }) as DOMRect;
+    Object.defineProperty(facts, 'getBoundingClientRect', { configurable: true, value: () => rect(120, 600) });
+    Object.defineProperty(heading, 'getBoundingClientRect', { configurable: true, value: () => rect(140, 180) });
+    Object.defineProperty(window, 'scrollY', { configurable: true, writable: true, value: 400 });
+    act(() => { fireEvent.scroll(window); });
+    await settle(150);
+    expect(JSON.parse(localStorage.getItem('arzi.place.d1') ?? '{}').scrollTarget).toBe('step-facts');
+  });
+
+  it('clears a stale scroll target when the new position has no matching block', async () => {
+    localStorage.setItem('arzi.place.d1', JSON.stringify({ step: 'overview', scrollTarget: 'step-facts', scrollY: 500 }));
+    render(<Harness />);
+    await settle(100);
+    Object.defineProperty(window, 'scrollY', { configurable: true, writable: true, value: 300 });
+    act(() => { fireEvent.scroll(window); });
+    await settle(150);
+    expect(JSON.parse(localStorage.getItem('arzi.place.d1') ?? '{}').scrollTarget).toBeUndefined();
+  });
+
+  it('saves a pending scroll place when the page is hidden', async () => {
+    render(<Harness />);
+    await settle(100);
+    Object.defineProperty(window, 'scrollY', { configurable: true, writable: true, value: 500 });
+    act(() => { fireEvent.scroll(window); });
+    act(() => { fireEvent(window, new Event('pagehide')); });
+    expect(JSON.parse(localStorage.getItem('arzi.place.d1') ?? '{}').scrollY).toBe(500);
+  });
+});
