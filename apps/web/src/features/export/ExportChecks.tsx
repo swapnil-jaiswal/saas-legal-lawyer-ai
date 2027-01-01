@@ -16,6 +16,7 @@ import { DETAIL_LABELS } from '@arzi/core/printedTexts';
 import { isIsoDate } from '@arzi/core/drafts';
 import { hasVisibleText } from '@arzi/core/visibleText';
 import { UI_CATALOGUE } from '@arzi/core/i18n';
+import { messageIn } from '@arzi/core/messages';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
 import type { DocTypeDefinition } from '@arzi/core/doctype';
 import type { UiLang } from '@arzi/core/signaturesNext';
@@ -820,10 +821,10 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; defi
   // A long list of blank case details folds behind its count, so the panel stays readable before the file is written.
   const longDetails = item.id === 'details_missing' && item.detail.length > LONG_DETAILS;
   const earlierQuestion = item.id === 'earlier_petition' && item.status === 'warn' && item.detail.includes('question');
-  const earlierStopKey = item.id !== 'earlier_petition' ? null
-    : item.detail[0] === 'conflict_none' ? 'export_panel.earlier.conflict_none_answer'
-      : item.detail[0] === 'conflict_none_record' ? 'export_panel.earlier.conflict_none_recorded' : null;
-  const earlierStop = earlierStopKey;
+  // An earlier-petition block says its stop message, naming both places, never the open-choice warning sentence.
+  const earlierStopKey = item.id === 'earlier_petition' && item.status === 'block'
+    ? (item.detail.includes('Earlier proceedings, row 1') ? 'earlier_petition_none_filed' : 'earlier_petition_no_statement')
+    : null;
   return (
     <li className={tone === '' ? undefined : tone} style={{ ...itemStyle, ...(tone === '' ? passRowStyle : needRowStyle) }}>
       <div style={headStyle}>
@@ -834,8 +835,8 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; defi
         <span className="export-check-status" style={{ ...statusStyle, color: statusColour }}>{t(STATUS_KEY[item.status])}</span>
       </div>
       <div style={bodyStyle}>
-        {sentence === '' ? null : <p style={lineStyle}>{sentence}</p>}
-        {earlierStop === null ? null : <p style={lineStyle}>{t(earlierStop)}</p>}
+        {sentence === '' && earlierStopKey === null ? null
+          : <p style={lineStyle}>{earlierStopKey === null ? sentence : messageIn(lang, earlierStopKey)}</p>}
         {earlierQuestion ? <p style={noteStyle}>{t('export_panel.earlier.question_note')}</p> : null}
         {item.id === 'earlier_petition' && item.detail.includes('none_stated')
           ? <p style={noteStyle}>{t('export_panel.earlier.none_stated')}</p> : null}
@@ -1270,11 +1271,12 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
                   {t(STATUS_KEY.block)}
                 </span>
               </div>
-              {sentence === '' ? null : (
+              {sentence === '' && !(item.id === 'earlier_petition' && item.status === 'block') ? null : (
                 <p style={lineStyle}>
-                  {item.id === 'earlier_petition' && (item.detail[0] === 'conflict_none' || item.detail[0] === 'conflict_none_record')
-                    ? t(item.detail[0] === 'conflict_none' ? 'export_panel.earlier.conflict_none_answer'
-                      : 'export_panel.earlier.conflict_none_recorded') : sentence}
+                  {item.id === 'earlier_petition' && item.status === 'block'
+                    ? messageIn(lang, item.detail.includes('Earlier proceedings, row 1')
+                      ? 'earlier_petition_none_filed' : 'earlier_petition_no_statement')
+                    : sentence}
                 </p>
               )}
               {placesKey === undefined || item.detail.length === 0 ? null : (
