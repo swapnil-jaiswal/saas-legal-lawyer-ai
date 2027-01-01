@@ -128,6 +128,8 @@ describe('a draft reopened on this device', () => {
     }
     render(<ListReopenHarness />);
     expect(pane('facts')).toBeVisible();
+    // The Drafts view has the address while the draft is hidden behind it.
+    window.history.replaceState(null, '', '/#/drafts');
     fireEvent.click(screen.getByRole('button', { name: 'Open from list' }));
     expect(pane('facts')).toBeVisible();
     expect(pane('overview')).not.toBeVisible();
