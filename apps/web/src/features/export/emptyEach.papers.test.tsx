@@ -694,6 +694,26 @@ describe('T8 pressing Fix in the real Brief opens the fold that holds the emptie
     }
   })
 
+  it('pressing the deponent Fix twice opens the same deponent box both times', async () => {
+    for (const lang of LANGUAGES) {
+      const row = rowFor('petition', 'new', 'deponent')
+      const restore = await openMatter(row, lang)
+      try {
+        const t = (key: string): string => translate(lang, key)
+        for (const round of [1, 2]) {
+          fireEvent.click(screen.getByRole('tab', { name: t('stagesix_header.stage.check') }))
+          await tick(20)
+          await pressFix(row, lang)
+          const got = visibleBox(row, lang)
+          expect(got.visible, `${lang} round ${String(round)} field visible`).toBe(true)
+          expect(got.foldsOpen, `${lang} round ${String(round)} fold open`).toBe(true)
+        }
+      } finally {
+        restore()
+      }
+    }
+  })
+
   it('a name typed in the deponent box after Fix clears the deponent detail and stays in the box', async () => {
     for (const lang of LANGUAGES) {
       const row = rowFor('petition', 'new', 'deponent')
