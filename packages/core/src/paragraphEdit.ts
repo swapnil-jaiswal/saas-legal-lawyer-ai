@@ -286,7 +286,14 @@ const withRuleVerificationReview = (m: MatterBodyV1): MatterBodyV1 => {
   const draft = m.sections.verification;
   if (draft === undefined) return m;
   const definition = definitionFor('petition');
-  if (definition === null || !verificationRuleNeedsReview(m, definition)) return m;
+  if (definition === null) return m;
+  if (!verificationRuleNeedsReview(m, definition)) {
+    if (draft.status === 'stale' && draft.staleBecause === VERIFICATION_SOURCE_CHANGED_REASON) {
+      return { ...m, sections: { ...m.sections,
+        verification: { ...draft, status: 'approved', staleBecause: null } } };
+    }
+    return m;
+  }
   const marked = withReason(draft, VERIFICATION_SOURCE_CHANGED_REASON);
   return marked === draft ? m : { ...m, sections: { ...m.sections, verification: marked } };
 };
@@ -392,9 +399,9 @@ export const undoEdit = (m: MatterBodyV1, sectionId: SectionId, paragraphId: str
         : { status: 'drafted', staleBecause: null };
     }
   }
-  return withParagraphs(m, draft, revision, (paragraphs) => paragraphs
+  return withRuleVerificationReview(withParagraphs(m, draft, revision, (paragraphs) => paragraphs
     .filter((candidate) => candidate.id === paragraphId || addedText.get(candidate.id) !== candidate.text)
-    .map((candidate) => candidate.id === paragraphId ? restored : candidate), kept);
+    .map((candidate) => candidate.id === paragraphId ? restored : candidate), kept));
 };
 
 /**
