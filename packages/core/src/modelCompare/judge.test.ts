@@ -47,8 +47,8 @@ describe('K5 blind judge input/output table', () => {
         expect(req.caseId).toBe(item.id);
         expect(req.questionId).toBe(QUESTION.id);
         expect(req.order).toBe(order);
-        expect(req.x).toBe(OLD_DRAFT);
-        expect(req.y).toBe(NEW_DRAFT);
+        expect(req.x).toBe(order === 'old-new' ? OLD_DRAFT : NEW_DRAFT);
+        expect(req.y).toBe(order === 'old-new' ? NEW_DRAFT : OLD_DRAFT);
       }
     }
   });
@@ -56,7 +56,7 @@ describe('K5 blind judge input/output table', () => {
   // Row 2: both orders built | 'old-new' and 'new-old', x/y swapped
   it('row 2 both orders are built as old-new and new-old with x and y swapped', () => {
     const first = buildRequest(CASE_EN, QUESTION, OLD_DRAFT, NEW_DRAFT, 'old-new');
-    const second = buildRequest(CASE_EN, QUESTION, NEW_DRAFT, OLD_DRAFT, 'new-old');
+    const second = buildRequest(CASE_EN, QUESTION, OLD_DRAFT, NEW_DRAFT, 'new-old');
     expect(first.order).toBe('old-new');
     expect(second.order).toBe('new-old');
     expect([first.x, first.y]).toEqual([OLD_DRAFT, NEW_DRAFT]);
@@ -64,6 +64,14 @@ describe('K5 blind judge input/output table', () => {
     expect([second.y, second.x]).toEqual([first.x, first.y]);
     expect(second.prompt).toContain(NEW_DRAFT);
     expect(second.prompt).toContain(OLD_DRAFT);
+  });
+
+  it('row 2 the order pairs X and Y with the sides so they cannot contradict it', () => {
+    const req = buildRequest(CASE_EN, QUESTION, OLD_DRAFT, NEW_DRAFT, 'new-old');
+    expect(req.order).toBe('new-old');
+    expect(req.x).toBe(NEW_DRAFT);
+    expect(req.y).toBe(OLD_DRAFT);
+    expect(req.prompt.indexOf(NEW_DRAFT)).toBeLessThan(req.prompt.indexOf(OLD_DRAFT));
   });
 
   // Row 3: answer X with a quote that stands word for word in X | choice X
@@ -112,7 +120,7 @@ describe('K5 blind judge input/output table', () => {
   // Row 6: order 1 says old side, order 2 says old side | winner old side
   it('row 6 when both orders name the old side the winner is the old side', () => {
     const reqOldNew = buildRequest(CASE_EN, QUESTION, OLD_DRAFT, NEW_DRAFT, 'old-new');
-    const reqNewOld = buildRequest(CASE_EN, QUESTION, NEW_DRAFT, OLD_DRAFT, 'new-old');
+    const reqNewOld = buildRequest(CASE_EN, QUESTION, OLD_DRAFT, NEW_DRAFT, 'new-old');
     const fromOrder1 = readAnswer(answerText('X', OLD_LINE), reqOldNew);
     const fromOrder2 = readAnswer(answerText('Y', OLD_LINE), reqNewOld);
     const verdict = combine(fromOrder1, fromOrder2);
@@ -127,7 +135,7 @@ describe('K5 blind judge input/output table', () => {
   // Row 7: the two orders disagree | 'same'
   it('row 7 when the two orders disagree the winner is same', () => {
     const reqOldNew = buildRequest(CASE_EN, QUESTION, OLD_DRAFT, NEW_DRAFT, 'old-new');
-    const reqNewOld = buildRequest(CASE_EN, QUESTION, NEW_DRAFT, OLD_DRAFT, 'new-old');
+    const reqNewOld = buildRequest(CASE_EN, QUESTION, OLD_DRAFT, NEW_DRAFT, 'new-old');
     const first = readAnswer(answerText('X', OLD_LINE), reqOldNew);
     const second = readAnswer(answerText('X', NEW_LINE), reqNewOld);
     expect(combine(first, second).winner).toBe('same');
