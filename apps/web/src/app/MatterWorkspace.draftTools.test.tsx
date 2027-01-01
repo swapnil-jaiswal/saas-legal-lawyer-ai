@@ -278,7 +278,7 @@ describe('the scans tool among them', () => {
         if (!(found instanceof HTMLElement)) throw new Error('no download receipt yet');
         return found;
       });
-      expect(receipt).toHaveTextContent('Open it in Word, press Ctrl+A and then F9, and read it through.');
+      expect(receipt).toHaveTextContent('Open it in Word and read it through.');
       const hearing = within(receipt).getByRole('button', { name: 'Hearing sheet' });
       expect(within(receipt).getByRole('button', { name: 'Questions for my client' })).toBeInTheDocument();
       expect(within(receipt).getByRole('button', { name: 'Check my final Word file' })).toBeInTheDocument();
