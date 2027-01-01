@@ -5,16 +5,18 @@
 import type { CaseKey, ChangeEntry, JudgmentEntry, K2Case, KeyEntry, OpenDateEntry } from './keyTypes';
 
 // The cases as first written: the full key types of keyTypes.ts less the fields a follow-up fills in (kind, value and
-// mustAppearIn of each key entry, mustAppearIn of each open date, allowedLaw of each case).
+// mustAppearIn of each key entry, mustAppearIn of each open date, currentText of each change, and docTypeId, matter and
+// allowedLaw of each case).
 export type KeyEntryFirst = Pick<KeyEntry, 'id' | 'point' | 'expected' | 'from'>;
 export type OpenDateFirst = Omit<OpenDateEntry, 'mustAppearIn'>;
-export interface CaseKeyFirst extends Omit<CaseKey, 'facts' | 'openDates'> {
+export type ChangeEntryFirst = Omit<ChangeEntry, 'currentText'>;
+export interface CaseKeyFirst extends Omit<CaseKey, 'facts' | 'openDates' | 'changes'> {
   facts: KeyEntryFirst[];
-  changes: ChangeEntry[];
+  changes: ChangeEntryFirst[];
   judgments: JudgmentEntry[];
   openDates: OpenDateFirst[];
 }
-export interface K2CaseFirst extends Omit<K2Case, 'allowedLaw' | 'key'> {
+export interface K2CaseFirst extends Omit<K2Case, 'allowedLaw' | 'key' | 'docTypeId' | 'matter'> {
   key: CaseKeyFirst;
 }
 

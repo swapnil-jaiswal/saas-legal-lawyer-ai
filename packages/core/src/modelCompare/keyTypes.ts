@@ -3,6 +3,9 @@
 // "old side" and "new side". This folder is not exported from the package index and the web app and the relay never
 // import it.
 
+import type { DocumentId } from '../doctype'
+import type { MatterBodyV1 } from '../matter'
+
 export type CaseLanguage = 'en' | 'hi'
 export type SectionKey = string
 export type Side = 'old side' | 'new side'
@@ -37,6 +40,8 @@ export interface ChangeEntry {
   id: string
   section: SectionKey
   change: string
+  /** The section's paragraphs before the change: they hold what the change alters, never already the expected result. */
+  currentText: string[]
   expected: string
   from: string
 }
@@ -77,6 +82,14 @@ export interface K2Case {
   id: string
   title: string
   paperType: string
+  /** The app's own id of the paper type, e.g. 'petition'. */
+  docTypeId: DocumentId
+  /**
+   * The case as the app holds it: an invented new draft (paperLayout 2, its draft language set) made with the app's own
+   * functions for a new draft, with parties, questions answered, facts with their dates and sources and judgments, and
+   * no section text. An open date is empty here. `source` stays for the "find the facts" task.
+   */
+  matter: MatterBodyV1
   language: CaseLanguage
   source: string
   scanErrors: ScanErrors
