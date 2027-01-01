@@ -209,6 +209,6 @@ export interface K7FunctionVerdict {
   hi: K7Outcome
   wonMinusLost: number
   vetoes: string[]
-  /** Shown only; it decides nothing. */
-  cost?: number
+  /** The total length of the checked drafts, in characters. Shown only; it decides nothing. Never money. */
+  lengthShown?: number
 }

@@ -20,7 +20,7 @@ interface ScopeResult {
   outcome: K7Outcome
   wonMinusLost: number
   vetoes: string[]
-  cost?: number
+  lengthShown?: number
 }
 
 const caseIdsForQuestion = (k5: K5Verdict[], questionId: string): string[] => {
@@ -134,10 +134,10 @@ function evaluateScope(
     if (!vetoes.includes('self-test not passed')) vetoes.push('self-test not passed')
   }
 
-  const cost = scopeK4.length > 0 ? scopeK4.reduce((sum, r) => sum + r.after.length, 0) : undefined
-  return cost === undefined
+  const lengthShown = scopeK4.length > 0 ? scopeK4.reduce((sum, r) => sum + r.after.length, 0) : undefined
+  return lengthShown === undefined
     ? { outcome, wonMinusLost, vetoes }
-    : { outcome, wonMinusLost, vetoes, cost }
+    : { outcome, wonMinusLost, vetoes, lengthShown }
 }
 
 function computeFunction(
@@ -164,7 +164,7 @@ function computeFunction(
     wonMinusLost: all.wonMinusLost,
     vetoes: all.vetoes,
   }
-  if (all.cost !== undefined) result.cost = all.cost
+  if (all.lengthShown !== undefined) result.lengthShown = all.lengthShown
   return result
 }
 
@@ -195,8 +195,8 @@ function combineGroup(
   if (!selfTest.passed && !vetoes.includes('self-test not passed')) vetoes.push('self-test not passed')
 
   const picked = [grounds, facts, prayer].filter((m): m is K7FunctionVerdict => m !== undefined)
-  const cost = picked.some((m) => m.cost !== undefined)
-    ? picked.reduce((sum, m) => sum + (m.cost ?? 0), 0)
+  const lengthShown = picked.some((m) => m.lengthShown !== undefined)
+    ? picked.reduce((sum, m) => sum + (m.lengthShown ?? 0), 0)
     : undefined
   const wonMinusLost = picked.reduce((sum, m) => sum + m.wonMinusLost, 0)
 
@@ -208,7 +208,7 @@ function combineGroup(
     wonMinusLost,
     vetoes,
   }
-  if (cost !== undefined) result.cost = cost
+  if (lengthShown !== undefined) result.lengthShown = lengthShown
   return result
 }
 

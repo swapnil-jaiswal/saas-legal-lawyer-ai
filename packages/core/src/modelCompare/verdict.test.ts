@@ -191,7 +191,7 @@ describe('K7 verdict table', () => {
     expect(sumEqual.outcome).toBe('no clear difference')
   })
 
-  it('a function whose deciding question has no cases takes no K4 rows for its vetoes or cost', () => {
+  it('a function whose deciding question has no cases takes no K4 rows for its vetoes or lengthShown', () => {
     const k4Rows: K4Result[] = [
       k4('c1', 'new side', 1, count(), count({ fact: { wrong: 2 } })),
       k4('c1', 'new side', 2, count(), count({ fact: { wrong: 2 } })),
@@ -202,7 +202,7 @@ describe('K7 verdict table', () => {
     expect(result.wonMinusLost).toBe(0)
     expect(result.outcome).toBe('no clear difference')
     expect(result.vetoes).toEqual([])
-    expect(result.cost).toBeUndefined()
+    expect(result.lengthShown).toBeUndefined()
   })
 
   it('clearly better needs K4 rows on both sides for the decided cases with fewer new-side errors', () => {
@@ -362,7 +362,7 @@ describe('K7 verdict table', () => {
     expect(groupBlocked?.outcome).toBe('no clear difference')
   })
 
-  it('row 12: cost is shown and changing it changes no outcome', () => {
+  it('row 12: lengthShown is shown and changing it changes no outcome', () => {
     const cases = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6']
     const k5 = votesFor(cases, 'grounds-main', ['new side', 'new side', 'new side', 'new side', 'new side', 'old side'])
     const withLength = (length: number): K4Result[] => [
@@ -375,8 +375,8 @@ describe('K7 verdict table', () => {
     ]
     const short = verdict(rule({ Grounds: 'grounds-main' }), withLength(100), k5, selfTest())[0]!
     const long = verdict(rule({ Grounds: 'grounds-main' }), withLength(250), k5, selfTest())[0]!
-    expect(short.cost).toBe(24 * 100)
-    expect(long.cost).toBe(24 * 250)
+    expect(short.lengthShown).toBe(24 * 100)
+    expect(long.lengthShown).toBe(24 * 250)
     expect(short.outcome).toBe('clearly better')
     expect(long.outcome).toBe(short.outcome)
   })
