@@ -474,6 +474,11 @@ describe('the paper table: every type, both languages, with and without an advoc
     expect(xmlFaults.some((fault) => fault.includes('styles complex-script font'))).toBe(true);
   }, 120000);
 
+  it('decodes each escaped attribute text once', () => {
+    expect(attrsOf('<x a="A &amp;lt; B"/>').a).toBe('A &lt; B');
+    expect(attrsOf('<x a="A &amp;amp; B"/>').a).toBe('A &amp; B');
+  });
+
   it('does not treat a typed sentence that ends in a colon as a blank label', () => {
     const base = built[0] as Built;
     for (const line of ['Invented answer ends here:', 'काल्पनिक उत्तर यहाँ समाप्त:']) {
