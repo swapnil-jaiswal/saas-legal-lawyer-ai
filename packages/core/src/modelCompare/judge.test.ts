@@ -139,6 +139,19 @@ describe('K5 blind judge input/output table', () => {
     expect(enQuestions).toEqual(K5_QUESTIONS.map((q) => q.id));
   });
 
+  it('row 9 the prompt carries the case source and the allowed provisions for the law question', () => {
+    const caseWithLaw = {
+      ...CASE_EN,
+      allowedLaw: ['The Invented Municipal Act, 2021 (invented)', 'Rule 7 of the Invented Rules (invented)'],
+    };
+    const lawQuestion = K5_QUESTIONS.find((q) => q.id === 'q4-law')!;
+    const lawReq = buildRequest(caseWithLaw, lawQuestion, OLD_DRAFT, NEW_DRAFT, 'old-new');
+    expect(lawReq.prompt).toContain(CASE_EN.source);
+    for (const law of caseWithLaw.allowedLaw) expect(lawReq.prompt).toContain(law);
+    const factsReq = buildRequest(caseWithLaw, QUESTION, OLD_DRAFT, NEW_DRAFT, 'old-new');
+    expect(factsReq.prompt).toContain(CASE_EN.source);
+  });
+
   // Row 10: no model name, price, key or send function in the folder (test greps the folder)
   it('row 10 price strings with a currency sign are matched by the scan regex', () => {
     const priceLike = /(?:₹|\$|USD|INR)\s*\d|\bprice\s*[:=]|\bcost\s*[:=]|\bper\s+(?:1k|1000|million)\b/i;
