@@ -199,15 +199,17 @@ describe('notice rows on new drafts (paperLayout: 2)', () => {
   })
 
   it('blocks the download when the sender or addressee name is missing', () => {
-    for (const parties of [
-      [party('s1', 'petitioner', 1, ''), party('a1', 'respondent', 2, 'Mirel Tandakar')],
-      [party('s1', 'petitioner', 1, 'Zorvan Quillfeather'), party('a1', 'respondent', 2, '')],
+    for (const one of [
+      { side: 'sender', parties: [party('s1', 'petitioner', 1, ''), party('a1', 'respondent', 2, 'Mirel Tandakar')] },
+      { side: 'addressee', parties: [party('s1', 'petitioner', 1, 'Zorvan Quillfeather'), party('a1', 'respondent', 2, '')] },
     ]) {
-      const m = make('notice_ni_138', { parties })
+      const m = make('notice_ni_138', { parties: one.parties })
       const gate = exportGate({ matter: m, documentId: 'notice_ni_138', template: tpl(), unconfirmed: [],
         citationGate: { allowed: true, blocking: [], unlisted: 0 }, annexures: { items: [], complete: true },
         importPending: false, defects: [] } as never)
+      const item = gate.items.find((x) => x.id === 'details_missing')
       expect(gate.blockedBy).toContain('details_missing')
+      expect(item?.detail).toEqual(['counsel for', one.side])
     }
   })
 
