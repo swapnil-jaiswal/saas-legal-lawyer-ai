@@ -76,7 +76,7 @@ const enterMatter = async (page: Page, world: World, width: number): Promise<voi
   await expect(sheet.getByRole('heading', { name: 'This is what will be sent' })).toBeVisible();
   expect(modelCalls(world, 'extract')).toBe(0);
   await expectNoHorizontalScroll(page, width, 'Preview');
-  await sheet.getByRole('button', { name: 'Confirm and send' }).click();
+  await sheet.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect(sheet).toBeHidden();
   await expect.poll(() => modelCalls(world, 'extract')).toBe(1);
 
@@ -118,7 +118,7 @@ const draftFacts = async (page: Page, world: World): Promise<void> => {
   // Generate makes the preview first: the exact masked body, byte for byte, and nothing is sent until the
   // advocate presses Confirm and send on it.
   expect(modelCalls(world, 'draft_section')).toBe(0);
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect.poll(() => modelCalls(world, 'draft_section')).toBe(1);
   // The answer came back masked; the card shows the real names again, in the browser only.
   await expect(card).toContainText(NAME_A);

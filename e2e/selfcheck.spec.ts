@@ -154,7 +154,7 @@ const enterMatter = async (page: Page, width: number) => {
   await page.getByRole('button', { name: 'Check what will be sent' }).click();
   const sheet = page.getByRole('dialog');
   await expect(sheet.getByRole('heading', { name: 'This is what will be sent' })).toBeVisible();
-  await sheet.getByRole('button', { name: 'Confirm and send' }).click();
+  await sheet.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect(sheet).toBeHidden();
   await openTab(page, 'Entry');
   await openStep(page, 'Check facts and dates');
@@ -193,7 +193,7 @@ const draftFacts = async (page: Page) => {
   const bases = card.getByLabel(en('polish_paper.basis_of_verification'), { exact: true });
   for (const one of await bases.all()) await one.selectOption({ label: en('sections.basis.records') });
   await card.getByRole('button', { name: 'Draft this section' }).click();
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).first().click();
   // The card shows the real names again; the paragraph the model wrote cites the marked passage.
   await expect(card).toContainText(NAME_A);
   // The drafted paragraph starts with no basis; the advocate chooses one for it in the card.

@@ -12,13 +12,13 @@ test('a refused Verification press brings its reason into view (1366px)', async 
   await openStep(page, 'The order and the facts');
   await page.getByLabel('Bare facts').fill(`${NAME_A} was dismissed on 3 March 2026.`);
   await page.getByRole('button', { name: 'Check what will be sent' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirm and send' }).first().click();
   await openStep(page, 'Check facts and dates');
   await page.getByRole('list', { name: 'Facts' }).getByRole('button', { name: 'Confirm' }).first().click();
   await openTab(page, 'Draft');
   await page.getByRole('button', { name: 'Edit sections' }).click();
   await page.getByRole('region', { name: 'Facts', exact: true }).getByRole('button', { name: 'Draft this section' }).click();
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).first().click();
   const button = page.getByRole('region', { name: 'Verification', exact: true })
     .getByRole('button', { name: 'Draft this section' });
   const reason = page.getByRole('alert').filter({ hasText: 'A sworn paragraph has no basis yet' }).first();

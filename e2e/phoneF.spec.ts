@@ -326,7 +326,7 @@ test('item 13 (review 17): no text under 14 px in the open paragraph editor, the
   await expect(sendSheet.getByRole('heading', { name: 'This is what will be sent' })).toBeVisible();
   expect(await smallestText(page, '[role="dialog"]', '.ik-credit-mark'), 'no text under 14 px in the send sheet')
     .toEqual([]);
-  await sendSheet.getByRole('button', { name: 'Confirm and send' }).click();
+  await sendSheet.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect(sendSheet).toBeHidden();
   await expect.poll(() => world.sent.filter((x) => x.path === '/v1/model' && x.body.includes('"task":"extract"')).length)
     .toBe(1);
@@ -351,7 +351,7 @@ test('item 13 (review 17): no text under 14 px in the open paragraph editor, the
   await openTab(page, 'Sections');
   const card = page.getByRole('region', { name: 'Facts', exact: true });
   await card.getByRole('button', { name: 'Draft this section' }).click();
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect.poll(() => world.sent.filter((x) => x.path === '/v1/model' && x.body.includes('"task":"draft_section"')).length)
     .toBe(1);
   await expect(card).toContainText(NAME_A);

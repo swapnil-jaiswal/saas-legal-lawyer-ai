@@ -85,7 +85,7 @@ test('a relay fault alert inside a plain wrapper div prints with the paper', asy
   const editSections = page.getByRole('button', { name: 'Edit sections' });
   if (await editSections.isVisible()) await editSections.click();
   await page.getByRole('button', { name: 'Draft this section', disabled: false }).first().click();
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).first().click();
   const notice = page.locator('[role="alert"]').filter({ hasText: 'The service took too long to answer' });
   await expect(notice).toBeVisible();
   // Back to the reading view, where the paper is in the page beside the alert's plain wrapper div.

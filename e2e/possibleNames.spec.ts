@@ -40,7 +40,7 @@ test('a possible name in the send preview hides on a press and shows again', asy
   const sheet = page.getByRole('dialog');
   await expect(sheet.getByRole('heading', { name: 'This is what will be sent' })).toBeVisible();
   // The single name is asked about first, and nothing is sent while the question is open.
-  const confirm = sheet.getByRole('button', { name: 'Confirm and send' });
+  const confirm = sheet.getByRole('button', { name: 'Confirm and send' }).first();
   await expect(sheet.getByRole('heading', { name: NAME_QUESTION })).toBeVisible();
   await expect(confirm).toBeDisabled();
   await expect(sheet.getByText('Answer the question about names first.')).toBeVisible();
@@ -91,7 +91,7 @@ test('a possible name in the send preview hides on a press and shows again', asy
   await expect(preview.getByRole('button', { name: 'Confirm and send' })).toBeEnabled();
 
   // A single name typed only in the words of a revision is marked the same way, and hidden on a press.
-  await preview.getByRole('button', { name: 'Confirm and send' }).click();
+  await preview.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect(preview).toBeHidden();
   const words = page.getByLabel('Tell Arzi what to change').first();
   await words.fill('Correct the name of the client to Suresh.');

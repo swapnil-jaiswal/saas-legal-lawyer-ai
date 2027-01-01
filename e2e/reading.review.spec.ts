@@ -140,7 +140,7 @@ const openReviewAndConfirm = async (page: Page): Promise<void> => {
   const region = page.getByRole('region', { name: 'What will be sent' });
   await expect(region).toContainText('[[PARTY_1]] filed the suit');
   await expect(region).not.toContainText('Quillfeather');
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).first().click();
 };
 
 // One point per review heading, each with a quote that really is on page 1 of the PDF (the citation one goes out

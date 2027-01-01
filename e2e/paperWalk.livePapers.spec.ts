@@ -360,7 +360,7 @@ const walkEnglish = async (page: Page, world: World, paper: PaperDef, width: num
   await page.getByRole('button', { name: 'Check what will be sent' }).click();
   const sheet = page.getByRole('dialog');
   await expect(sheet.getByRole('heading', { name: 'This is what will be sent' })).toBeVisible();
-  await sheet.getByRole('button', { name: 'Confirm and send' }).click();
+  await sheet.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect(sheet).toBeHidden();
   await expect.poll(() => modelCalls(world, 'extract')).toBe(1);
   await openTab(page, 'Entry');
@@ -383,7 +383,7 @@ const walkEnglish = async (page: Page, world: World, paper: PaperDef, width: num
     await expect(card).toBeVisible();
     await card.getByRole('button', { name: 'Draft this section' }).click();
     await expect(page.getByRole('region', { name: 'What will be sent' })).toBeVisible();
-    await page.getByRole('button', { name: 'Confirm and send' }).click();
+    await page.getByRole('button', { name: 'Confirm and send' }).first().click();
     await expect.poll(() => modelCalls(world, 'draft_section')).toBe(before + 1);
     expect(world.sent.some((s) => s.body.includes(`"sectionId":"${section.key}"`))).toBe(true);
     if (section.basis) {
@@ -547,7 +547,7 @@ const walkHindi = async (page: Page, world: World, paper: PaperDef, width: numbe
   await page.getByRole('button', { name: hi('polish_entry.check_sent') }).click();
   const sheet = page.getByRole('dialog');
   await expect(sheet.getByRole('heading', { name: hi('polish_q5.sheet_title') })).toBeVisible();
-  await sheet.getByRole('button', { name: hi('masking.confirm') }).click();
+  await sheet.getByRole('button', { name: hi('masking.confirm') }).first().click();
   await expect(sheet).toBeHidden();
   await openTabHi(page, 'entry');
   await openStepHi(page, hi('polish_entry.step.facts'));

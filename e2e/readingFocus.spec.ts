@@ -181,7 +181,7 @@ test('a reading result that arrives while the advocate is typing leaves the focu
   await page.getByLabel('Document to read').setInputFiles({ name: 'order.pdf', mimeType: 'application/pdf', buffer: await makePdf() });
   await page.getByRole('button', { name: 'Summary' }).click();
   await page.getByRole('button', { name: 'See what will be sent' }).click();
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).first().click();
 
   const facts = page.getByLabel('Bare facts');
   await facts.focus();

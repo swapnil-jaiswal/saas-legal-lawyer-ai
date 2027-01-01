@@ -130,7 +130,7 @@ const sendFacts = async (page: Page, world: World): Promise<void> => {
   await page.getByRole('button', { name: 'Check what will be sent' }).click();
   const sheet = page.getByRole('dialog');
   await expect(sheet.getByRole('heading', { name: 'This is what will be sent' })).toBeVisible();
-  await sheet.getByRole('button', { name: 'Confirm and send' }).click();
+  await sheet.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect(sheet).toBeHidden();
   await expect.poll(() => modelCalls(world, 'extract')).toBe(1);
 };
@@ -154,7 +154,7 @@ const draftEnglishSections = async (page: Page, world: World): Promise<void> => 
     const card = page.getByRole('region', { name: section.title, exact: true });
     await card.getByRole('button', { name: 'Draft this section' }).click();
     await expect(page.getByRole('region', { name: 'What will be sent' })).toBeVisible();
-    await page.getByRole('button', { name: 'Confirm and send' }).click();
+    await page.getByRole('button', { name: 'Confirm and send' }).first().click();
     await expect.poll(() => modelCalls(world, 'draft_section')).toBe(before + 1);
     expect(world.sent.some((s) => s.body.includes(`"sectionId":"${section.key}"`))).toBe(true);
     if (section.basis) {
@@ -463,7 +463,7 @@ test('the same paper in Hindi prints the Hindi side words and headings and shows
   await page.getByRole('button', { name: hi('polish_entry.check_sent') }).click();
   const sheet = page.getByRole('dialog');
   await expect(sheet.getByRole('heading', { name: hi('polish_q5.sheet_title') })).toBeVisible();
-  await sheet.getByRole('button', { name: hi('masking.confirm') }).click();
+  await sheet.getByRole('button', { name: hi('masking.confirm') }).first().click();
   await expect(sheet).toBeHidden();
   await expect.poll(() => modelCalls(world, 'extract')).toBe(1);
   await openTabHi(page, 'entry');
