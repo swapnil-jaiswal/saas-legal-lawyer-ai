@@ -8,6 +8,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { MatterBodyV1, SectionDraft } from '@arzi/core/matter';
 import { emptyMatter } from '@arzi/core/matterOps';
 import { buildSectionRequest } from '@arzi/core/sections';
+import { buildDocRequest } from '../../app/useDrafting';
 import { renderHindi } from '../../i18n/testing';
 import { SendPreview } from './SendPreview';
 
@@ -175,6 +176,31 @@ describe('SendPreview: Confirm and send at the top from the second section on', 
     const shown = screen.getByLabelText('Body to be sent');
     expect(shown.closest('[hidden]')).toBeNull();
     expect(shown.textContent).toBe(SECOND_SECTION);
+  });
+
+  it('offers the top button for the second section of an injunction application whose context is empty', () => {
+    const m: MatterBodyV1 = { ...emptyMatter(), docTypeId: 'injunction_application',
+      facts: [{ id: 'f1', text: 'The defendant threatens to sell the disputed plot.', source: 'advocate',
+        status: 'confirmed', quote: null, createdAt: '2030-01-01T00:00:00Z' }],
+      sections: { brief_facts: draft('brief_facts' as SectionDraft['sectionId'], 'The plot is jointly held.'),
+        prima_facie_case: draft('prima_facie_case' as SectionDraft['sectionId'], 'There is a strong prima facie case.') } };
+    const json = JSON.stringify(buildDocRequest({ matter: m, matterId: 'd-1', docType: 'injunction_application',
+      sectionId: 'prima_facie_case', instruction: null, requestId: 'r-1', passageText: () => null, today: '2030-03-03' }));
+    expect(JSON.parse(json).context).toEqual([]);
+    setup({ json });
+    expect(confirmButtons()).toHaveLength(2);
+  });
+
+  it('offers the top button for Grounds when Facts is not drafted yet, so its context is empty', () => {
+    const m: MatterBodyV1 = { ...emptyMatter(), bareFacts: 'The order was made on 3 March 2030.',
+      facts: [{ id: 'f1', text: 'The order was made on 3 March 2030.', source: 'bare_facts', status: 'confirmed',
+        quote: null, createdAt: '2030-01-01T00:00:00Z' }],
+      sections: { grounds: draft('grounds', 'The order was made without notice.') } };
+    const json = JSON.stringify(buildSectionRequest({ m, matterId: 'd-1', sectionId: 'grounds', instruction: null,
+      requestId: 'r-1', passageText: () => null, today: '2030-03-03' }));
+    expect(JSON.parse(json).context).toEqual([]);
+    setup({ json });
+    expect(confirmButtons()).toHaveLength(2);
   });
 
   it('reads the top button in Hindi with the words of the bottom one', () => {
