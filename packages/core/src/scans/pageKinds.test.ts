@@ -163,6 +163,8 @@ describe('page kinds in black and white', () => {
         const skewOut = toBlackWhite(straightenPlane(page, deg), turned)
         // A turned page blurs its small letters, so the safe rule may keep it grey; a clean flat page goes black and white.
         expect(flat.unsure, `${W}x${H} text ${deg}`).toBe(false)
+        // The straightening blurs the letters into in-between grey, so the turned page is kept grey by the safe rule.
+        expect(turned.unsure, `${W}x${H} turned text ${deg}`).toBe(true)
         if (!flat.unsure) {
           // The same page of words, turned: the same share of black on it, up to what the straightening blurs.
           const share = (p: GreyPlane): number => p.data.filter((v) => v === 0).length / p.data.length
