@@ -60,10 +60,6 @@ export const scanReport = (facts: ScanPdfFacts): ReportLine[] => {
   if (notes.length > 0) lines.push({ key: notes.length === 1 ? 'scans.report.note_page' : 'scans.report.note_pages', params: { pages: pageRuns(notes) }, met: false })
   if (fields.length > 0) lines.push({ key: fields.length === 1 ? 'scans.report.field_page' : 'scans.report.field_pages', params: { pages: pageRuns(fields) }, met: false })
   const colours = numbered.map((one) => one.page.colour ?? facts.options.colour)
-  const kept = numbered.filter((one) => one.page.keptGrey === true).map((one) => one.number)
-  if (kept.length > 0) {
-    lines.push({ key: kept.length === 1 ? 'scans.report.kept_grey_page' : 'scans.report.kept_grey_pages', params: { pages: pageRuns(kept) }, met: null })
-  }
   const anyGrey = colours.some((colour) => colour === 'grey')
   const anyBw = colours.some((colour) => colour === 'black_white')
   const colour = anyGrey && anyBw ? 'colour_mixed' : anyGrey ? 'colour_grey' : 'colour_bw'

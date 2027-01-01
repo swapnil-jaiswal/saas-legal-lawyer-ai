@@ -85,8 +85,6 @@ export interface PageFacts {
   undrawnField?: boolean
   /** The colour this page was saved in. */
   colour?: ScanColour
-  /** The page was chosen black and white, but a dark edge shadow could not be told from a solid mark, so it is kept grey. */
-  keptGrey?: boolean
   /** True when the size limit made this page's grey picture lower in quality. */
   loweredQuality?: boolean
 }

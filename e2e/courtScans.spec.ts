@@ -237,10 +237,10 @@ test.describe('prepare scans for filing', () => {
     const made = await pagesOf(await download(page));
     expect(made).toHaveLength(5);
     expect([made[0]!.width, made[0]!.height]).toEqual([2550, 4200]);
-    // The photo has a shadow, so it stays grey and the report names it. The clean scans are black and white.
+    // Page 1 was not chosen black and white, so it stays grey by default. The pages chosen by hand are black and white.
     expect(made.map((one) => one.grey)).toEqual([true, false, false, false, false]);
-    await expect(page.getByText(en('scans.report.photo_page', { pages: '1' }))).toBeVisible();
     await expect(page.getByText(en('scans.report.colour_mixed'))).toBeVisible();
+    await expect(page.getByText('is kept in grey')).toHaveCount(0);
     // A small scan is not blown up.
     for (const [at, what] of [[1, 'JPEG 2000'], [2, 'fax G4'], [3, 'JBIG2']] as const) {
       expect([made[at]!.width, made[at]!.height], what).toEqual([425, 700]);
@@ -295,9 +295,11 @@ test.describe('prepare scans for filing', () => {
     await openTool(page);
     await addFiles(page);
     await check(page, 390, 'the pages', 'phone-1-pages');
+    await check(page, 375, 'the pages', 'phone-1-pages-375');
     await page.getByRole('button', { name: en('scans.make') }).click();
     await expect(page.getByRole('button', { name: en('scans.download') })).toBeVisible({ timeout: 60_000 });
     await check(page, 390, 'the finished PDF', 'phone-2-finished');
+    await check(page, 375, 'the finished PDF', 'phone-2-finished-375');
     await page.getByRole('button', { name: en('scans.close'), exact: true }).click();
     await page.getByRole('button', { name: en('scans.close_yes') }).click();
     await expect(panelOf(page)).toHaveCount(0);
@@ -314,10 +316,13 @@ test.describe('prepare scans for filing', () => {
     const firstCard = panelOf(page).getByTestId('scan-page').first();
     await firstCard.getByLabel(hi('scans.colour_bw')).check();
     await expect(firstCard.getByTestId('scan-kept-grey')).toContainText(hi('scans.kept_grey_warning'));
+    await check(page, 390, 'the pages in Hindi with the warning line', 'phone-1b-pages-hi');
+    await check(page, 375, 'the pages in Hindi with the warning line', 'phone-1b-pages-hi-375');
     await firstCard.getByLabel(hi('scans.colour_grey')).check();
     await expect(firstCard.getByTestId('scan-kept-grey')).toHaveCount(0);
     await page.getByRole('button', { name: hi('scans.make') }).click();
     await expect(page.getByRole('button', { name: hi('scans.download') })).toBeVisible({ timeout: 60_000 });
     await check(page, 390, 'the finished PDF in Hindi', 'phone-3-hindi');
+    await check(page, 375, 'the finished PDF in Hindi', 'phone-3-hindi-375');
   });
 });

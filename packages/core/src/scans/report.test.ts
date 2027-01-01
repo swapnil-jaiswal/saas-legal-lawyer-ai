@@ -149,21 +149,6 @@ describe('a file pressed lower to fit the limit', () => {
   })
 })
 
-describe('a page kept grey because its dark edge shadow could not be told from a solid mark', () => {
-  it('names one page, and several', () => {
-    const one = line(facts([page(300), page(300, false, { colour: 'grey', keptGrey: true })]), 'scans.report.kept_grey_page')
-    expect(one).toEqual({ key: 'scans.report.kept_grey_page', params: { pages: '2' }, met: null })
-    const many = line(facts([page(300, false, { keptGrey: true }), page(300, false, { keptGrey: true })]), 'scans.report.kept_grey_pages')
-    expect(many?.params).toEqual({ pages: '1-2' })
-    expect(scanReport(facts([page(300)])).some((one0) => one0.key.includes('kept_grey'))).toBe(false)
-    for (const lang of ['en', 'hi'] as const) {
-      const words = translate(lang, one!.key, one!.params)
-      expect(words).not.toContain(one!.key)
-      expect(words).not.toMatch(/[{}]/)
-    }
-  })
-})
-
 describe('no kept-grey report rule is left', () => {
   it('ignores an old keptGrey field on a page fact and names no page as kept in grey', () => {
     const legacy = { ...page(300), keptGrey: true } as unknown as PageFacts
