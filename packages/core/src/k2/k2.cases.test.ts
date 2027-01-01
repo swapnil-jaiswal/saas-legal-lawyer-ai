@@ -83,6 +83,12 @@ describe('K2 cases (1.62.0)', () => {
     }
   });
 
+  it('matches the open date entries to every line that states a date is missing in the first case', () => {
+    const item = K2_CASES.find((entry) => entry.id === 'k2-01-writ-stay')!;
+    const missing = item.source.split('\n').filter((line) => /\bdate\b/i.test(line) && /(not mentioned|not stated|not given|does not (state|mention|give|bear)|silent on|without any date|no date|missing)/i.test(line));
+    expect(missing).toEqual(item.key.openDates.map((entry) => entry.from));
+  });
+
   it('proves every key from sentence is a substring of its source', () => {
     for (const { item, entry } of allEntries()) {
       expect(entry.from.length, `${item.id}/${entry.id}`).toBeGreaterThan(10);
