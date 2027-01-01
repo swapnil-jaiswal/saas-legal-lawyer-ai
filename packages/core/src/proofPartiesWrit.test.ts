@@ -364,6 +364,15 @@ describe('earlier petition rows on new drafts (paperLayout: 2)', () => {
     expect(ok ? 'ok' : `wanted: no conflict, none_filed statement and answer printed; printed: warnings ${JSON.stringify(conflicts)} texts ${JSON.stringify(printed)}`).toBe('ok')
   })
 
+  it('builds the petition fixture with no other export blocker beside the earlier-petition row', () => {
+    const m = petitionMatter({ interview: [answer()] })
+    const gate = exportGate({
+      matter: m, template: tpl(), unconfirmed: [], citationGate: { allowed: true, blocking: [], unlisted: 0 },
+      annexures: { items: [], complete: true }, importPending: false, defects: [],
+    } as never)
+    expect(gate.blockedBy).toEqual([])
+  })
+
   it.fails('OPEN: warns about an unanswered earlier petition choice when an interview answer is written (wanted warn unset; printed pass)', () => {
     const m = petitionMatter({ interview: [answer()] })
     const gate = exportGate({
