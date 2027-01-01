@@ -1,8 +1,7 @@
 // T9 no-result-says-why: every tool is given a no-result input and the screen must show a message that
 // says why, in English and Hindi. Tests only: no app file is changed.
-import { cleanup, render } from '@testing-library/react'
+import { cleanup } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
-import { UiLangContext } from '../i18n/language'
 import { translate } from '@arzi/core/i18n'
 import type { T } from '../contractNext'
 import { NO_RESULT_TOOLS } from './noResultTools'
