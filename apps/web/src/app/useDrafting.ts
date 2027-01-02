@@ -1658,7 +1658,11 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
 
   const confirmDraftAll = useCallback((): void => {
     const b = batchRef.current;
-    if (b === null || b.phase !== 'preview' || running.current) return;
+    if (b === null || b.phase !== 'preview') return;
+    if (running.current) {
+      setError(extractingRef.current ? t(WAIT_FOR_EXTRACTION) : t(WAIT_TO_SEND));
+      return;
+    }
     if (b.items.some((item) => item.check && b.ticks.get(item.sectionId) !== batchBodyKey(item.json))) return;
     const held = papersHold();
     if (held !== null) { setError(held); return; }
@@ -1753,7 +1757,9 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     pausedFor.current = null;
     pausedRebuild.current = null;
     // Cancel during the pause closes the run and the panel, even while the paused section's own send is on its way.
-    if (!running.current || batchRef.current?.phase === 'paused') {
+    // A cancelled send still on its way is detached from the plan opened after it, so Cancel closes that plan too.
+    const detachedSend = ownSendRef.current?.cancelled === true && ownSendRef.current.batch !== batchRef.current;
+    if (!running.current || batchRef.current?.phase === 'paused' || detachedSend) {
       batchRef.current = null;
       setDraftAll(IDLE_DRAFT_ALL);
     }

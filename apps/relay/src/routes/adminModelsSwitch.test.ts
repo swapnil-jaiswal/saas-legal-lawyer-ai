@@ -369,4 +369,58 @@ describe('models switch paths', () => {
     for (const [value, on] of [['true', true], ['1', true], [undefined, false], ['false', false], ['', false], ['on', false]] as const)
       expect(modelsSwitchOn({ MODELS_SWITCH_ON: value } as never)).toBe(on)
   })
+
+  const recordWith = (groups: Record<string, unknown>, previous: Record<string, unknown>) => JSON.stringify({
+    v: 1, rev: 2, versions: { 'model-old-a': oldEntry }, groups, previous,
+  })
+
+  it('Go back: another group\'s live prompt cannot be read, own group\'s readable -> applied (fx295 row 1)', async () => {
+    const { laterLedger, store } = fakeLedger({ 'admin:modelsRecord': recordWith(
+      { change: { version: 'model-old-a', level: 'high' }, support: { version: 'model-old-a', level: null } },
+      { change: { version: 'model-old-a', level: null, entry: oldEntry } },
+    ) })
+    const prompts = memoryKv({
+      'prompt:system.common': promptRecord('light'), 'prompt:extract': promptRecord('light'),
+      'prompt:revise': promptRecord('light'), 'prompt:support_check': '{not json',
+    })
+    const res = await call('back', { group: 'change', rev: 2 }, depsOf(laterLedger, vi.fn() as unknown as typeof fetch),
+      envOf({ ARZI_PROMPTS: prompts }))
+    expect(await res.json()).toEqual({ applied: true, rev: 3 })
+    const saved = JSON.parse(store.get('admin:modelsRecord') as string) as {
+      groups: Record<string, unknown> }
+    expect(saved.groups.change).toEqual({ version: 'model-old-a', level: null })
+    expect(saved.groups.support).toEqual({ version: 'model-old-a', level: null })
+  })
+
+  it('Go back: both groups on High with live prompts at 2,000 -> applied for each (fx295 row 2)', async () => {
+    const { laterLedger, store } = fakeLedger({ 'admin:modelsRecord': recordWith(
+      { facts: { version: 'model-old-a', level: 'high' }, change: { version: 'model-old-a', level: 'high' } },
+      { facts: { version: 'model-old-a', level: null, entry: oldEntry },
+        change: { version: 'model-old-a', level: null, entry: oldEntry } },
+    ) })
+    const deps = depsOf(laterLedger, vi.fn() as unknown as typeof fetch)
+    expect(await (await call('back', { group: 'facts', rev: 2 }, deps)).json()).toEqual({ applied: true, rev: 3 })
+    expect(await (await call('back', { group: 'change', rev: 3 }, deps)).json()).toEqual({ applied: true, rev: 4 })
+    const saved = JSON.parse(store.get('admin:modelsRecord') as string) as {
+      groups: Record<string, { version: string; level: string | null }> }
+    expect(saved.groups.facts).toEqual({ version: 'model-old-a', level: null })
+    expect(saved.groups.change).toEqual({ version: 'model-old-a', level: null })
+  })
+
+  it('Go back: the own group\'s live prompt cannot be read -> applied (fx295 row 4)', async () => {
+    const { laterLedger, store } = fakeLedger({ 'admin:modelsRecord': recordWith(
+      { facts: { version: 'model-old-a', level: null } },
+      { facts: { version: 'model-old-a', level: 'high', entry: oldEntry } },
+    ) })
+    const prompts = memoryKv({
+      'prompt:system.common': promptRecord('light'), 'prompt:extract': '{not json',
+      'prompt:revise': promptRecord('light'), 'prompt:support_check': promptRecord('light'),
+    })
+    const res = await call('back', { group: 'facts', rev: 2 }, depsOf(laterLedger, vi.fn() as unknown as typeof fetch),
+      envOf({ ARZI_PROMPTS: prompts }))
+    expect(await res.json()).toEqual({ applied: true, rev: 3 })
+    const saved = JSON.parse(store.get('admin:modelsRecord') as string) as {
+      groups: Record<string, unknown> }
+    expect(saved.groups.facts).toEqual({ version: 'model-old-a', level: 'high' })
+  })
 })

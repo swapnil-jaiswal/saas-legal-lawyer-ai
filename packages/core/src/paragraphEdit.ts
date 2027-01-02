@@ -39,6 +39,8 @@ export interface ParagraphSnapshot {
   after?: { status: SectionDraft['status']; staleBecause: string | null; fingerprint: string };
   /** The revision's stamp before a hand change of a rule clause, so Undo puts that stamp back. */
   promptVersion?: string | null;
+  /** The stamp the hand change wrote: Undo puts `promptVersion` back only while this one is still in force. */
+  promptVersionWrote?: string;
 }
 
 // The words are compared character by character after one clean-up, the same on both texts:
@@ -350,7 +352,8 @@ export const editParagraph = (m: MatterBodyV1, input: ParagraphEditInput): Parag
       ok: true,
       matter: next,
       before: { ...snapshotOf(paragraph, draft),
-        ...(stamp === undefined ? {} : { promptVersion: revision.promptVersion ?? null }),
+        ...(stamp === undefined ? {} : { promptVersion: revision.promptVersion ?? null,
+          promptVersionWrote: stamp.value }),
         after: afterSnapshotOf(next, input.sectionId) },
     };
   }
@@ -373,7 +376,8 @@ export const editParagraph = (m: MatterBodyV1, input: ParagraphEditInput): Parag
   const before: ParagraphSnapshot = {
     ...snapshotOf(paragraph, draft),
     added: later.map((part) => ({ id: part.id, text: part.text })),
-    ...(stamp === undefined ? {} : { promptVersion: revision.promptVersion ?? null }),
+    ...(stamp === undefined ? {} : { promptVersion: revision.promptVersion ?? null,
+      promptVersionWrote: stamp.value }),
     after: afterSnapshotOf(next, input.sectionId),
   };
   return { ok: true, matter: next, before };
@@ -419,10 +423,28 @@ export const undoEdit = (m: MatterBodyV1, sectionId: SectionId, paragraphId: str
         : { status: 'drafted', staleBecause: null };
     }
   }
+  // The former stamp comes back only while the stamp the change wrote is still in force and the words in force
+  // are those the change left. In doubt (another edit since, a saved snapshot without the stamp it wrote) the stop
+  // must not end: a stamp that differs from the present sources is kept so review stays on.
+  let restoredStamp: { value: string | null } | undefined;
+  if (before.promptVersion !== undefined) {
+    const inForce = revision.promptVersion ?? null;
+    const former = before.promptVersion;
+    const wrote = before.promptVersionWrote;
+    const unchangedSince = before.after !== undefined
+      && sectionFingerprint(m, sectionId) === before.after.fingerprint;
+    if (wrote !== undefined && inForce === wrote && unchangedSince) {
+      restoredStamp = { value: former };
+    } else {
+      const definition = sectionId === 'verification' ? definitionFor('petition') : null;
+      const present = definition === null ? undefined : verificationRulePromptVersion(m, definition);
+      if (inForce === present && former !== present) restoredStamp = { value: former };
+    }
+  }
   return withRuleVerificationReview(withParagraphs(m, draft, revision, (paragraphs) => paragraphs
     .filter((candidate) => candidate.id === paragraphId || addedText.get(candidate.id) !== candidate.text)
     .map((candidate) => candidate.id === paragraphId ? restored : candidate), kept,
-  before.promptVersion === undefined ? undefined : { value: before.promptVersion }));
+  restoredStamp));
 };
 
 /**

@@ -3,8 +3,10 @@
 // with its audit row and done record in one writes map, so the Durable Object stores them in one transaction. The
 // session gate, the done lookup and the rate check run in ledgerAdminLater.ts before this file's checks.
 // Before anything is stored, the NEXT record is laid over the settings (withModelsRecord) and resolveModel is run
-// for every live prompt record of the group with a made-up key text: a choice resolveModel would refuse is refused
-// here with not_usable, so a saved setting can never stop drafting. Pure: no clock, no I/O (the caller passes nowMs).
+// for the live prompt records with a made-up key text: a choice resolveModel would refuse is refused here with
+// not_usable, so a saved setting can never stop drafting. Set and switch check every group the next record holds;
+// Go back is the way out of trouble, so it checks only its own group's prompts, and only the readable ones.
+// Pure: no clock, no I/O (the caller passes nowMs).
 // M4a adds the test passes store (`admin:modelsTests`, newest 20) and the two acts that use them: switchModelGroup
 // (the rules of modelSwitchRules.checkModelSwitch, then the same write as setModelGroup) and backModelGroup (restores
 // the group's previous choice; no test, no reason). setModelGroup itself is unchanged and has no route.
@@ -188,8 +190,10 @@ function validGroupChange(act: GroupChangeAct): boolean {
 /**
  * One atomic ledger step: checks the expected rev, builds the next record (rev + 1; the old choice of this group
  * moves to previous; version entries that neither groups nor previous use are dropped), lays it over the settings
- * with withModelsRecord and runs resolveModel for every given live prompt record of the group, then writes the
- * stored record text, the audit row and the done record into `writes`. A refusal returns an empty writes map.
+ * with withModelsRecord and runs resolveModel for the given live prompt records, then writes the stored record
+ * text, the audit row and the done record into `writes`. A refusal returns an empty writes map.
+ * - set and switch check every group the next record holds; an unreadable live prompt (of any group) is refused.
+ * - Go back checks only its own group's prompts, and only the readable ones (an unreadable one is not refused).
  * - no stored record: treated as rev 0 with no groups; another rev is refused changed.
  * - a stored record parseModelsRecord refuses (damaged): replaced, rev check skipped, its text never audited.
  * - any refusal of resolveModel (or a record the settings cannot lay over): not_usable.
@@ -257,10 +261,13 @@ function writeGroupChoice(
     isPlainObject(settings.legacy) ? settings.legacy as Extract<AdminLaterAct, { act: 'setModelGroup' }>['settings']['legacy'] : null,
   )
   if (laid.damaged || laid.source !== 'panel' || laid.models === null) return refused('not_usable')
-  if (act.promptsUnreadable === true) return refused('not_usable')
+  // Go back is the way out of trouble: it checks only its own group's readable prompts, never another group's.
+  const ownGroupOnly = auditAction === 'back-model-group'
+  if (act.promptsUnreadable === true && !ownGroupOnly) return refused('not_usable')
   for (const prompt of act.prompts) {
     const promptGroup = GROUP_NAMES.find((name) => GROUP_TASKS[name].includes(prompt.task as ModelTaskName))
     if (promptGroup === undefined || nextRecord.groups[promptGroup] === undefined) continue
+    if (ownGroupOnly && promptGroup !== group) continue
     const resolved = resolveModel({
       models: laid.models,
       task: prompt.task as ModelTaskName,
