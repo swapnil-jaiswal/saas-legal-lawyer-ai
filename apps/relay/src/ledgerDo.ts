@@ -37,6 +37,7 @@ import { applyReadingEstimateOp, isReadingEstimateOp, readingEstimateReadKeys } 
 import { adminKeys, applyAdminOp } from './ledgerAdmin'
 import { sweepAdmin } from './ledgerAdminGate'
 import { adminLaterKeys, applyAdminLaterOp } from './ledgerAdminLater'
+import { MODELS_RECORD_KEY } from './ledgerModelsRecord'
 import { periodHistPrefix, periodHistoryListNeeded } from './ledgerAdminPeriod'
 import { readTextLimited } from './http'
 import { sweepTally } from './admin/tally'
@@ -314,6 +315,15 @@ export class UsageLedgerDO {
         return json({ result }, 200)
       } catch (error) {
         if (error instanceof RangeError) return json({ error: 'bad_request' }, 400)
+        return json({ error: 'storage_unreadable' }, 500)
+      }
+    }
+    // Piece M2c: the stored model settings record text, one key read, nothing written.
+    if (typeof (raw as { op?: unknown }).op === 'string' && (raw as { op: string }).op === 'getModelsRecord') {
+      try {
+        const stored = await this.storage.get(MODELS_RECORD_KEY)
+        return json({ result: typeof stored === 'string' ? stored : null }, 200)
+      } catch {
         return json({ error: 'storage_unreadable' }, 500)
       }
     }
@@ -607,8 +617,14 @@ export const createDoLedger: CreateDoLedger = (ns) => {
           ...(call.answeredModel === undefined ? {} : { answeredModel: call.answeredModel }) }) }).then(() => undefined),
     release: (reservation) => post<null>({ op: 'release', reservation }).then(() => undefined),
     totalSpend: (month) => post<number>({ op: 'totalSpend', month }),
+    // Piece M2c: the stored model settings record text (`admin:modelsRecord`), one read-only op.
+    getModelsRecord: () => post<string | null>({ op: 'getModelsRecord' }),
   }
 }
+
+/** Piece M2c: one read of the stored model settings record text, for callers holding the ledger namespace. */
+export const readModelsRecordFrom = (ns: DurableObjectNamespace | undefined): Promise<string | null> =>
+  ns === undefined ? Promise.resolve(null) : createDoLedger(ns).getModelsRecord!()
 
 /**
  * The document ledger over the same single instance: one queue, one month spend, one summaryReview counter. Same

@@ -286,6 +286,8 @@ const withRuleVerificationReview = (m: MatterBodyV1): MatterBodyV1 => {
   const draft = m.sections.verification;
   if (draft === undefined) return m;
   const definition = definitionFor('petition');
+  // A mark is never lifted here: the status it replaced is not stored, so lifting it could call an unapproved
+  // verification approved. The advocate approves it again with one click.
   if (definition === null || !verificationRuleNeedsReview(m, definition)) return m;
   const marked = withReason(draft, VERIFICATION_SOURCE_CHANGED_REASON);
   return marked === draft ? m : { ...m, sections: { ...m.sections, verification: marked } };
@@ -392,9 +394,9 @@ export const undoEdit = (m: MatterBodyV1, sectionId: SectionId, paragraphId: str
         : { status: 'drafted', staleBecause: null };
     }
   }
-  return withParagraphs(m, draft, revision, (paragraphs) => paragraphs
+  return withRuleVerificationReview(withParagraphs(m, draft, revision, (paragraphs) => paragraphs
     .filter((candidate) => candidate.id === paragraphId || addedText.get(candidate.id) !== candidate.text)
-    .map((candidate) => candidate.id === paragraphId ? restored : candidate), kept);
+    .map((candidate) => candidate.id === paragraphId ? restored : candidate), kept));
 };
 
 /**

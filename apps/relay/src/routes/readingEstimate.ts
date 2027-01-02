@@ -23,8 +23,10 @@ import { READING_PROMPTS } from '../signaturesReading'
 import { readingTool } from '../upstream/readingSchema'
 import { resolveModel } from '../modelsConfig'
 import { notConfiguredMessage } from '../signaturesProvider'
-import type { ModelsConfig, ProviderRouteDeps } from '../signaturesProvider'
+import type { ProviderRouteDeps } from '../signaturesProvider'
 import { createReadingEstimateLedger } from '../ledgerReadingEstimate'
+import { readModelsRecordFrom } from '../ledgerDo'
+import { layModels, readRecord } from './laidModels'
 
 export interface ReadingEstimateRouteDeps extends RouteDepsBase, ProviderRouteDeps {
   prompts: PromptStore; prices: Prices | null; config: ModelConfig | null
@@ -58,8 +60,6 @@ const legacySettings = (config: ModelConfig | null, prices: Prices | null, apiKe
   config === null || prices === null || apiKey === undefined || apiKey === ''
     ? null
     : { config, prices }
-
-type Choice = { kind: 'models'; models: ModelsConfig } | { kind: 'legacy'; settings: LegacySettings }
 
 /**
  * M3: an optional planned part count and total byte count from the browser, the parts it really planned (a Hindi
@@ -143,10 +143,12 @@ export const handleReadingEstimate: HandleReadingEstimate = async (req, env, dep
 
   const models = deps.models ?? null
   const legacy = models === null ? legacySettings(deps.config, deps.prices, env.ANTHROPIC_API_KEY) : null
-  const chosen: Choice | null = models !== null
-    ? { kind: 'models', models }
-    : legacy !== null ? { kind: 'legacy', settings: legacy } : null
-  if (chosen === null) return fail(deps, 'not_configured', MESSAGES.notConfigured)
+  if (models === null && legacy === null) return fail(deps, 'not_configured', MESSAGES.notConfigured)
+
+  // M2c: the stored record text is read once after the sign-in, started beside the prompt reads so it adds no
+  // waiting. A failed read is the settings file and one neutral line; the same layModels as the reading call gives
+  // the same price.
+  const recordRead = readRecord({ getModelsRecord: () => readModelsRecordFrom(env.USAGE_LEDGER) })
 
   const task: 'reading_summary' | 'reading_review' = request.purpose === 'review'
     ? 'reading_review' : 'reading_summary'
@@ -154,8 +156,7 @@ export const handleReadingEstimate: HandleReadingEstimate = async (req, env, dep
   let common: PromptRecord | null
   let prompt: PromptRecord | null
   try {
-    common = await deps.prompts.get('system.common')
-    prompt = await deps.prompts.get(promptName as PromptName)
+    ;[common, prompt] = await Promise.all([deps.prompts.get('system.common'), deps.prompts.get(promptName as PromptName)])
   } catch {
     return fail(deps, 'not_configured', MESSAGES.notConfigured)
   }
@@ -166,13 +167,15 @@ export const handleReadingEstimate: HandleReadingEstimate = async (req, env, dep
   let price: ModelPrice
   let maxInputTokens: number
   let maxOutputTokens: number
-  if (chosen.kind === 'models') {
+  const laid = layModels(models, deps.prices, deps.config, await recordRead)
+  if (laid.usesModels(task)) {
+    if (laid.models === null) return fail(deps, 'not_configured', MESSAGES.notConfigured)
     const resolved = resolveModel({
-      models: chosen.models,
+      models: laid.models,
       task,
       tier: prompt.tier,
       promptMaxOutputTokens: prompt.maxOutputTokens,
-      prices: deps.prices,
+      prices: laid.prices,
       keys: { ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY, OPENAI_API_KEY: env.OPENAI_API_KEY },
     })
     if (!resolved.ok) return fail(deps, 'not_configured', notConfiguredMessage(resolved.setting))
@@ -180,7 +183,8 @@ export const handleReadingEstimate: HandleReadingEstimate = async (req, env, dep
     maxInputTokens = resolved.target.maxInputTokens
     maxOutputTokens = resolved.target.maxOutputTokens
   } else {
-    const { config, prices } = chosen.settings
+    if (legacy === null) return fail(deps, 'not_configured', MESSAGES.notConfigured)
+    const { config, prices } = legacy
     const model = prompt.tier === 'drafting' ? config.drafting : config.light
     const chosenPrice = prices.models[model]
     const ceiling = config.maxInputTokens[model]

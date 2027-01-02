@@ -1,6 +1,6 @@
 // The live Draft all controller of the open drafting hook, read by the Sections screen. The workspace hands the
 // screen no draft-all props, so the screen reads this module store instead.
-import type { ModelSectionId } from '@arzi/core/matter';
+import type { DocumentId, ModelSectionId } from '@arzi/core/matter';
 
 /** One request of the Draft all preview list: the words as built now, and the plain note of what is still missing. */
 export interface DraftAllItem {
@@ -67,7 +67,8 @@ export const setDraftAll = (next: DraftAllView): void => {
 
 /** What the panel's buttons ask of the live hook. */
 export interface DraftAllControl {
-  start(): void;
+  /** Plans the sections of this document (the tab pressed on); none given plans the draft's own type. */
+  start(document?: DocumentId): void;
   stop(): void;
   goOn(): void;
   cancel(): void;
@@ -94,7 +95,7 @@ export const registerDraftAll = (next: DraftAllControl): (() => boolean) => {
 };
 
 export const draftAllActions = {
-  start(): void { control?.start(); },
+  start(document?: DocumentId): void { control?.start(document); },
   stop(): void { control?.stop(); },
   goOn(): void { control?.goOn(); },
   cancel(): void { control?.cancel(); },

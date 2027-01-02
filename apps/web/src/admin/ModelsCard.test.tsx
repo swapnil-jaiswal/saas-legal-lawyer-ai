@@ -55,4 +55,22 @@ describe('ModelsCard', () => {
     render(<ModelsCard answer={{ ...EXAMPLE, otherModels: [] }} />);
     expect(screen.queryByText('Used this month with another model')).toBeNull();
   });
+
+  it('shows the panel words when the settings come from the panel', () => {
+    render(<ModelsCard answer={{ ...EXAMPLE, source: 'panel' }} />);
+    expect(screen.getByText('These settings come from this panel.')).toBeTruthy();
+    expect(screen.queryByText("These settings come from the server's settings file.")).toBeNull();
+  });
+
+  it('shows the red damaged line when the saved settings cannot be read', () => {
+    render(<ModelsCard answer={{ ...EXAMPLE, source: 'damaged' }} />);
+    const line = screen.getByText("The saved settings can't be read. Arzi uses the server's settings file.");
+    expect(line).toBeTruthy();
+    expect(line.className).toContain('admin-models__note--damaged');
+  });
+
+  it('an unknown source still reads as the settings-file words', () => {
+    render(<ModelsCard answer={{ ...EXAMPLE, source: 'something_else' }} />);
+    expect(screen.getByText("These settings come from the server's settings file.")).toBeTruthy();
+  });
 });

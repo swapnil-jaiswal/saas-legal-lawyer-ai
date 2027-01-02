@@ -108,7 +108,13 @@ export type AdminAct =
 /** limit_below_used / limit_above_max (set-limit, 409 bonus_cap_reached) and confirm_needed (set-limit ik above the
  *  owner's amount without the second confirmation, 400 bad_request) are piece S4's reasons. */
 export type AdminRefused = { ok: false; reason: 'no_session' | 'rate_limited' | 'bonus_cap_reached' | 'bad_request'
-  | 'limit_below_used' | 'limit_above_max' | 'confirm_needed' | 'allowance_changed' }
+  | 'limit_below_used' | 'limit_above_max' | 'confirm_needed' | 'allowance_changed'
+  // set-model-group (piece M2b): the stored rev is no longer the expected one; resolveModel would refuse the next
+  // record for a live prompt of its group.
+  | 'changed' | 'not_usable'
+  // M4b: the switch rules' refusal names (ModelSwitchRefusal, packages/core/src/limits.ts) travel in the same shape.
+  | 'needs_test' | 'needs_reason' | 'needs_verdict' | 'drafting_locked' | 'bad_price' | 'check_price'
+  | 'nothing_before' | 'stopped' | 'not_offered' | 'test_limit' }
 /** pinnedNow (fix round AF5, ARV3 M1): true only on the ok answer of the request where the DO itself wrote
  *  adminOwner:<email>. The route mirrors the pin to KV only on that answer, so a later owner delete or re-pin is
  *  never overwritten. Absent on every other ok answer. */

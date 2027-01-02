@@ -506,12 +506,26 @@ export interface AdminModelsOther {
   microUsd: number
   answeredModel: string | null
 }
+/** Where the models rows came from: the settings file, the stored panel record, or a damaged record (settings
+ *  rows shown). Any other word from a newer server is kept and read as the settings file by the screen. */
+export type AdminModelsSource = 'settings_file' | 'panel' | 'damaged' | (string & {});
+/** M4b: the facts the AI version screen still lacks, per group: present prices (null when none), level, whether a
+ *  previous choice exists, and the record's rev (0 when none). One optional field so an older page still reads the
+ *  answer (its parser ignores unknown keys). */
+export interface AdminModelsSwitchFact {
+  prices: ModelSwitchPrices | null
+  level: string | null
+  hasPrevious: boolean
+  rev: number
+}
+export type AdminModelsSwitchFacts = Partial<Record<ModelSwitchGroup, AdminModelsSwitchFact>>
 /** `POST /v1/admin/models` `{}` answer (piece M1). */
 export interface AdminModelsResponse {
   month: string
-  source: 'settings_file'
+  source: AdminModelsSource
   rows: AdminModelsRow[]
   otherModels: AdminModelsOther[]
+  switching?: AdminModelsSwitchFacts
 }
 const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 0
 const isTextOrNull = (v: unknown): v is string | null => v === null || isText(v)
@@ -519,7 +533,7 @@ const isWholeOrNull = (v: unknown): v is number | null => v === null || isWhole(
 /** Parses `POST /v1/admin/models` answers: exact types, unknown extra keys ignored (docs/RELEASES.md, Answer
  *  parsers). Anything damaged is null, never a throw. */
 export function parseAdminModelsResponse(raw: unknown): AdminModelsResponse | null {
-  if (!isObj(raw) || !isText(raw.month) || raw.source !== 'settings_file') return null
+  if (!isObj(raw) || !isText(raw.month) || !isText(raw.source)) return null
   if (!isDenseArray(raw.rows) || !isDenseArray(raw.otherModels)) return null
   const rows: AdminModelsRow[] = []
   for (let i = 0; i < raw.rows.length; i += 1) {
@@ -541,8 +555,129 @@ export function parseAdminModelsResponse(raw: unknown): AdminModelsResponse | nu
       fn: row.fn, model: row.model, calls: row.calls, microUsd: row.microUsd, answeredModel: row.answeredModel,
     })
   }
-  return { month: raw.month, source: 'settings_file', rows, otherModels }
+  const switching = parseAdminModelsSwitchFacts((raw as { switching?: unknown }).switching)
+  if (switching === null) return null
+  return { month: raw.month, source: raw.source, rows, otherModels, ...(switching === undefined ? {} : { switching }) }
 }
+const SWITCH_GROUPS: readonly string[] = ['draft', 'facts', 'change', 'support', 'read']
+const isPosNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0
+const parseSwitchPrices = (v: unknown): ModelSwitchPrices | null => {
+  if (!isObj(v)) return null
+  if (!isPosNum(v.inputPerMillionUsd) || !isPosNum(v.outputPerMillionUsd)) return null
+  if (v.cacheReadPerMillionUsd !== null && !isPosNum(v.cacheReadPerMillionUsd)) return null
+  if (v.cacheWritePerMillionUsd !== null && !isPosNum(v.cacheWritePerMillionUsd)) return null
+  return { inputPerMillionUsd: v.inputPerMillionUsd, outputPerMillionUsd: v.outputPerMillionUsd,
+    cacheReadPerMillionUsd: v.cacheReadPerMillionUsd as number | null,
+    cacheWritePerMillionUsd: v.cacheWritePerMillionUsd as number | null }
+}
+/** undefined: absent (old server); null: damaged. */
+function parseAdminModelsSwitchFacts(raw: unknown): AdminModelsSwitchFacts | undefined | null {
+  if (raw === undefined) return undefined
+  if (!isObj(raw)) return null
+  const out: AdminModelsSwitchFacts = {}
+  for (const [key, value] of Object.entries(raw)) {
+    if (!SWITCH_GROUPS.includes(key) || !isObj(value)) return null
+    const prices = value.prices === null ? null : parseSwitchPrices(value.prices)
+    if (value.prices !== null && prices === null) return null
+    if (value.level !== null && typeof value.level !== 'string') return null
+    if (typeof value.hasPrevious !== 'boolean' || !isWhole(value.rev)) return null
+    out[key as ModelSwitchGroup] = { prices, level: value.level as string | null, hasPrevious: value.hasPrevious, rev: value.rev }
+  }
+  return out
+}
+
+/** `POST /v1/admin/models-list` body (piece M3c): check false when the page opens, true for "Check now". */
+export interface AdminModelsListRequest {
+  check: boolean
+}
+/** How a version in use is in trouble; the relay sends the kind, the page writes the words. */
+export type AdminVersionWarningKind = 'stops_on' | 'date_passed' | 'stopped' | 'not_listed'
+/** One warning: the model name, the kind, and the retirement day in Indian date form (1 Feb 2027) or null. */
+export interface AdminVersionWarning {
+  model: string
+  kind: AdminVersionWarningKind
+  date: string | null
+}
+/** One newer version of the line in use: its id, display name, line and the provider's created_at as given. */
+export interface AdminVersionOffered {
+  id: string
+  displayName: string
+  line: string
+  createdAt: string
+}
+/** The versions offered and the warnings for the settings in use. */
+export interface AdminVersionNews {
+  offered: AdminVersionOffered[]
+  warnings: AdminVersionWarning[]
+}
+/** `POST /v1/admin/models-list` answer (piece M3c; relay routes/adminModelsList.ts). */
+export interface AdminModelsListAnswer {
+  /** Time of the last good list read (epoch ms) or null when there never was one. */
+  lastGoodAtMs: number | null
+  /** True when the newest try failed. */
+  failed: boolean
+  news: AdminVersionNews
+}
+const WARNING_KINDS: readonly string[] = ['stops_on', 'date_passed', 'stopped', 'not_listed']
+const isWarningKind = (v: unknown): v is AdminVersionWarningKind => typeof v === 'string' && WARNING_KINDS.includes(v)
+/** Parses `POST /v1/admin/models-list` answers strictly: an unknown warning kind, a wrong type, a missing field
+ *  or a stops_on warning with no date is null (the check failed), never a throw. Unknown extra keys ignored. */
+export function parseAdminModelsListAnswer(raw: unknown): AdminModelsListAnswer | null {
+  if (!isObj(raw) || !isWholeOrNull(raw.lastGoodAtMs) || typeof raw.failed !== 'boolean' || !isObj(raw.news)) return null
+  const news = raw.news
+  if (!isDenseArray(news.offered) || !isDenseArray(news.warnings)) return null
+  const offered: AdminVersionOffered[] = []
+  for (let i = 0; i < news.offered.length; i += 1) {
+    const item = news.offered[i]
+    if (!isObj(item) || !isText(item.id) || typeof item.displayName !== 'string' || typeof item.line !== 'string'
+      || typeof item.createdAt !== 'string') return null
+    offered.push({ id: item.id, displayName: item.displayName, line: item.line, createdAt: item.createdAt })
+  }
+  const warnings: AdminVersionWarning[] = []
+  for (let i = 0; i < news.warnings.length; i += 1) {
+    const item = news.warnings[i]
+    if (!isObj(item) || !isText(item.model) || !isWarningKind(item.kind)) return null
+    if (!(item.date === null || typeof item.date === 'string')) return null
+    if (item.kind === 'stops_on' && (typeof item.date !== 'string' || item.date === '')) return null
+    warnings.push({ model: item.model, kind: item.kind, date: item.date })
+  }
+  return { lastGoodAtMs: raw.lastGoodAtMs, failed: raw.failed, news: { offered, warnings } }
+}
+
+// ---- switching an AI version (piece M4a): wire types shared by the relay store (M4a) and the admin client (M4c).
+// The route bodies and answers are named here; M4a only declares them (no route, no call yet).
+export type ModelSwitchGroup = 'draft' | 'facts' | 'change' | 'support' | 'read'
+/** null = Standard (no thinking level). */
+export type ModelSwitchLevel = null | 'low' | 'medium' | 'high'
+export interface ModelSwitchPrices {
+  inputPerMillionUsd: number
+  outputPerMillionUsd: number
+  cacheReadPerMillionUsd: number | null
+  cacheWritePerMillionUsd: number | null
+}
+export type ModelSwitchRefusal = 'needs_test' | 'needs_reason' | 'needs_verdict' | 'drafting_locked' | 'bad_price'
+  | 'check_price' | 'not_usable' | 'nothing_before' | 'stopped' | 'changed' | 'not_offered' | 'test_limit'
+/** `POST /v1/admin/models/test` body and answer (M4c builds the route; M4a declares the shapes only). */
+export interface ModelTestRequest {
+  group: ModelSwitchGroup
+  model: string
+  level: ModelSwitchLevel
+  prices: ModelSwitchPrices
+  priceSeen?: true
+}
+export type ModelTestReason = null | 'format' | 'cut_off' | 'refused' | 'request' | 'no_answer'
+export interface ModelTestAnswer {
+  passed: boolean
+  reason: ModelTestReason
+  costUsd: number
+  testedAtMs: number
+}
+/** `POST /v1/admin/models/switch` body and answer. */
+export interface ModelSwitchRequest extends ModelTestRequest { reason: string; rev: number }
+export type ModelSwitchAnswer = { applied: true; rev: number } | { refused: ModelSwitchRefusal }
+/** `POST /v1/admin/models/back` body and answer. */
+export interface ModelBackRequest { group: ModelSwitchGroup; rev: number }
+export type ModelBackAnswer = { applied: true; rev: number } | { refused: ModelSwitchRefusal }
 
 // ---- reading estimate (3b): one definition, in readingEstimateApi.ts, re-exported here so every caller keeps the
 // same import path. ---------------------------------------------------------------------------------------------

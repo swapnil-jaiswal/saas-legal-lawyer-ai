@@ -204,7 +204,7 @@ describe('POST /v1/reading/estimate through the router', () => {
     // No key changed, no model call, and the ledger saw only the usage read and the read-only estimate op.
     expect([...s.ledger.data.entries()]).toEqual([...before.entries()])
     expect(s.ledger.writes).toEqual([])
-    expect(s.ledger.ops).toEqual(['getUsage', 'reading-estimate'])
+    expect(s.ledger.ops).toEqual(['getUsage', 'getModelsRecord', 'reading-estimate'])
     expect(s.ledger.ops.some((op) => /claim|settle|release/.test(op))).toBe(false)
   })
 
@@ -349,7 +349,7 @@ describe('POST /v1/reading/estimate: T1 measured reserve on both configuration p
     expect(r.json?.aboutMicroUsd).toBe(expectedAbout(51, 100_000))
     expect(r.json?.aboutMicroUsd).toBe(expectedAbout(51, 100_000))
     expect(s.ledger.writes).toEqual([])
-    expect(s.ledger.ops).toEqual(['getUsage', 'reading-estimate'])
+    expect(s.ledger.ops).toEqual(['getUsage', 'getModelsRecord', 'reading-estimate'])
   })
 
   it('MODELS_JSON: a small ceiling caps each call at the ceiling, never above it and never below its measured bytes', async () => {

@@ -104,6 +104,10 @@ export interface UsageLedger {
   // Admin page v1: the bonus of this account for /v1/me (op getBonus, signaturesAdmin.ts). Optional so every existing
   // ledger and fake still fits; absent or rejecting, /v1/me shows the limits without a bonus.
   getBonus?(account: AccountId, month: MonthKey, day: string): Promise<import('./signaturesAdmin').Bonus>;
+  // Piece M2c: the stored model settings record text (`admin:modelsRecord`, ledgerModelsRecord.ts), or null when none
+  // is stored or the stored value is not text. Optional so every existing ledger and fake still fits; absent or
+  // rejecting reads as no record (the settings file).
+  getModelsRecord?(): Promise<string | null>;
 }
 // ledger.ts: the pure state logic, no Cloudflare types, testable in node. ledgerDo.ts: UsageLedgerDO (the Durable
 // Object class, fetch-based, no import of 'cloudflare:workers') and createDoLedger (the client the router uses).

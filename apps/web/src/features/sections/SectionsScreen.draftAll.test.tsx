@@ -48,6 +48,17 @@ describe('SectionsScreen Draft all', () => {
     off();
   });
 
+  it.each(['petition', 'stay'] as const)('asks the hook to plan the document of the tab it is pressed on (%s)', async (document) => {
+    const control = { start: vi.fn(), stop: vi.fn(), goOn: vi.fn(), cancel: vi.fn(), confirm: vi.fn(),
+      previewSection: vi.fn(() => true), addJudgments: vi.fn(), withoutJudgments: vi.fn(), setTicked: vi.fn() };
+    const off = registerDraftAll(control);
+    setup({ document, catalogue: [...catalogue, { ...spec('stay_application' as SectionSpec['id'], 'Stay application'),
+      document: 'stay' }] });
+    await userEvent.click(screen.getByRole('button', { name: 'Draft all' }));
+    expect(control.start).toHaveBeenCalledWith(document);
+    off();
+  });
+
   it('shows the panel from the store and passes its presses to the hook', async () => {
     const control = { start: vi.fn(), stop: vi.fn(), goOn: vi.fn(), cancel: vi.fn(), confirm: vi.fn(),
       previewSection: vi.fn(() => true), addJudgments: vi.fn(), withoutJudgments: vi.fn(), setTicked: vi.fn() };

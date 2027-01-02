@@ -1,0 +1,178 @@
+{
+ "legacy": [
+  {
+   "route": "model",
+   "task": "extract",
+   "lang": "en",
+   "model": "model-l",
+   "maxOutputTokens": 800,
+   "reserve": 5000,
+   "bill": 1200
+  },
+  {
+   "route": "model",
+   "task": "draft_section",
+   "lang": "en",
+   "model": "model-d",
+   "maxOutputTokens": 800,
+   "reserve": 5000,
+   "bill": 3900
+  },
+  {
+   "route": "model",
+   "task": "draft_section",
+   "lang": "hi",
+   "model": "model-d",
+   "maxOutputTokens": 800,
+   "reserve": 5000,
+   "bill": 3900
+  },
+  {
+   "route": "model",
+   "task": "revise_section",
+   "lang": "en",
+   "model": "model-d",
+   "maxOutputTokens": 800,
+   "reserve": 5000,
+   "bill": 3900
+  },
+  {
+   "route": "model",
+   "task": "revise_section",
+   "lang": "hi",
+   "model": "model-d",
+   "maxOutputTokens": 800,
+   "reserve": 5000,
+   "bill": 3900
+  },
+  {
+   "route": "model",
+   "task": "support_check",
+   "lang": "en",
+   "model": "model-l",
+   "maxOutputTokens": 800,
+   "reserve": 5000,
+   "bill": 1200
+  },
+  {
+   "route": "reading",
+   "task": "reading_summary",
+   "lang": "hi",
+   "model": "model-d",
+   "maxOutputTokens": 800,
+   "reserve": 5000,
+   "bill": 3900
+  },
+  {
+   "route": "reading",
+   "task": "reading_review",
+   "lang": "hi",
+   "model": "model-d",
+   "maxOutputTokens": 800,
+   "reserve": 5000,
+   "bill": 3900
+  },
+  {
+   "route": "reading",
+   "task": "reading_followup",
+   "lang": "hi",
+   "model": "model-d",
+   "maxOutputTokens": 800,
+   "reserve": 5000,
+   "bill": 3900
+  },
+  {
+   "route": "reading",
+   "task": "reading_join",
+   "lang": "hi"
+  }
+ ],
+ "models": [
+  {
+   "route": "model",
+   "task": "extract",
+   "lang": "en",
+   "model": "model-l",
+   "maxOutputTokens": 800,
+   "reserve": 5000,
+   "bill": 1200
+  },
+  {
+   "route": "model",
+   "task": "draft_section",
+   "lang": "en",
+   "model": "model-d",
+   "maxOutputTokens": 800,
+   "reserve": 5000,
+   "bill": 3900
+  },
+  {
+   "route": "model",
+   "task": "draft_section",
+   "lang": "hi",
+   "model": "model-d",
+   "maxOutputTokens": 800,
+   "reserve": 5000,
+   "bill": 3900
+  },
+  {
+   "route": "model",
+   "task": "revise_section",
+   "lang": "en",
+   "model": "model-d",
+   "maxOutputTokens": 800,
+   "reserve": 5000,
+   "bill": 3900
+  },
+  {
+   "route": "model",
+   "task": "revise_section",
+   "lang": "hi",
+   "model": "model-d",
+   "maxOutputTokens": 800,
+   "reserve": 5000,
+   "bill": 3900
+  },
+  {
+   "route": "model",
+   "task": "support_check",
+   "lang": "en",
+   "model": "model-l",
+   "maxOutputTokens": 800,
+   "reserve": 5000,
+   "bill": 1200
+  },
+  {
+   "route": "reading",
+   "task": "reading_summary",
+   "lang": "hi",
+   "model": "model-d",
+   "maxOutputTokens": 800,
+   "reserve": 5000,
+   "bill": 3900
+  },
+  {
+   "route": "reading",
+   "task": "reading_review",
+   "lang": "hi",
+   "model": "model-d",
+   "maxOutputTokens": 800,
+   "reserve": 5000,
+   "bill": 3900
+  },
+  {
+   "route": "reading",
+   "task": "reading_followup",
+   "lang": "hi",
+   "model": "model-d",
+   "maxOutputTokens": 800,
+   "reserve": 5000,
+   "bill": 3900
+  },
+  {
+   "route": "reading",
+   "task": "reading_join",
+   "lang": "hi"
+  }
+ ]
+}

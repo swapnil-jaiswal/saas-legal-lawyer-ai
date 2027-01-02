@@ -74,6 +74,21 @@ export const REFUSAL: Readonly<Record<AdminRefused['reason'], readonly [ErrorCod
   confirm_needed: ['bad_request', 'Going above the owner amount needs the second confirmation.'],
   // renew-period: the page's seenN is no longer the stored n (409, the one conflict code).
   allowance_changed: ['bonus_cap_reached', 'This allowance has changed since the page was read. Refresh and look again.'],
+  // set-model-group (piece M2b): the stored record's rev is no longer the one the page showed (409, the one conflict
+  // code), and a choice resolveModel would refuse for a live prompt record of its group (400).
+  changed: ['bonus_cap_reached', 'These model settings have changed since the page was read. Refresh and look again.'],
+  not_usable: ['bad_request', 'That model choice cannot be used by a live prompt of its group. Nothing was saved.'],
+  // M4b: the switch refusal names (ModelSwitchRefusal) carried in the same shape.
+  needs_test: ['bad_request', 'Test this model before switching to it.'],
+  needs_reason: ['bad_request', 'Write a short reason for this switch.'],
+  needs_verdict: ['bad_request', 'This group needs a comparison verdict before a switch.'],
+  drafting_locked: ['bad_request', 'This group can only use its set line.'],
+  bad_price: ['bad_request', 'The prices given are not valid.'],
+  check_price: ['bad_request', 'The price moved a long way; confirm the price first.'],
+  nothing_before: ['bad_request', 'There is no earlier choice to go back to.'],
+  stopped: ['bad_request', 'That model has stopped.'],
+  not_offered: ['bad_request', 'That model is not in the stored list.'],
+  test_limit: ['bad_request', 'The test limit is reached for now.'],
 }
 
 const ADMIN_PATHS: readonly AdminPath[] = [

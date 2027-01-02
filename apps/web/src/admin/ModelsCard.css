@@ -114,6 +114,10 @@
   font-size: 0.9375rem;
 }
 
+.admin-models__note--damaged {
+  color: var(--danger, #b3261e);
+}
+
 .admin-models__others {
   display: flex;
   flex-direction: column;

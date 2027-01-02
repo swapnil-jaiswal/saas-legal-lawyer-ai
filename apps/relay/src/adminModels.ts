@@ -10,6 +10,7 @@ import type { MonthKey, Prices } from '@arzi/core/types'
 import type { ModelConfig, PromptRecord } from './signatures'
 import type { ModelTaskName, ModelsConfig } from './signaturesProvider'
 import { resolveModel } from './modelsConfig'
+import { withModelsRecord, parseModelsRecord } from './modelsRecord'
 import { parsePromptRecord } from './prompts'
 import type { FnSpendRow } from './ledgerFunctionSpend'
 
@@ -36,9 +37,13 @@ export interface AdminModelsOther {
 
 export interface AdminModelsResponse {
   month: MonthKey
-  source: 'settings_file'
+  source: 'settings_file' | 'panel' | 'damaged'
   rows: AdminModelsRow[]
   otherModels: AdminModelsOther[]
+  /** M4b: per group present prices, level, a previous choice and the record's rev. */
+  switching?: Record<string, { prices: { inputPerMillionUsd: number; outputPerMillionUsd: number
+    cacheReadPerMillionUsd: number | null; cacheWritePerMillionUsd: number | null } | null
+    level: string | null; hasPrevious: boolean; rev: number }>
 }
 
 export interface AdminModelsInput {
@@ -50,6 +55,8 @@ export interface AdminModelsInput {
   config: ModelConfig | null
   prices: Prices | null
   keys: { ANTHROPIC_API_KEY?: string; OPENAI_API_KEY?: string }
+  /** The stored model settings record text, laid over the settings the same way the routes lay it. */
+  modelsRecord?: string | null
   /** The month's fnSpend counter rows; null when there are none yet or the counter is damaged. */
   rows: readonly FnSpendRow[] | null
 }
@@ -113,6 +120,11 @@ const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 
 /** The models admin answer from the prompt records, the parsed settings and the counter rows. Pure. */
 export function adminModelsOf(input: AdminModelsInput): AdminModelsResponse {
+  // The stored record is laid over the settings with the same withModelsRecord the routes use, so the rows show
+  // the model and level a real request would use. A damaged record leaves the settings rows and says so.
+  const laid = withModelsRecord(input.models, input.prices, input.modelsRecord ?? null, input.config)
+  const effective: AdminModelsInput = { ...input, models: laid.models, prices: laid.prices }
+  const source: AdminModelsResponse['source'] = laid.damaged ? 'damaged' : laid.source
   const counts = input.rows
   const used = new Set<number>()
   const seen = new Set<string>()
@@ -123,7 +135,7 @@ export function adminModelsOf(input: AdminModelsInput): AdminModelsResponse {
     const task = promptTaskOf(prompt.name)
     if (task === null) continue
     seen.add(prompt.name)
-    const { model, level } = choiceOf(recordOf(prompt.raw), task, input)
+    const { model, level } = choiceOf(recordOf(prompt.raw), task, effective)
     let calls: number | null = null
     let microUsd: number | null = null
     let answeredModel: string | null = null
@@ -148,5 +160,41 @@ export function adminModelsOf(input: AdminModelsInput): AdminModelsResponse {
         answeredModel: row.answeredModel ?? null,
       }))
       .sort((a, b) => byText(a.fn, b.fn) || byText(a.model, b.model))
-  return { month: input.month, source: 'settings_file', rows, otherModels }
+  // M4b: per group the facts the AI version screen lacks: present prices of the model in use, level, whether a
+  // previous choice exists and the record's rev (0 when none).
+  const parsedRecord = input.modelsRecord == null ? null : parseModelsRecordOf(input.modelsRecord)
+  const groupOfTask = (task: string): string =>
+    task === 'draft_section' ? 'draft' : task === 'extract' ? 'facts' : task === 'revise_section' ? 'change'
+      : task === 'support_check' ? 'support' : 'read'
+  const switching: Record<string, { prices: ReturnType<typeof switchPricesInUse> | null; level: string | null
+    hasPrevious: boolean; rev: number }> = {}
+  for (const group of ['draft', 'facts', 'change', 'support', 'read'] as const) {
+    const groupRows = rows.filter((row) => groupOfTask(row.task) === group)
+    const model = groupRows.find((row) => row.model !== null)?.model ?? null
+    const level = groupRows.find((row) => row.level !== null)?.level ?? null
+    const price = model === null ? undefined : effective.prices?.models[model]
+    switching[group] = {
+      prices: price === undefined ? null : switchPricesInUse(price),
+      level,
+      hasPrevious: parsedRecord?.previous[group] !== undefined,
+      rev: parsedRecord?.rev ?? 0,
+    }
+  }
+  return { month: input.month, source, rows, otherModels, switching }
 }
+
+const parseModelsRecordOf = (raw: string) => {
+  try {
+    return parseModelsRecord(raw)
+  } catch {
+    return null
+  }
+}
+
+const switchPricesInUse = (price: { inputUsdPerMTok: number; outputUsdPerMTok: number; cachedInputUsdPerMTok?: number
+  cacheWrite5mUsdPerMTok?: number; cacheWrite1hUsdPerMTok?: number }) => ({
+  inputPerMillionUsd: price.inputUsdPerMTok,
+  outputPerMillionUsd: price.outputUsdPerMTok,
+  cacheReadPerMillionUsd: price.cachedInputUsdPerMTok ?? null,
+  cacheWritePerMillionUsd: price.cacheWrite5mUsdPerMTok ?? price.cacheWrite1hUsdPerMTok ?? null,
+})

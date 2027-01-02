@@ -56,9 +56,11 @@ describe('createAdminLaterClient: models', () => {
     expect(await down.client.models?.()).toEqual({ ok: false, kind: 'network' });
   });
 
-  it('a damaged answer is 503 upstream_error, and unknown keys are ignored', async () => {
-    const bad = make(() => json(200, { ...MODELS, source: 'elsewhere' }));
+  it('a damaged answer is 503 upstream_error, an unknown source stays readable, unknown keys are ignored', async () => {
+    const bad = make(() => json(200, { ...MODELS, rows: 'x' }));
     expect(await bad.client.models?.()).toEqual({ ok: false, kind: 'refused', status: 503, code: 'upstream_error' });
+    const newer = make(() => json(200, { ...MODELS, source: 'elsewhere' }));
+    expect(await newer.client.models?.()).toEqual({ ok: true, value: { ...MODELS, source: 'elsewhere' } });
     const unknownKey = make(() => json(200, { ...MODELS, extra: 1 }));
     expect(await unknownKey.client.models?.()).toEqual({ ok: true, value: MODELS });
   });

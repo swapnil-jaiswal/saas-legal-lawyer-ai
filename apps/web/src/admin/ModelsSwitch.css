@@ -1,0 +1,50 @@
+/* M4c: the switch part inside one models row. Wraps at every width, nothing scrolls sideways. */
+.admin-switch {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.admin-switch__line {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.admin-switch__field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.9em;
+}
+
+.admin-switch__field input[type='text'],
+.admin-switch__field select,
+.admin-switch__field textarea {
+  max-width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  padding: 4px 6px;
+}
+
+.admin-switch__far {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.admin-switch__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.admin-switch__message {
+  margin: 0;
+  color: #8a1c1c;
+}

@@ -121,7 +121,7 @@ const outputModeFor = (call: AnthropicCall, deps: AnthropicDeps): AnthropicDeps[
   deps.outputMode === 'forced_tool' && !supportsForcedTool(call.model) ? 'json_schema' : deps.outputMode
 
 /** The request body for one bounded call. Output format is json_schema unless the configured model needs a tool. */
-const buildBody = (call: AnthropicCall, outputMode: AnthropicDeps['outputMode'],
+export const buildBody = (call: AnthropicCall, outputMode: AnthropicDeps['outputMode'],
   thinkingLevel?: AnthropicDeps['thinkingLevel']): Record<string, unknown> => {
   const body: Record<string, unknown> = {
     model: call.model,

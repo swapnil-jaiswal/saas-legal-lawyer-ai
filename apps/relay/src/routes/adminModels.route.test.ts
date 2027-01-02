@@ -139,6 +139,13 @@ describe('POST /v1/admin/models', () => {
         { fn: 'section.grounds', task: 'draft_section', model: 'model-a', level: 'high', calls: null, microUsd: null, answeredModel: null },
       ],
       otherModels: [],
+      switching: {
+        draft: { prices: { inputPerMillionUsd: 1, outputPerMillionUsd: 2, cacheReadPerMillionUsd: null, cacheWritePerMillionUsd: null }, level: 'high', hasPrevious: false, rev: 0 },
+        facts: { prices: { inputPerMillionUsd: 3, outputPerMillionUsd: 4, cacheReadPerMillionUsd: null, cacheWritePerMillionUsd: null }, level: 'low', hasPrevious: false, rev: 0 },
+        change: { prices: null, level: null, hasPrevious: false, rev: 0 },
+        support: { prices: null, level: null, hasPrevious: false, rev: 0 },
+        read: { prices: { inputPerMillionUsd: 5, outputPerMillionUsd: 6, cacheReadPerMillionUsd: null, cacheWritePerMillionUsd: null }, level: 'medium', hasPrevious: false, rev: 0 },
+      },
     })
     const [sentSession, nowMs, read] = (laterLedger.read as ReturnType<typeof vi.fn>).mock.calls[0] as
       [AdminSessionClaim, number, AdminLaterRead]
@@ -213,6 +220,46 @@ describe('POST /v1/admin/models', () => {
     for (const secret of [PROMPT_TEXT, ANTHROPIC_KEY, OPENAI_KEY, ADDRESS, 'inputUsdPerMTok', 'outputUsdPerMTok', 'advocate@example.com']) {
       expect(text).not.toContain(secret)
     }
+  })
+
+  it('a good stored record in the ledger answer: source panel and the covered row uses the record model', async () => {
+    const record = JSON.stringify({
+      v: 1, rev: 1,
+      versions: { 'ver-a': { family: 'opus', model: 'model-r1', maxInputTokens: 90000, thinking: true,
+        price: { inputUsdPerMTok: 7, outputUsdPerMTok: 11 }, testedAt: null } },
+      groups: { facts: { version: 'ver-a', level: 'high' } }, previous: {},
+    })
+    const { deps } = depsWith(async () => ({ ok: true, value: { rows: null, modelsRecord: record } }))
+    const res = await handleAdminLater(req(), envOf(null), deps, 'models', session, {})
+    expect(res.status).toBe(200)
+    const body = await res.json() as Answer
+    expect(body.source).toBe('panel')
+    expect(body.rows.find((row) => row.fn === 'extract')?.model).toBe('model-r1')
+    expect(body.rows.find((row) => row.fn === 'extract')?.level).toBe('high')
+    expect(body.rows.find((row) => row.fn === 'reading.summary')?.model).toBe('model-t')
+  })
+
+  it('a damaged stored record: source damaged, rows are the settings-file rows', async () => {
+    const settings = depsWith(async () => ({ ok: true, value: { rows: null } }))
+    const settingsBody = await (await handleAdminLater(req(), envOf(null), settings.deps, 'models', session, {})).json() as Answer
+    const { deps } = depsWith(async () => ({ ok: true, value: { rows: null, modelsRecord: '{' } }))
+    const res = await handleAdminLater(req(), envOf(null), deps, 'models', session, {})
+    const body = await res.json() as Answer
+    expect(body.source).toBe('damaged')
+    expect(body.rows).toEqual(settingsBody.rows)
+  })
+
+  it('a failed record read: settings-file words and one neutral log line', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const { deps } = depsWith(async () => ({ ok: true, value: { rows: null } }))
+    const ns = { idFromName: () => 'id', get: () => ({ fetch: async () => { throw new Error('unreadable storage') } }) }
+    const res = await handleAdminLater(req(), envOf(null, { USAGE_LEDGER: ns }), deps, 'models', session, {})
+    expect(res.status).toBe(200)
+    const body = await res.json() as Answer
+    expect(body.source).toBe('settings_file')
+    expect(spy).toHaveBeenCalledTimes(1)
+    expect(spy.mock.calls[0]).toEqual([JSON.stringify({ event: 'models_record_unreadable' })])
+    spy.mockRestore()
   })
 
   it('a bad body is 400, a refused session is its refusal, a rejected ledger is 503, no ledger is 404', async () => {

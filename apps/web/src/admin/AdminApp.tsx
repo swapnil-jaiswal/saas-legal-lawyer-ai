@@ -15,7 +15,12 @@ import { AnnouncementForm } from './AnnouncementForm';
 import { ErrorCounts } from './ErrorCounts';
 import { LimitForm } from './LimitForm';
 import { LimitHits, limitKindName } from './LimitHits';
-import { ModelsCard } from './ModelsCard';
+import { ModelsCard, rowSwitchGroup } from './ModelsCard';
+import { ModelsNews } from './ModelsNews';
+import { ModelsSwitch, modelsSwitchOn, otherFamilyOf, switchGroupOf, togetherText } from './ModelsSwitch';
+import type { ModelSwitchGroup, ModelSwitchLevel } from '../contractAdminLater';
+import { modelsRowsOf, type ModelsRow } from './modelsRows';
+import type { AdminModelsListAnswer } from '@arzi/core/limits';
 import { MoreRequests, type MoreRequestRow as MoreRow } from './MoreRequests';
 import { moneyText } from './PeriodCard';
 import { shownHighest, shownLowest } from './limitText';
@@ -113,6 +118,11 @@ const modelsReadOf = (laterClient: AdminLaterClient | undefined): ModelsRead | u
   const models = laterClient?.models;
   return models === undefined ? undefined : () => models.call(laterClient);
 };
+type ModelsNewsRead = (check: boolean) => ReturnType<NonNullable<AdminLaterClient['modelsList']>>;
+const modelsNewsReadOf = (laterClient: AdminLaterClient | undefined): ModelsNewsRead | undefined => {
+  const news = laterClient?.modelsList;
+  return news === undefined ? undefined : (check: boolean) => news.call(laterClient, { check });
+};
 
 /** The v1 props plus the optional later client; absent, no later section renders and no later request is made. */
 export type AdminAppAllProps = AdminAppProps & AdminAppLaterProps;
@@ -186,6 +196,57 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
   const [modelsGone, setModelsGone] = useState(false);
   const modelsSeq = useRef(0);
   const modelsRead = modelsReadOf(laterClient);
+  const modelsNewsRead = modelsNewsReadOf(laterClient);
+  // M4c: the newest models-list answer, kept here so the switch part beside each row knows the offered version.
+  const [switchNews, setSwitchNews] = useState<AdminModelsListAnswer | null>(null);
+  const readNews = useCallback(async (check: boolean) => {
+    if (modelsNewsRead === undefined) return { ok: false as const, kind: 'gone' as const };
+    const answer = await modelsNewsRead(check);
+    if (answer.ok) setSwitchNews(answer.value);
+    return answer;
+  }, [modelsNewsRead]);
+  const switchCalls = (modelsSwitchOn() && laterClient?.modelsTest !== undefined
+    && laterClient.modelsSwitch !== undefined && laterClient.modelsBack !== undefined)
+    ? { test: laterClient.modelsTest.bind(laterClient), switchTo: laterClient.modelsSwitch.bind(laterClient), back: laterClient.modelsBack.bind(laterClient) }
+    : null;
+  const renderModelsSwitch = switchCalls === null ? undefined : (row: ModelsRow, group: ModelSwitchGroup, level: ModelSwitchLevel) => {
+    // An older relay sends no switch facts: without the real rev every press would be refused, so nothing shows.
+    if (models === null || models.switching === undefined) return null;
+    const fact = models.switching[group];
+    if (fact === undefined) return null;
+    const allRows = modelsRowsOf(models);
+    const first = allRows.find((r) => rowSwitchGroup(r.label === '-' ? '' : r.label) === group);
+    // One switch part per group, on its first row, with the words naming the functions that change together.
+    if (first === undefined || first.key !== row.key) return null;
+    const together = togetherText(models.rows.filter((m) => switchGroupOf(m.fn) === group).map((m) => m.fn));
+    const offeredNews = switchNews?.news.offered ?? [];
+    const line = typeof row.family === 'string' ? row.family.toLowerCase() : '';
+    const found = offeredNews.find((o) => o.line.toLowerCase() === line) ?? null;
+    const offered = found === null ? null : { model: found.id, name: found.displayName };
+    const other = otherFamilyOf(group, row.family, offeredNews);
+    const model = row.version;
+    const reloadModels = (): void => { void loadModels(); };
+    return (
+      <ModelsSwitch
+        key={`${row.key}-${model}`}
+        group={group}
+        model={model}
+        family={row.family}
+        level={level}
+        rev={fact.rev}
+        offered={offered}
+        other={other}
+        prices={fact.prices}
+        canGoBack={fact.hasPrevious}
+        together={together}
+        test={switchCalls.test}
+        switchTo={switchCalls.switchTo}
+        back={switchCalls.back}
+        onChanged={reloadModels}
+        onStale={reloadModels}
+      />
+    );
+  };
   const goneRef = useRef(false);
   // Decision (SF3, SOLC PR 46; SG3, SFR-opus N2): ids of changes whose answer was lost live in this app's memory,
   // keyed by the change, and are dropped only when the admin presses Refresh and that overview read succeeds. A
@@ -925,7 +986,8 @@ export const AdminApp: FC<AdminAppAllProps> = ({ client, onSignOut, now = Date.n
                   </div>
                 ) : null}
                 {modelsLoading && models === null ? <p className="admin-quiet" role="status">Loading…</p> : null}
-                {models !== null ? <ModelsCard answer={models} /> : null}
+                {models !== null ? <ModelsCard answer={models} renderSwitch={renderModelsSwitch} /> : null}
+                {modelsNewsRead !== undefined ? <ModelsNews read={readNews} /> : null}
               </section>
             ) : null}
             {laterClient !== undefined ? (

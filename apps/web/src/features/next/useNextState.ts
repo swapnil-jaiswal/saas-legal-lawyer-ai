@@ -5,7 +5,7 @@ import type { MatterBodyV1 } from '@arzi/core/matter';
 import type { DocTypeDefinition } from '@arzi/core/doctype';
 import { requiredQuestionGaps } from '@arzi/core/exportGate';
 import { withDateFacts } from '@arzi/core/dateFacts';
-import { definitionFor, sectionAsksBasis, sectionRequiresFacts } from '@arzi/core/buildDocument';
+import { definitionFor, sectionAsksBasisIn, sectionRequiresFacts } from '@arzi/core/buildDocument';
 import { revisionInForce } from '@arzi/core/sections';
 import { basisOf } from '@arzi/core/oneBasis';
 import { hindiSideLabel, sectionTitleKey } from '@arzi/core/hindiPrint';
@@ -84,7 +84,7 @@ export function buildNextState({ docType, matter, definition, blockingCount, las
   const basisParagraphs: string[] = [];
   if (definition !== null) {
     for (const section of definition.sections) {
-      if (!sectionAsksBasis(docType as Parameters<typeof sectionAsksBasis>[0], section.key)) continue;
+      if (!sectionAsksBasisIn(matter.sections, docType as Parameters<typeof sectionAsksBasisIn>[1], section.key)) continue;
       const paragraphs = revisionInForce(matter.sections[section.key])?.paragraphs ?? [];
       paragraphs.forEach((paragraph, index) => {
         if (basisOf(matter, paragraph) === null && paragraph.text.trim() !== '') {

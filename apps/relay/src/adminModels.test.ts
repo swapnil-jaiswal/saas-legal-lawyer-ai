@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { parsePrices } from '@arzi/core/prices'
 import { parseModelConfig } from './config'
 import { parseModelsConfig } from './modelsConfig'
+import { PROVIDER_ENDPOINTS } from './signaturesProvider'
 import { adminModelsOf, promptTaskOf } from './adminModels'
 import type { AdminModelsInput, AdminModelsPrompt } from './adminModels'
 
@@ -87,6 +88,13 @@ describe('adminModelsOf', () => {
         { fn: 'section.grounds', task: 'draft_section', model: 'model-a', level: 'high', calls: null, microUsd: null, answeredModel: null },
       ],
       otherModels: [],
+      switching: {
+        draft: { prices: { inputPerMillionUsd: 1, outputPerMillionUsd: 2, cacheReadPerMillionUsd: null, cacheWritePerMillionUsd: null }, level: 'high', hasPrevious: false, rev: 0 },
+        facts: { prices: { inputPerMillionUsd: 3, outputPerMillionUsd: 4, cacheReadPerMillionUsd: null, cacheWritePerMillionUsd: null }, level: 'low', hasPrevious: false, rev: 0 },
+        change: { prices: null, level: null, hasPrevious: false, rev: 0 },
+        support: { prices: null, level: null, hasPrevious: false, rev: 0 },
+        read: { prices: { inputPerMillionUsd: 5, outputPerMillionUsd: 6, cacheReadPerMillionUsd: null, cacheWritePerMillionUsd: null }, level: 'medium', hasPrevious: false, rev: 0 },
+      },
     })
   })
 
@@ -116,7 +124,7 @@ describe('adminModelsOf', () => {
     ])
   })
 
-  it('one prompt record damaged: that row has model null, the others are right', () => {
+  it('a damaged prompt record: that row has model null, the others are right', () => {
     const damaged: AdminModelsPrompt[] = prompts.map((p) => (p.name === 'extract' ? { name: p.name, raw: '{' } : p))
     const answer = adminModelsOf(base({ prompts: damaged }))
     expect(answer.rows).toEqual([
@@ -161,5 +169,53 @@ describe('adminModelsOf', () => {
     for (const secret of [PROMPT_TEXT, ANTHROPIC_KEY, OPENAI_KEY, ADDRESS, 'inputUsdPerMTok', 'outputUsdPerMTok', 'advocate@example.com']) {
       expect(text).not.toContain(secret)
     }
+  })
+
+  it('a good stored record: source panel and the covered rows take the record model and level', () => {
+    const record = JSON.stringify({
+      v: 1, rev: 1,
+      versions: { 'ver-a': { family: 'opus', model: 'model-r1', maxInputTokens: 90000, thinking: true,
+        price: { inputUsdPerMTok: 7, outputUsdPerMTok: 11 }, testedAt: null } },
+      groups: { facts: { version: 'ver-a', level: 'high' } }, previous: {},
+    })
+    const answer = adminModelsOf(base({ modelsRecord: record }))
+    expect(answer.source).toBe('panel')
+    expect(answer.rows).toEqual([
+      { fn: 'extract', task: 'extract', model: 'model-r1', level: 'high', calls: null, microUsd: null, answeredModel: null },
+      { fn: 'reading.summary', task: 'reading_summary', model: 'model-t', level: 'medium', calls: null, microUsd: null, answeredModel: null },
+      { fn: 'section.grounds', task: 'draft_section', model: 'model-a', level: 'high', calls: null, microUsd: null, answeredModel: null },
+    ])
+  })
+
+  it('MODELS_JSON absent: a record of one group changes only that group; panel source', () => {
+    const liveConfig = JSON.stringify({
+      drafting: 'model-a', light: 'model-b', anthropicVersion: 'v-test-1', timeoutMs: 120000,
+      messagesUrl: PROVIDER_ENDPOINTS.anthropic, maxInputTokens: { 'model-a': 200000, 'model-b': 100000 },
+      outputMode: 'json_schema',
+    })
+    const record = JSON.stringify({
+      v: 1, rev: 1,
+      versions: { 'ver-a': { family: 'opus', model: 'model-r1', maxInputTokens: 90000, thinking: true,
+        price: { inputUsdPerMTok: 7, outputUsdPerMTok: 11 }, testedAt: null } },
+      groups: { facts: { version: 'ver-a', level: 'high' } }, previous: {},
+    })
+    const answer = adminModelsOf(base({ models: null, config: parseModelConfig(liveConfig), modelsRecord: record }))
+    expect(answer.source).toBe('panel')
+    expect(answer.rows).toEqual([
+      { fn: 'extract', task: 'extract', model: 'model-r1', level: 'high', calls: null, microUsd: null, answeredModel: null },
+      { fn: 'reading.summary', task: 'reading_summary', model: 'model-b', level: null, calls: null, microUsd: null, answeredModel: null },
+      { fn: 'section.grounds', task: 'draft_section', model: 'model-a', level: null, calls: null, microUsd: null, answeredModel: null },
+    ])
+  })
+
+  it('a damaged stored record: source damaged, rows are the settings-file rows', () => {
+    const settings = adminModelsOf(base())
+    const damaged = adminModelsOf(base({ modelsRecord: '{' }))
+    expect(damaged.source).toBe('damaged')
+    expect(damaged.rows).toEqual(settings.rows)
+  })
+
+  it('no stored record: source settings_file', () => {
+    expect(adminModelsOf(base({ modelsRecord: null })).source).toBe('settings_file')
   })
 })
