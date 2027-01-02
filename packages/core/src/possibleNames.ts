@@ -208,35 +208,6 @@ export const HINDI_EXTRA: ReadonlySet<string> = new Set(`
  तो फिर अतः इसलिए किंतु परंतु लेकिन बल्कि केवल मात्र स्वयं कृपया धन्यवाद भवदीय सादर सम्मानित महोदय महोदया
 `.split(/\s+/u).filter((word) => word !== '').map((word) => word.normalize('NFC')));
 
-// Legal words the question leaves out, kept apart from the lists above because other readers use those. They count only
-// with a capital letter (Latin) and only away from a hidden name: beside one they are asked about like any other word.
-// A word that is also a person's name (Nigam, Liberty, Suraksha, Adalat, मंत्री, लोक and the like) never belongs here.
-const LEGAL_WORDS: ReadonlySet<string> = new Set(`
- constitution constitutional clause proviso explanation preamble regulation regulations notification circular gazette
- governments states central parliament legislature assembly cabinet governor minister secretariat appellate caveat
- caveator judgments mandamus certiorari quo warranto habeas corpus judicata vires standi vakalatnama leave
- miscellaneous interlocutory anticipatory injunction prayers particulars status issues counter supplementary tax
- acquisition resettlement rehabilitation marriage matrimonial guardianship adoption waqf human narcotic drugs arms
- psychotropic substances rights fundamental duties directive principles natural equality freedom speech religion privacy
- reservation election elections reasonable arbitrary convenience irreparable larger attorney solicitor amicus curiae
- municipality cantonment development housing railway railways postal republic nation reserve memo memorandum probate
- title reference curative contempt execution execute recall restoration condonation delay impleadment amendment
- withdrawal substitution abatement inspection interrogatories discovery admission examination jurisdiction territorial
- pecuniary valuation stamps adhiniyam sabha zila parishad aadhaar chargesheet challan remand judicial legislative
- impugned ld backward classes commercial control maintenance custodial parole probation securitisation reconstruction
- financial assets enforcement ombudsman vigilance disciplinary provident fund award awards arbitral arbitrator
- conciliator mediator
- संविधान खंडपीठ पीठ आयोग अधिकरण न्यायाधिकरण प्राधिकरण मंत्रालय कलेक्टर जिलाधिकारी उपजिलाधिकारी थानाध्यक्ष निरीक्षक
- उपनिरीक्षक अधीक्षक रजिस्ट्रार पंजीयक अपीलकर्ता याचीगण वादीगण प्रतिवादीगण विपक्षीगण प्रत्यर्थीगण संसद विधानसभा राष्ट्रपति
- राज्यपाल मुख्यमंत्री महाधिवक्ता प्रशासन उपभोक्ता अभियोजक सरकारी प्राधिकारी बोर्ड विद्यालय उपनिबंधक रेलवे आयकर वक्फ
- पीड़िता अभियुक्तगण आरोपीगण वादिनी प्रतिवादिनी याचिनी आवेदिका परिवादिनी विवेचक विवेचना
-`.split(/\s+/u).filter((word) => word !== '').map((word) => word.normalize('NFC')));
-// Full titles whose single words can also be a person's name: left out only as a whole.
-const FIXED_TITLES: readonly (readonly string[])[] = [
-  'Bharatiya Nyaya Sanhita', 'Bharatiya Nagarik Suraksha Sanhita', 'Bharatiya Sakshya Adhiniyam',
-  'Lok Adalat', 'Lok Sabha', 'Rajya Sabha', 'Nagar Nigam',
-  'भारतीय न्याय संहिता', 'भारतीय नागरिक सुरक्षा संहिता', 'भारतीय साक्ष्य अधिनियम', 'लोक अदालत', 'लोक सभा', 'नगर निगम',
-].map((title) => title.normalize('NFC').split(' '));
 // A token of the app, a word, or the punctuation between them. The token branch keeps [[PARTY_1]] out of the words.
 const TOKEN_OR_WORD = /\[\[PARTY_\d+\]\]|[\p{L}\p{M}]+/gu;
 // Contact details and links are hidden elsewhere; their pieces are no possible name.
@@ -358,48 +329,6 @@ const tokenize = (text: string): Token[] => {
   return out;
 };
 
-const JOINED = /^[\s\u00a0-]*$/u;
-/** True when tokens i and j follow each other with nothing but spaces or a hyphen between them. */
-const joined = (text: string, left: Token | undefined, right: Token | undefined): boolean =>
-  left !== undefined && right !== undefined && JOINED.test(text.slice(left.end, right.at));
-
-/** The places of the words the question leaves out, unless one stands beside a name that is hidden already or directly
- *  after a word that introduces a person ("the witness named ..."). */
-const legalPlaces = (text: string, tokens: readonly Token[], excluded: ReadonlySet<string>): Set<number> => {
-  const places = new Set<number>();
-  const hidden = (token: Token | undefined): boolean =>
-    token !== undefined && (token.party || excluded.has(wordKey(token.raw)));
-  const introduced = (from: number, to: number): boolean => {
-    const first = tokens[from];
-    if (first === undefined) return false;
-    if (LATIN_CUE_BEFORE.test(text.slice(Math.max(0, first.at - 48), first.at))) return true;
-    const before = tokens[from - 1];
-    const after = tokens[to + 1];
-    return (before !== undefined && HI_CUES.has(before.raw.normalize('NFC')) && joined(text, before, first))
-      || (after !== undefined && after.raw.normalize('NFC') === 'नामक' && joined(text, tokens[to], after));
-  };
-  const free = (from: number, to: number): boolean =>
-    !(hidden(tokens[from - 1]) && joined(text, tokens[from - 1], tokens[from]))
-    && !(hidden(tokens[to + 1]) && joined(text, tokens[to], tokens[to + 1]))
-    && !introduced(from, to);
-  let askedUntil = -1;
-  for (let i = 0; i < tokens.length; i += 1) {
-    const token = tokens[i];
-    if (token === undefined || !token.letter) continue;
-    const title = FIXED_TITLES.find((words) => words.every((word, k) =>
-      tokens[i + k]?.raw.normalize('NFC') === word && (k === 0 || joined(text, tokens[i + k - 1], tokens[i + k]))));
-    if (title !== undefined) {
-      const last = i + title.length - 1;
-      if (free(i, last)) title.forEach((_word, k) => places.add(i + k));
-      // A person's name in the words of a title is asked about whole, its listed words too.
-      else if (introduced(i, last)) askedUntil = Math.max(askedUntil, last);
-    }
-    const counts = token.latin ? /^\p{Lu}/u.test(token.raw) : true;
-    if (i > askedUntil && counts && LEGAL_WORDS.has(wordKey(token.raw)) && free(i, i)) places.add(i);
-  }
-  return places;
-};
-
 // The word after a sentence-start candidate fits a name when it is is, was, has, had, son, daughter, wife, s/o, w/o,
 // "and his/her", or a capitalised surname.
 const nextFitsName = (text: string, token: Token, next: Token | undefined): boolean => {
@@ -432,7 +361,6 @@ export function findPossibleNames(text: string, options: PossibleNameOptions = {
   if (typeof text !== 'string' || text === '') return empty;
   const contacts = text.includes('@') || text.includes('http') ? contactSpans(text) : [];
   const tokens = tokenize(text);
-  const legal = legalPlaces(text, tokens, excluded);
   const count = tokens.length;
   const prevLetter = new Int32Array(count).fill(-1);
   const nextLetter = new Int32Array(count).fill(-1);
@@ -493,7 +421,7 @@ export function findPossibleNames(text: string, options: PossibleNameOptions = {
     if (UPPER_WORD.test(token.raw)) continue;
     const raw = token.raw;
     const key = wordKey(raw);
-    const known = legal.has(i) || excluded.has(key) || isExcludedWord(raw) || inWordList(raw);
+    const known = excluded.has(key) || isExcludedWord(raw) || inWordList(raw);
     const isLatin = LATIN.test(raw);
     if (isLatin && LATIN_CUE_BEFORE.test(text.slice(Math.max(0, token.at - 48), token.at))) cueRemaining = 3;
     let mark = false;
