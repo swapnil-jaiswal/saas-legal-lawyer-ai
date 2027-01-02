@@ -5,7 +5,9 @@ import { expect, test, type Page } from '@playwright/test';
 import { translate } from '../packages/core/src/i18n';
 import { expectNoHorizontalScroll, fakeWorld, signIn, type World } from './fixtures/flow';
 
-const FACT = 'The order was passed on 3 March 2031 in the invented town of Qorvath.';
+// No capitalised word outside the party list: such a word opens the send sheet's name question, which is not
+// what this spec walks.
+const FACT = 'The order was passed on 3 March 2031 in an invented town.';
 const NAME = 'Zorvan Quillfeather';
 
 const modelCalls = (world: World, task: string): number =>
@@ -97,7 +99,9 @@ const run = async (page: Page, lang: 'en' | 'hi', width: number): Promise<void> 
   const before = modelCalls(world, 'draft_section');
   await draftButton.click();
   await expect(page.getByRole('region', { name: L('sections.preview.heading'), exact: true })).toBeVisible();
-  await page.getByRole('button', { name: L('masking.confirm'), exact: true }).first().click();
+  // The section preview's own button: it reads like the send sheet's in English, not in Hindi.
+  await page.getByRole('region', { name: L('sections.preview.heading'), exact: true })
+    .getByRole('button', { name: L('sections.preview.confirm'), exact: true }).first().click();
   await expect.poll(() => modelCalls(world, 'draft_section')).toBe(before + 1);
   await expect(card.getByRole('button', { name: L('sections.approve'), exact: true })).toBeVisible({ timeout: 15_000 });
 
@@ -117,7 +121,9 @@ const run = async (page: Page, lang: 'en' | 'hi', width: number): Promise<void> 
   const againQuestion = card.getByRole('group', { name: L('stagesix_paper.draft_again_ask') });
   await againQuestion.getByRole('button', { name: L('stagesix_paper.draft_again_go'), exact: true }).click();
   await expect(page.getByRole('region', { name: L('sections.preview.heading'), exact: true })).toBeVisible();
-  await page.getByRole('button', { name: L('masking.confirm'), exact: true }).first().click();
+  // The section preview's own button: it reads like the send sheet's in English, not in Hindi.
+  await page.getByRole('region', { name: L('sections.preview.heading'), exact: true })
+    .getByRole('button', { name: L('sections.preview.confirm'), exact: true }).first().click();
   await expect.poll(() => modelCalls(world, 'draft_section')).toBe(before + 2);
   await card.getByRole('button', { name: L('polish_paper.earlier_versions'), exact: true }).click();
   const picker = card.getByRole('combobox', { name: L('sections.revision'), exact: true });
