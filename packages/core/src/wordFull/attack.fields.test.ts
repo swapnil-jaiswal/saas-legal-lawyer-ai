@@ -275,7 +275,7 @@ describe('fields', () => {
     expect(result.items.map((item) => item.kind)).toEqual(['field_changed'])
   })
 
-  it('a DATE field whose result text was changed to other words is a difference (old rule changed by brief gf616)', () => {
+  it('a DATE field whose result text was changed to other words is a difference', () => {
     const date = (value: string): string =>
       fldChar('begin') + instr(' DATE \\@ "d.M.yyyy" ') + fldChar('separate') +
       runXml(value) + fldChar('end')
@@ -283,7 +283,7 @@ describe('fields', () => {
     expect(result.state).toBe('differences')
   })
 
-  it('a PAGE field whose result text was changed by hand to other words is a difference (old rule changed by brief gf616)', () => {
+  it('a PAGE field whose result text was changed by hand to other words is a difference', () => {
     const page = (value: string): string =>
       fldChar('begin') + instr(' PAGE ') + fldChar('separate') +
       runXml(value) + fldChar('end')

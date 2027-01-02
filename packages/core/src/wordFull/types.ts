@@ -10,7 +10,7 @@
 //    equivalence only, never NFKC), and the shown value of a calculated field is read, not compared. A field is
 //    calculated only when its code is PAGE, NUMPAGES, SECTIONPAGES or PAGEREF, it is not locked, it has an end,
 //    and everything between separate and end is text runs only whose trimmed text is empty or one number
-//    (digits of any script, roman letters, or one or two latin letters, optionally between two hyphens).
+//    (digits of any script, a well-formed roman number, or one latin letter, repeated or not, optionally between two hyphens).
 // 4. From the result alone both piece lists can be rebuilt exactly (rebuildPieces). Every test checks this.
 // 5. "No differences" only when no item and no could-not-be-checked entry exists on either side.
 
@@ -45,7 +45,7 @@ export interface FieldInfo {
   /** True only when all are true: the code is PAGE, NUMPAGES, SECTIONPAGES or PAGEREF; the field is not locked
    *  (w:fldLock "true", "1" or "on" on fldSimple or on fldChar begin); it has an end; and everything between
    *  separate and end is text runs only (no paragraph end, tab, break, symbol, box, note, nested field) whose
-   *  joined trimmed text is empty or one number (digits of any script, roman letters, or one or two latin letters,
+   *  joined trimmed text is empty or one number (digits of any script, a well-formed roman number, or one latin letter, repeated or not,
    *  optionally between two hyphens). Its shown value is read, not compared; its instruction is compared after
    *  spaces joined, trimmed, code and switches upper case, and a `\* MERGEFORMAT` removed. Every other field
    *  (DATE, TIME, CREATEDATE ... too) is compared like ordinary text: instruction and shown words. */

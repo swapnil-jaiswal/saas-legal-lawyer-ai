@@ -75,7 +75,7 @@ function requireNowMs(nowMs: unknown): number {
 
 async function hmac(secret: string, payload: Uint8Array): Promise<Uint8Array> {
   const key = await crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
-  const signature = await crypto.subtle.sign('HMAC', key, payload)
+  const signature = await crypto.subtle.sign('HMAC', key, payload as Uint8Array<ArrayBuffer>)
   return new Uint8Array(signature)
 }
 

@@ -453,12 +453,16 @@ const isOn = (value: string | undefined): boolean => value !== undefined && /^(?
 // Rule 1: the fields whose shown value may change by itself. Only these four codes can ever be calculated.
 const PAGE_CODES: ReadonlySet<string> = new Set(['PAGE', 'NUMPAGES', 'SECTIONPAGES', 'PAGEREF'])
 
-// One number: digits of any script, roman letters, or one or two latin letters; optionally between two hyphens.
-const CALCULATED_VALUE = /^(?:-\s*)?(?:\p{Nd}+|[IVXLCDMivxlcdm]+|[A-Za-z]{1,2})(?:\s*-)?$/u
+// One page number as Word writes it: digits of any script, a well-formed roman number in one case, or one latin letter,
+// repeated after the 26th page (AA, BBB); optionally between two hyphens. A word such as CIVIL or no is none of these.
+const ROMAN_NUMBER = /^(?=.)M*(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})$/
 
 const isCalculatedResult = (text: string): boolean => {
   const trimmed = text.trim()
-  return trimmed === '' || CALCULATED_VALUE.test(trimmed)
+  if (trimmed === '') return true
+  const number = /^-\s*(\S+)\s*-$/u.exec(trimmed)?.[1] ?? trimmed
+  return /^\p{Nd}+$/u.test(number) || /^([A-Za-z])\1*$/.test(number) && !/^I{4,}$/i.test(number)
+    || ROMAN_NUMBER.test(number) || (number === number.toLowerCase() && ROMAN_NUMBER.test(number.toUpperCase()))
 }
 
 const fieldInfoOf = (instruction: string): FieldInfo => {
