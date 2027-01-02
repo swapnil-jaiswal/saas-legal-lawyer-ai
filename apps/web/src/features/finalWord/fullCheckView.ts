@@ -147,13 +147,16 @@ const plainText = (pieces: readonly Piece[]): string => pieces.map((piece) => {
   return '';
 }).join('');
 
+// The context keeps the space, or the want of one, where it meets the item: an item cut inside a word, such as the
+// 5 of Rs. 5,000, reads as one word with its context.
 const contextWords = (pieces: readonly Piece[], from: 'start' | 'end'): string => {
-  const words = plainText(pieces).split(/\s+/).filter((word) => word !== '');
-  if (words.length === 0) return '';
+  const text = plainText(pieces);
+  const words = text.split(/\s+/).filter((word) => word !== '');
+  if (words.length === 0) return text === '' ? '' : ' ';
   const kept = from === 'start' ? words.slice(0, CONTEXT_WORDS) : words.slice(-CONTEXT_WORDS);
   const cut = words.length > kept.length;
-  if (from === 'start') return cut ? `${kept.join(' ')} …` : kept.join(' ');
-  return cut ? `… ${kept.join(' ')}` : kept.join(' ');
+  if (from === 'start') return `${/^\s/.test(text) ? ' ' : ''}${kept.join(' ')}${cut ? ' …' : ''}`;
+  return `${cut ? '… ' : ''}${kept.join(' ')}${/\s$/.test(text) ? ' ' : ''}`;
 };
 
 export interface SideContext {

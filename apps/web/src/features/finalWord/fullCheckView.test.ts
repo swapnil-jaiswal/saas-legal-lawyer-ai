@@ -139,7 +139,8 @@ describe('neighbourContext', () => {
         file: [piece('text', 'x')] },
       { same: false, item: 0 },
     ] }]);
-    expect(neighbourContext(result, it0, 'draft').before).toBe('w0 w1 w2 z');
+    // The paragraph end before the item stays a word break where the context meets it.
+    expect(neighbourContext(result, it0, 'draft').before).toBe('w0 w1 w2 z ');
   });
 });
 

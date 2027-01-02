@@ -157,9 +157,11 @@ describe('the small tools of an open draft', () => {
       await mount(ALL);
       const panel = await openTool('Check my final Word file');
       fireEvent.change(within(panel).getByLabelText('Word file (.docx)'), { target: { files: [file] } });
-      await waitFor(() => expect(panel).toHaveTextContent('Amount not in the draft: Rs. 7,000'), { timeout: 10_000 });
-      expect(panel).toHaveTextContent('Amount no longer in the file: Rs. 5,000');
-      expect(panel).not.toHaveTextContent('does not look like this draft');
+      // The changed figure stands in its place on both sides, marked as an amount, with the words around it.
+      await waitFor(() => expect(panel).toHaveTextContent('The fee paid was Rs. 7,000/-.'), { timeout: 10_000 });
+      expect(panel).toHaveTextContent('The fee paid was Rs. 5,000/-.');
+      expect(panel).toHaveTextContent('amount');
+      expect(panel).not.toHaveTextContent("doesn't look like this draft's paper");
       expect(createUrl).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();

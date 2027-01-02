@@ -23,7 +23,7 @@ const SidePane: FC<{ item: WordItem; result: WordCompare; side: Side; t: T }> = 
     <div className={`final-word__side final-word__side--${side}`}>
       <p className="final-word__sideLabel">{t(side === 'draft' ? 'final_word.full.old' : 'final_word.full.new')}</p>
       <p className="final-word__text">
-        {context.before !== '' && <span className="final-word__context">{context.before} </span>}
+        {context.before !== '' && <span className="final-word__context">{context.before}</span>}
         <span className={side === 'draft' ? 'final-word__removed' : 'final-word__added'}>
           {tokens.map((token: SideToken, at: number) => {
             if (token.role === 'note') {
@@ -36,7 +36,7 @@ const SidePane: FC<{ item: WordItem; result: WordCompare; side: Side; t: T }> = 
             return <span key={at}>{token.text}</span>;
           })}
         </span>
-        {context.after !== '' && <span className="final-word__context"> {context.after}</span>}
+        {context.after !== '' && <span className="final-word__context">{context.after}</span>}
       </p>
     </div>
   );
