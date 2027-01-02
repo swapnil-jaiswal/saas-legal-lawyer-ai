@@ -2,7 +2,7 @@
 // languages from the catalogue. Files from the same type carry the question in English and Hindi.
 import { describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { definitionFor } from '@arzi/core/buildDocument';
 import { emptyMatter, parseMatterBody } from '@arzi/core/matterOps';
 import { exportGate } from '@arzi/core/exportGate';
@@ -54,9 +54,10 @@ describe('questions of a document type', () => {
     const onChange = vi.fn();
     render(<DocQuestionsPanel definition={substitution} answers={{}} onChange={onChange} />);
     expect(screen.getByText('Is setting aside of abatement also sought?')).toBeTruthy();
-    fireEvent.click(screen.getByRole('radio', { name: 'Yes' }));
+    const group = screen.getByRole('group', { name: 'Is setting aside of abatement also sought?' });
+    fireEvent.click(within(group).getByRole('radio', { name: 'Yes' }));
     expect(onChange).toHaveBeenCalledWith('setting_aside_abatement', true);
-    fireEvent.click(screen.getByRole('radio', { name: 'No' }));
+    fireEvent.click(within(group).getByRole('radio', { name: 'No' }));
     expect(onChange).toHaveBeenCalledWith('setting_aside_abatement', false);
 
     cleanup();
@@ -94,10 +95,15 @@ describe('questions of a document type', () => {
     const { container } = render(
       <UiLangProvider value="hi"><DocQuestionsPanel definition={substitution} answers={{}} onChange={() => undefined} /></UiLangProvider>,
     );
-    expect(screen.getByRole('radio', { name: hi('doctype.answer.yes') })).toBeTruthy();
-    expect(screen.getByRole('radio', { name: hi('doctype.answer.no') })).toBeTruthy();
-    expect(englishLeft(container, [hi('doctype.questions_heading'), hi('doctype.question.deceased_party'),
-      hi('doctype.question.legal_representatives'), hi('doctype.question.setting_aside_abatement')])).toEqual([]);
+    expect(screen.getAllByRole('radio', { name: hi('doctype.answer.yes') })[0]).toBeTruthy();
+    expect(screen.getAllByRole('radio', { name: hi('doctype.answer.no') })[0]).toBeTruthy();
+    expect(englishLeft(container, [hi('doctype.questions_heading'), hi('doctype.question.filed_under'),
+      hi('doctype.question.deceased_party'), hi('doctype.question.deceased_side'),
+      hi('doctype.question.legal_representatives'), hi('doctype.question.setting_aside_abatement'),
+      hi('doctype.question.right_to_sue_survives'),
+      hi('doctype.guidance.substitution_application.filed_under'),
+      hi('doctype.guidance.substitution_application.legal_representatives'),
+      hi('doctype.answer.yes'), hi('doctype.answer.no')])).toEqual([]);
   });
 
   it('saves filed_under through the panel path and the export gate passes', () => {

@@ -31,7 +31,7 @@ const STANDARD_PART_IDS: readonly StandardPartId[] = ['index', 'cause_title', 'm
   'alternative_remedy', 'advocate_block', 'verification_block', 'stay_title']
 const SLOT_KINDS = ['part', 'model', 'list_of_dates', 'earlier_proceedings', 'alternative_remedy', 'answers_table'] as const
 const COMPONENTS = ['index', 'memoOfParties'] as const
-const ANSWER_ROW_KINDS: readonly ('heading' | 'answer')[] = ['heading', 'answer']
+const ANSWER_ROW_KINDS: readonly ('heading' | 'answer' | 'date')[] = ['heading', 'answer', 'date']
 // The styles formatNumber in numbering.ts formats; only types cross the contract boundary, so they are written out here.
 const NUMBER_STYLES: readonly NumberStyle[] = ['arabic', 'upper_alpha', 'lower_alpha', 'lower_roman']
 // A definition is data, so a key may arrive from JSON with one of these names. They are never sections.
@@ -259,16 +259,16 @@ function check(raw: unknown, parent: ParentSections | null): string[] {
   }
 
   const dateFields = raw.dateFields
+  const dateFieldKeys = new Set<string>()
   if (!Array.isArray(dateFields)) out.push(fault('dateFields', 'not a list'))
   else {
-    const keys = new Set<string>()
     dateFields.forEach((field, i) => {
       const p = at('dateFields', i)
       if (!isObj(field)) { out.push(fault(p, 'not a date field')); return }
       if (keyField(out, at(p, 'key'), field.key)) {
         const key = field.key as string
-        if (keys.has(key)) out.push(fault(at(p, 'key'), 'repeated key'))
-        else keys.add(key)
+        if (dateFieldKeys.has(key)) out.push(fault(at(p, 'key'), 'repeated key'))
+        else dateFieldKeys.add(key)
       }
       strField(out, at(p, 'label'), field.label)
       boolField(out, at(p, 'required'), field.required)
@@ -300,12 +300,21 @@ function check(raw: unknown, parent: ParentSections | null): string[] {
       const rows = answersTable.rows
       if (rows.length < 1 || rows.length > 40) out.push(fault('answersTable.rows', 'needs 1 to 40 rows'))
       const asked = new Set<string>()
+      const askedDates = new Set<string>()
       rows.forEach((row, i) => {
         const p = at('answersTable.rows', i)
         if (!isObj(row)) { out.push(fault(p, 'not a row')); return }
         oneOf(out, at(p, 'kind'), row.kind, ANSWER_ROW_KINDS)
         textField(out, at(p, 'label'), row.label)
         textField(out, at(p, 'labelHi'), row.labelHi)
+        if (row.kind === 'date') {
+          if (!keyField(out, at(p, 'field'), row.field)) return
+          const field = row.field as string
+          if (!dateFieldKeys.has(field)) out.push(fault(at(p, 'field'), 'unknown date field'))
+          else if (askedDates.has(field)) out.push(fault(at(p, 'field'), 'repeated date field'))
+          else askedDates.add(field)
+          return
+        }
         if (row.kind !== 'answer' || !keyField(out, at(p, 'question'), row.question)) return
         const key = row.question as string
         if (!questionKeys.has(key)) out.push(fault(at(p, 'question'), 'unknown question'))
