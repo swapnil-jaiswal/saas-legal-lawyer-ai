@@ -485,6 +485,65 @@ export function parseAdminSpendResponse(raw: unknown): AdminSpendResponse | null
   return out
 }
 
+// ---- the admin models read answer parser (piece M1, screen half) ----------------------------------------------
+/** One row of the models read: the prompt record's function, the task it is sent for, the model and thinking level
+ *  set for it (null when they could not be read), this month's calls and money (null: no counts yet) and the model
+ *  that last answered (null: none recorded). */
+export interface AdminModelsRow {
+  fn: string
+  task: string
+  model: string | null
+  level: string | null
+  calls: number | null
+  microUsd: number | null
+  answeredModel: string | null
+}
+/** One counter row that did not match a live prompt record's model: an older model or a function with no record. */
+export interface AdminModelsOther {
+  fn: string
+  model: string
+  calls: number
+  microUsd: number
+  answeredModel: string | null
+}
+/** `POST /v1/admin/models` `{}` answer (piece M1). */
+export interface AdminModelsResponse {
+  month: string
+  source: 'settings_file'
+  rows: AdminModelsRow[]
+  otherModels: AdminModelsOther[]
+}
+const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 0
+const isTextOrNull = (v: unknown): v is string | null => v === null || isText(v)
+const isWholeOrNull = (v: unknown): v is number | null => v === null || isWhole(v)
+/** Parses `POST /v1/admin/models` answers: exact types, unknown extra keys ignored (docs/RELEASES.md, Answer
+ *  parsers). Anything damaged is null, never a throw. */
+export function parseAdminModelsResponse(raw: unknown): AdminModelsResponse | null {
+  if (!isObj(raw) || !isText(raw.month) || raw.source !== 'settings_file') return null
+  if (!isDenseArray(raw.rows) || !isDenseArray(raw.otherModels)) return null
+  const rows: AdminModelsRow[] = []
+  for (let i = 0; i < raw.rows.length; i += 1) {
+    const row = raw.rows[i]
+    if (!isObj(row) || !isText(row.fn) || !isText(row.task) || !isTextOrNull(row.model)
+      || !isTextOrNull(row.level) || !isWholeOrNull(row.calls) || !isWholeOrNull(row.microUsd)
+      || !isTextOrNull(row.answeredModel)) return null
+    rows.push({
+      fn: row.fn, task: row.task, model: row.model, level: row.level, calls: row.calls,
+      microUsd: row.microUsd, answeredModel: row.answeredModel,
+    })
+  }
+  const otherModels: AdminModelsOther[] = []
+  for (let i = 0; i < raw.otherModels.length; i += 1) {
+    const row = raw.otherModels[i]
+    if (!isObj(row) || !isText(row.fn) || !isText(row.model) || !isWhole(row.calls) || !isWhole(row.microUsd)
+      || !isTextOrNull(row.answeredModel)) return null
+    otherModels.push({
+      fn: row.fn, model: row.model, calls: row.calls, microUsd: row.microUsd, answeredModel: row.answeredModel,
+    })
+  }
+  return { month: raw.month, source: 'settings_file', rows, otherModels }
+}
+
 // ---- reading estimate (3b): one definition, in readingEstimateApi.ts, re-exported here so every caller keeps the
 // same import path. ---------------------------------------------------------------------------------------------
 export {

@@ -12,7 +12,7 @@ import type { CitationRender, IndexPlan, IndexRow, StandardPartId } from './expo
 import type { DocSectionDef, DocTypeDefinition, ResolvedSlot, SectionKey } from './doctype';
 import { affidavitVerificationClauseOf, petitionGroundsRoman, revisionInForce } from './sections';
 import type { VerificationClausePart } from './sections';
-import { CHRONOLOGY_COLUMN_FIELD, chronologyDateText, printedChronology, unconfirmedChronology } from './printedTexts';
+import { answersTableDateText, CHRONOLOGY_COLUMN_FIELD, chronologyDateText, printedChronology, unconfirmedChronology } from './printedTexts';
 import { earlierPetitionAnswerPrinted, earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { ALL_DEFINITIONS, requiredDateKind } from './doctypes';
 import { isIsoDate } from './drafts';
@@ -34,7 +34,8 @@ import { NEW_PAPER_LAYOUT, isNewPaperLayout } from './paperLayout';
 import { paragraphPrints } from './paragraphPrints';
 import { showsText } from './printedText';
 import { realParties } from './hiddenWords';
-import { documentTitleFor, docAnswerOf, matchingTitleVariant, titleHeadingPrintsFor, variantHeadingFor } from './docAnswers';
+import { documentTitleFor, docAnswerOf, matchingTitleVariant, questionShown, titleHeadingPrintsFor, variantHeadingFor,
+  questionRequired } from './docAnswers';
 import { suitCourtAnswerText } from './civilCourts';
 import { applyPaperOrder, formatPaperDate, paperChoicesOf, paperOrder, paperTemplate, splitLeadIn, wantsBreakBeforeFacts,
   wantsLeadInSplit } from './paperChoices';
@@ -825,7 +826,8 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     // A title variant prints as the title heading in the place of the first section's own heading: the generic
     // section heading is left out so the paper does not name the application twice (a type with an answers table
     // between the title and the section keeps its section heading).
-    if (titleHeadingPrintsFor(definition, m) && definition.answersTable === undefined
+    if (titleHeadingPrintsFor(definition, m) && (definition.answersTable === undefined
+      || (!isNewPaperLayout(m) && definition.answersTable.rows.every((row) => row.newLayoutOnly === true)))
       && definition.sections[0]?.key === sectionId && matchingTitleVariant(definition, m.docAnswers) !== null) {
       return null;
     }
@@ -1066,7 +1068,20 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   // The table of particulars: each label in the draft's language beside the advocate's answer, word for word. A yes or
   // no prints its catalogue word and an answer left empty prints the blank to fill in. No header row is printed.
   const answersTableSection = (): DocSection | null => {
-    const rows = definition.answersTable?.rows ?? [];
+    // One general new-drafts condition: a row marked newLayoutOnly stays out of an old draft (no paperLayout 2);
+    // in a new draft such a row prints only when its question is required or answered.
+    const newLayout = isNewPaperLayout(m)
+    const rows = (definition.answersTable?.rows ?? []).filter((row) => {
+      if (row.newLayoutOnly === true && !newLayout) return false
+      if (row.kind === 'date') return answersTableDateText(row.field, m) !== ''
+      if (row.kind === 'heading') return true
+      const question = definition.questions.find((one) => one.key === row.question)
+      if (question !== undefined && !questionShown(question, m.docAnswers)) return false
+      if (row.newLayoutOnly !== true) return true
+      if (question === undefined || questionRequired(question, m)) return true
+      const value = docAnswerOf(m.docAnswers, row.question)
+      return typeof value === 'boolean' || hasVisibleText(value)
+    })
     if (rows.length === 0) return null;
     const yesNoWord = (value: boolean): string => {
       if (!hindiDraft) return value ? 'Yes' : 'No';
@@ -1086,7 +1101,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
       rows: rows.map((row) => (row.kind === 'heading'
         ? { header: false, cells: [textCell(labelText(row), true), textCell('', false)] }
         : { header: false, cells: [textCell(labelText(row), false),
-          textCell(referencesOf(answerText(row.question)).text, false)] })),
+          textCell(referencesOf(row.kind === 'date' ? answersTableDateText(row.field, m) : answerText(row.question)).text, false)] })),
       bookmark: null,
     };
     return { id: i.newId(), sectionId: null, part: null, startOnNewPage: false, blocks: [block] };

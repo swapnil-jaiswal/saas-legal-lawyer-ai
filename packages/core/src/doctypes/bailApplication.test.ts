@@ -46,6 +46,24 @@ const filled = (): MatterBodyV1 => {
   return { ...emptyMatter(), docTypeId: ID, sections, docAnswers, interview, parties }
 }
 
+// The table cells the bail application prints for a matter changed by `patch`.
+const tableRows = (patch: Partial<MatterBodyV1>): string[][] => {
+  let n = 0
+  const m: MatterBodyV1 = { ...filled(), ...patch }
+  const doc = buildCaseDocument({
+    matter: m, document: ID, template: template(), usedFallback: false, unconfirmed: [], paperSize: 'A4', title: 'x',
+    labels: new Map(), now: NOW, newId: () => `id-${++n}`,
+    values: { advocateName: null, advocateEnrolment: null, place: null, date: null, caseNumber: null, deponent: null },
+  }, {
+    refs: (text) => ({ text, missingRefs: [], citations: [], damaged: [] }),
+    part: () => ({ blocks: [], warnings: [] }),
+    indexPlan: () => ({ rows: [], pageSource: 'field', noteKey: 'index_by_field' }),
+  })
+  const table = doc.sections.flatMap((s) => s.blocks).find((b) => b.kind === 'table')
+  if (table === undefined || table.kind !== 'table') throw new Error('no table')
+  return table.rows.map((row) => row.cells.map((cell) => ('text' in cell.value ? cell.value.text : '')))
+}
+
 const gate = (m: MatterBodyV1): ReturnType<typeof exportGate> => exportGate({
   matter: m, template: template(), unconfirmed: [],
   citationGate: { allowed: true, blocking: [], unlisted: 0 }, annexures: { items: [], complete: true },
@@ -108,13 +126,30 @@ describe('the bail application definition', () => {
       ['proclaimed', 'Was the applicant declared a proclaimed offender? Give the details', 'text', false],
       ['co_accused_bail', 'Has any co-accused been given bail? Give the court, case number and date', 'text', false],
       ['grounds_for_bail', 'Why should bail be granted?', 'text', false],
-      ['affidavit_by', 'Who swears the affidavit, and how is this person related to the applicant?', 'text', false],
+      ['affidavit_by', 'Who swears the affidavit, and how is this person related to the applicant?', 'text', true],
+      ['special_act', 'Is a special Act invoked? Name the Act, the provision and the bail condition it places', 'text', false],
+      ['notice_served', 'Notice to the Public Prosecutor, informant or victim: date and how served', 'text', false],
     ])
     expect(definition().questions.every((q) => q.interviewKey === null)).toBe(true)
     expect(definition().questions.find((q) => q.key === 'filed_under')?.guidance).toBe(
       'Regular bail: section 483 of the BNSS (earlier section 439 of the CrPC). Anticipatory bail: section 482 of the BNSS (earlier section 438).')
     expect(definition().questions.filter((q) => q.guidance !== undefined).map((q) => q.key))
-      .toEqual(['filed_under', 'other_cases', 'earlier_bail', 'pending_bail', 'affidavit_by'])
+      .toEqual(['filed_under', 'other_cases', 'earlier_bail', 'pending_bail', 'affidavit_by', 'special_act', 'notice_served'])
+  })
+
+  it('asks the special Act and notice questions with their hints, and requires the affidavit signer in a new draft only', () => {
+    const q = (key: string) => definition().questions.find((one) => one.key === key)
+    expect(q('special_act')?.required).toBeUndefined()
+    expect(q('notice_served')?.required).toBeUndefined()
+    expect(q('affidavit_by')?.required).toBe(true)
+    expect(q('affidavit_by')?.requiredInNewDraftsOnly).toBe(true)
+    const special = q('special_act')?.guidance ?? ''
+    for (const named of ['NDPS Act 1985 s.37', 'UAPA 1967 s.43D(5)', 'PMLA 2002 s.45(1)',
+      'SC/ST (Prevention of Atrocities) Act 1989 ss.14A, 15A and 18']) expect(special, named).toContain(named)
+    const notice = q('notice_served')?.guidance ?? ''
+    for (const named of ['BNSS 2023 s.483(1) and (2)', 'SC/ST Act s.15A(3) and (5)']) expect(notice, named).toContain(named)
+    expect(translate('hi', 'doctype.guidance.criminal_application.special_act')).toMatch(/[\u0900-\u097F]/)
+    expect(translate('hi', 'doctype.guidance.criminal_application.notice_served')).toMatch(/[\u0900-\u097F]/)
   })
 
   it('names an authorised representative as the deponent when the applicant is in custody', () => {
@@ -184,7 +219,7 @@ describe('the table of particulars of the bail application (the rows, before the
     expect(new Set(answered).size).toBe(answered.length)
     expect(BAIL_TABLE.rows.filter((row) => row.kind === 'heading').map((row) => row.label)).toEqual([
       'A. Case details', 'B. Custody', 'C. Status of the trial', 'D. Criminal antecedents', 'E. Bail applications',
-      'F. Coercive processes',
+      'F. Coercive processes', 'G. Special Act, notice and affidavit',
     ])
   })
 
@@ -192,7 +227,7 @@ describe('the table of particulars of the bail application (the rows, before the
     const answered = BAIL_TABLE.rows.flatMap((row) => (row.kind === 'answer' ? [row.question] : []))
     expect(answered).toEqual(['which_application', 'fir_number_date', 'police_station', 'offence_sections', 'maximum_punishment',
       'arrest_date', 'custody_period', 'trial_stage', 'witnesses_cited', 'witnesses_examined', 'other_cases', 'earlier_bail',
-      'pending_bail', 'co_accused_bail', 'warrant_issued', 'proclaimed'])
+      'pending_bail', 'co_accused_bail', 'warrant_issued', 'proclaimed', 'special_act', 'notice_served', 'affidavit_by'])
   })
 })
 
@@ -240,54 +275,105 @@ describe('the bail application contract used to write the model drafting instruc
       ['heading', 'F. Coercive processes', 'च. बाध्यकारी प्रक्रियाएँ'],
       ['answer', 'warrant_issued', 'Whether any non-bailable warrant was issued', 'क्या कोई अजमानतीय वारंट जारी हुआ था'],
       ['answer', 'proclaimed', 'Whether declared a proclaimed offender', 'क्या उद्घोषित अपराधी घोषित किया गया था'],
+      ['heading', 'G. Special Act, notice and affidavit', 'छ. विशेष अधिनियम, नोटिस और शपथपत्र'],
+      ['answer', 'special_act', 'Special Act invoked and the bail condition it places',
+        'लागू विशेष अधिनियम और उसकी ज़मानत शर्त'],
+      ['answer', 'notice_served', 'Notice to Public Prosecutor / informant / victim served on (date)',
+        'लोक अभियोजक / सूचनाकर्ता / पीड़ित को दिया गया नोटिस (तिथि)'],
+      ['answer', 'affidavit_by', 'Affidavit sworn by (relation and authority)',
+        'शपथपत्र किसने दिया (संबंध और अधिकार)'],
     ])
-    // A Hindi draft prints each row's Hindi label, not its English one.
-    let n = 0
-    const m: MatterBodyV1 = { ...filled(), draftLanguage: 'hi' }
-    const doc = buildCaseDocument({
-      matter: m, document: ID, template: template(), usedFallback: false, unconfirmed: [], paperSize: 'A4', title: 'x',
-      labels: new Map(), now: NOW, newId: () => `id-${++n}`,
-      values: { advocateName: null, advocateEnrolment: null, place: null, date: null, caseNumber: null, deponent: null },
-    }, {
-      refs: (text) => ({ text, missingRefs: [], citations: [], damaged: [] }),
-      part: () => ({ blocks: [], warnings: [] }),
-      indexPlan: () => ({ rows: [], pageSource: 'field', noteKey: 'index_by_field' }),
-    })
-    const table = doc.sections.flatMap((s) => s.blocks).find((b) => b.kind === 'table')
-    if (table === undefined || table.kind !== 'table') throw new Error('no table')
-    const labels = table.rows.map((row) => {
-      const cell = row.cells[0]
-      return cell !== undefined && 'text' in cell.value ? cell.value.text : ''
-    })
-    expect(labels).toEqual(BAIL_TABLE.rows.map((row) => row.labelHi))
+    // A Hindi new draft prints each row's Hindi label, not its English one, when every answer is given.
+    const labelsOf = (patch: Partial<MatterBodyV1>): string[] => tableRows(patch).map((row) => row[0] ?? '')
+    const allAnswered = Object.fromEntries(definition().questions
+      .filter((q) => q.kind !== 'yes_no' && q.key !== 'filed_under').map((q) => [q.key, 'Invented base.']))
+    expect(labelsOf({ draftLanguage: 'hi', paperLayout: 2, docAnswers: allAnswered }))
+      .toEqual(BAIL_TABLE.rows.map((row) => row.labelHi))
+    // An old draft (no paperLayout 2) keeps the rows it had, with no new G row.
+    const oldRows = BAIL_TABLE.rows.filter((row) => !('newLayoutOnly' in row && row.newLayoutOnly === true))
+    expect(labelsOf({ draftLanguage: 'hi' })).toEqual(oldRows.map((row) => row.labelHi))
   })
 
-  it('prints the edit the advocate makes to any table answer, and a blank where that answer is cleared', () => {
-    const d = definition()
-    const answered = BAIL_TABLE.rows.flatMap((row) => (row.kind === 'answer' ? [row.question] : []))
-    const tableOf = (docAnswers: Record<string, string | boolean>): string[][] => {
-      let n = 0
-      const m: MatterBodyV1 = { ...filled(), docAnswers }
-      const doc = buildCaseDocument({
-        matter: m, document: ID, template: template(), usedFallback: false, unconfirmed: [], paperSize: 'A4', title: 'x',
-        labels: new Map(), now: NOW, newId: () => `id-${++n}`,
-        values: { advocateName: null, advocateEnrolment: null, place: null, date: null, caseNumber: null, deponent: null },
-      }, {
-        refs: (text) => ({ text, missingRefs: [], citations: [], damaged: [] }),
-        part: () => ({ blocks: [], warnings: [] }),
-        indexPlan: () => ({ rows: [], pageSource: 'field', noteKey: 'index_by_field' }),
-      })
-      const table = doc.sections.flatMap((s) => s.blocks).find((b) => b.kind === 'table')
-      if (table === undefined || table.kind !== 'table') throw new Error('no table')
-      return table.rows.map((row) => row.cells.map((cell) => ('text' in cell.value ? cell.value.text : '')))
+  it('prints no row and no blank for an unanswered optional question in a new draft', () => {
+    const base: Record<string, string | boolean> = Object.fromEntries(
+      definition().questions.filter((q) => q.kind !== 'yes_no' && q.key !== 'filed_under').map((q) => [q.key, 'Invented base.']))
+    const newDraft = { paperLayout: 2 }
+    const rowsOf = (docAnswers: Record<string, string | boolean>, patch: Partial<MatterBodyV1> = {}) =>
+      tableRows({ ...newDraft, ...patch, docAnswers })
+    // An ordinary typed sentence prints word for word beside its row label.
+    expect(rowsOf({ ...base, special_act: 'Invented special answer as typed.' }))
+      .toContainEqual(['Special Act invoked and the bail condition it places', 'Invented special answer as typed.'])
+    // Empty optional answers print neither a row nor a blank.
+    for (const key of ['special_act', 'notice_served']) {
+      const label = BAIL_TABLE.rows.find((row) => row.kind === 'answer' && row.question === key)!.label
+      const rows = rowsOf({ ...base, [key]: '' })
+      expect(rows.map((row) => row[0]), key).not.toContain(label)
+      expect(rows.some((row) => row[1] === BLANK_DETAIL), key).toBe(false)
+      expect(rowsOf({ ...base, [key]: '   ' }).map((row) => row[0]), key).not.toContain(label)
     }
+    // A cleared required answer still prints its row with the blank detail.
+    expect(rowsOf({ ...base, affidavit_by: '' }))
+      .toContainEqual(['Affidavit sworn by (relation and authority)', BLANK_DETAIL])
+    // Hindi prints the Hindi label for an answered row and omits the empty optional one.
+    const hiLabel = BAIL_TABLE.rows.find((row) => row.kind === 'answer' && row.question === 'special_act')!.labelHi
+    expect(rowsOf({ ...base, special_act: 'Invented Hindi line.', notice_served: '' }, { draftLanguage: 'hi' }))
+      .toContainEqual([hiLabel, 'Invented Hindi line.'])
+    expect(rowsOf({ ...base, special_act: '' }, { draftLanguage: 'hi' }).map((row) => row[0])).not.toContain(hiLabel)
+    // An old draft (no paperLayout 2) prints no G row, keeps the old blank, and stays the same on reopen.
+    const old = rowsOf({ ...base, special_act: '' }, { paperLayout: undefined })
+    expect(old.map((row) => row[0])).not.toContain('Special Act invoked and the bail condition it places')
+    expect(old).toContainEqual(['Maximum punishment prescribed', 'Invented base.'])
+    expect(rowsOf({ ...base, maximum_punishment: '' }, { paperLayout: undefined }))
+      .toContainEqual(['Maximum punishment prescribed', BLANK_DETAIL])
+    const reopened = tableRows({ paperLayout: 2, docAnswers: { ...base, notice_served: 'Invented notice line.' } })
+    const again = tableRows({ paperLayout: 2, docAnswers: { ...base, notice_served: 'Invented notice line.' } })
+    expect(again).toEqual(reopened)
+    expect(reopened).toContainEqual(['Notice to Public Prosecutor / informant / victim served on (date)', 'Invented notice line.'])
+  })
+
+  it('prints no section heading without an answer row under it in a new draft, in English and Hindi', () => {
+    const required = Object.fromEntries(definition().questions
+      .filter((q) => q.required === true && q.kind !== 'yes_no' && q.key !== 'filed_under').map((q) => [q.key, 'Invented answer.']))
+    const headingLabels = new Set(BAIL_TABLE.rows.filter((row) => row.kind === 'heading').flatMap((row) => [row.label, row.labelHi]))
+    for (const draftLanguage of ['en', 'hi'] as const) {
+      for (const docAnswers of [{}, required]) {
+        const rows = tableRows({ paperLayout: 2, draftLanguage, docAnswers })
+        for (const [at, row] of rows.entries()) {
+          if (!headingLabels.has(row[0] ?? '')) continue
+          const next = rows.findIndex((one, i) => i > at && headingLabels.has(one[0] ?? ''))
+          const under = rows.slice(at + 1, next < 0 ? undefined : next)
+          expect(under.some((one) => !headingLabels.has(one[0] ?? '')), `${draftLanguage} ${row[0]}`).toBe(true)
+        }
+      }
+    }
+  })
+
+  it('keeps an empty optional row of the original table in a new draft, in English and Hindi', () => {
+    const base: Record<string, string | boolean> = Object.fromEntries(
+      definition().questions.filter((q) => q.kind !== 'yes_no' && q.key !== 'filed_under').map((q) => [q.key, 'Invented base.']))
+    for (const key of ['maximum_punishment', 'arrest_date', 'custody_period', 'trial_stage', 'witnesses_cited',
+      'witnesses_examined', 'co_accused_bail', 'warrant_issued', 'proclaimed']) {
+      const row = BAIL_TABLE.rows.find((one) => one.kind === 'answer' && one.question === key)
+      if (row === undefined || row.kind !== 'answer') throw new Error(`no row ${key}`)
+      for (const draftLanguage of ['en', 'hi'] as const) {
+        const label = draftLanguage === 'hi' ? row.labelHi : row.label
+        expect(tableRows({ paperLayout: 2, draftLanguage, docAnswers: { ...base, [key]: '' } }), `${draftLanguage} ${key}`)
+          .toContainEqual([label, BLANK_DETAIL])
+      }
+    }
+  })
+
+  it('prints the edit the advocate makes to any old table answer, and a blank where that answer is cleared', () => {
+    const d = definition()
+    const oldRows = BAIL_TABLE.rows.filter((row) => !('newLayoutOnly' in row && row.newLayoutOnly === true))
+    const answered = oldRows.flatMap((row) => (row.kind === 'answer' ? [row.question] : []))
     const base: Record<string, string | boolean> = Object.fromEntries(
       d.questions.filter((q) => q.kind !== 'yes_no' && q.key !== 'filed_under').map((q) => [q.key, 'Invented base.']))
     for (const key of answered) {
-      const label = BAIL_TABLE.rows.find((row) => row.kind === 'answer' && row.question === key)!.label
+      const label = oldRows.find((row) => row.kind === 'answer' && row.question === key)!.label
       const edited = `Invented edit of ${key}.`
-      expect(tableOf({ ...base, [key]: edited }), key).toContainEqual([label, edited])
-      expect(tableOf({ ...base, [key]: '' }), key).toContainEqual([label, BLANK_DETAIL])
+      expect(tableRows({ docAnswers: { ...base, [key]: edited } }), key).toContainEqual([label, edited])
+      expect(tableRows({ docAnswers: { ...base, [key]: '' } }), key).toContainEqual([label, BLANK_DETAIL])
     }
   })
 })
@@ -296,6 +382,18 @@ describe('the export gate of the bail application', () => {
   it('lets a filled draft through', () => {
     const g = gate(filled())
     expect(g.canExport, JSON.stringify(g.blockedBy)).toBe(true)
+  })
+
+  it('requires the affidavit signer in a new draft only', () => {
+    const m = filled()
+    const docAnswers = { ...m.docAnswers, affidavit_by: '' }
+    const label = 'Who swears the affidavit, and how is this person related to the applicant?'
+    const missing = (matter: MatterBodyV1): readonly string[] =>
+      gate(matter).items.find((one) => one.id === 'required_answer_missing')?.detail ?? []
+    expect(missing({ ...m, docAnswers })).not.toContain(label)
+    expect(missing({ ...m, docAnswers, paperLayout: 2 })).toContain(label)
+    expect(gate({ ...m, docAnswers }).canExport).toBe(true)
+    expect(gate({ ...m, docAnswers, paperLayout: 2 }).canExport).toBe(false)
   })
 
   it.each(['which_application', 'fir_number_date', 'police_station', 'offence_sections', 'other_cases', 'earlier_bail', 'pending_bail'])(

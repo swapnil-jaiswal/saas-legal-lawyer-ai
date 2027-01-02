@@ -9,6 +9,7 @@ import {
   PROVIDER_ENDPOINTS,
   PROVIDER_IDS,
   PROVIDER_KEY_NAMES,
+  THINKING_LEVELS,
   THINKING_MIN_OUTPUT_TOKENS,
 } from './signaturesProvider'
 import type {
@@ -22,6 +23,7 @@ import type {
   Resolution,
   ResolveInput,
   ResolveModel,
+  ThinkingLevel,
 } from './signaturesProvider'
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
@@ -62,9 +64,16 @@ function readChoice(source: unknown, path: string): ModelChoice | BadChoice {
   if (effort !== undefined) {
     if (source.provider !== 'openai' || !isNonEmptyText(effort)) return bad(`${path}.reasoningEffort`)
   }
+  const level = source.thinkingLevel
+  // A thinking level means something to anthropic alone, and only the three words the contract names.
+  if (level !== undefined) {
+    if (source.provider !== 'anthropic' || typeof level !== 'string'
+      || !(THINKING_LEVELS as readonly string[]).includes(level)) return bad(`${path}.thinkingLevel`)
+  }
   const choice: ModelChoice = { provider: source.provider, model: source.model, maxInputTokens, thinking }
   if (limit !== undefined) choice.maxOutputTokens = limit
   if (effort !== undefined) choice.reasoningEffort = effort
+  if (level !== undefined) choice.thinkingLevel = level as ThinkingLevel
   return choice
 }
 
@@ -138,6 +147,14 @@ const readPrice = (value: unknown): ModelPrice | null => {
     if (!amount(value.cachedInputUsdPerMTok)) return null
     price.cachedInputUsdPerMTok = value.cachedInputUsdPerMTok
   }
+  // Each cache-write kind's own optional price; either may be above the input price. A bad one refuses the price.
+  for (const field of ['cacheWrite5mUsdPerMTok', 'cacheWrite1hUsdPerMTok'] as const) {
+    const write = value[field]
+    if (write !== undefined) {
+      if (!amount(write)) return null
+      price[field] = write
+    }
+  }
   return price
 }
 
@@ -167,6 +184,7 @@ export const resolveModel: ResolveModel = (input: ResolveInput) => {
       outputMode: block.outputMode,
       // Fixed in code, never read from MODELS_JSON: a key only goes to its own service.
       messagesUrl: PROVIDER_ENDPOINTS.anthropic,
+      ...(choice.thinkingLevel === undefined ? {} : { thinkingLevel: choice.thinkingLevel }),
     }
   } else {
     options = { provider: 'openai', reasoningEffort: choice.reasoningEffort ?? null }

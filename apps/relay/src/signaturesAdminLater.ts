@@ -29,6 +29,7 @@ import type { SharedLimitName, SharedLimitState, StoredSharedLimits } from '@arz
 import type { AccountId } from './signatures'
 import type { AdminLimits, AdminRefused, AdminSessionClaim, AdvocateRef, Bonus, KvStep } from './signaturesAdmin'
 import type { AdminActResponse, PauseFlags } from '@arzi/core/apiAdmin'
+import type { FnSpendRow } from './ledgerFunctionSpend'
 
 // ---- ledgerOverride.ts (AL-1) -----------------------------------------------------------------------------------
 
@@ -101,6 +102,11 @@ export type AdminLaterRead =
   | { view: 'periodHistory'; email: string; account: AccountId }
   /** PLAN3 3c more-requests read: the open requests, oldest first, with the advocate's email (not the account). */
   | { view: 'moreRequests'; advocates: AdvocateRef[] }
+  /** Piece M1 models read: one month's fnSpend counter rows (ledgerFunctionSpend.ts). rows null: no counter yet or
+   *  the stored counter is damaged (never a throw; the answer then shows calls null everywhere). */
+  | { view: 'models'; month: MonthKey }
+/** The value of the 'models' read: the counter's rows, or null when missing or damaged. */
+export interface ModelsRead { rows: FnSpendRow[] | null }
 export type AdminLaterAct =
   | ({ act: 'setOverride'; advocate: AdvocateRef & { account: AccountId }; override: LimitOverride } & AdminLimits)
   /** until: the end instant of the announcement (epoch ms, 23:59:59.999 IST of an allowed day); absent: until removed. */
@@ -187,7 +193,7 @@ export interface AdminLaterResults {
   /** pinnedNow (fix round AF-3, DeepSeek LOW 1): true only on the ok answer of the call where the DO itself wrote
    *  adminOwner:<email> (same rule as v1's stampPinned); absent on every other answer. */
   adminLaterRead: { ok: true; value: AdminRefusalsResponse | { days: ErrorDay[] } | AdminSpendResponse
-    | PeriodHistoryResponse | MoreRequestsResponse; pinnedNow?: boolean } | AdminRefused
+    | PeriodHistoryResponse | MoreRequestsResponse | ModelsRead; pinnedNow?: boolean } | AdminRefused
   /** value: for set-limit, the SharedLimitState objects { value, stored } (never a bare number, risk R1). */
   adminLaterAct: {
     ok: true; value: AdminActResponse<LimitOverride | string | SharedLimitState | PauseFlags | AdvocateNote

@@ -8,7 +8,7 @@ import type { MonthKey, UsageRecord, Limits, UsageKind, QuotaDenyReason } from '
 import type { Env } from './env';
 import type { AiBinding } from './env';
 import type { DictationConfig, DictationLanguage, DictationLedger, DictationLimits } from '@arzi/core/apiDictation';
-import type { ProviderRouteDeps } from './signaturesProvider';
+import type { ProviderRouteDeps, ThinkingLevel } from './signaturesProvider';
 export interface Jwk { kty: 'RSA'; kid: string; n: string; e: string; alg?: string; use?: string }
 export interface VerifiedIdentity { email: string; sub: string;   // email lowercased
   // Admin page v1 (signaturesAdmin.ts): the token's `nonce` claim and its `iat` in seconds, when the token has them.
@@ -96,7 +96,7 @@ export interface UsageLedger {
   // known but which differs from the stored one in any field (kind, account, month, microUsd) is unknown and
   // changes nothing. A settle whose new total (month's total, or the account's ikSpendMicroUsd) would leave the
   // safe integer range rejects with RangeError, and so does a settle whose word is neither absent nor 'failed'.
-  settle(reservation: Reservation, actualMicroUsd: number, failed?: 'failed'): Promise<void>;
+  settle(reservation: Reservation, actualMicroUsd: number, failed?: 'failed', call?: { fn: string; model: string; answeredModel?: string }): Promise<void>;
   // Only for a call known not to have been billed. Gives the money back, and for a summary or review the counted
   // unit too. The place the call held for its draft is given back; a draft that already counted stays counted.
   release(reservation: Reservation): Promise<void>;
@@ -120,7 +120,7 @@ export type LedgerOp =
   | { op: 'claim'; account: AccountId; month: MonthKey; need: UsageNeed; limits: Limits; reservationId: string; nowMs?: number }
   | { op: 'claimIk'; account: AccountId; month: MonthKey; microUsd: number; limits: Limits; reservationId: string; nowMs?: number }
   // nowMs: stamped by the Durable Object on every op (a caller's own value is replaced).
-  | { op: 'settle'; reservation: Reservation; actualMicroUsd: number; failed?: 'failed'; nowMs?: number }
+  | { op: 'settle'; reservation: Reservation; actualMicroUsd: number; failed?: 'failed'; fn?: string; model?: string; answeredModel?: string; nowMs?: number }
   | { op: 'release'; reservation: Reservation; nowMs?: number }
   | { op: 'totalSpend'; month: MonthKey };
 export interface LedgerResults { getUsage: UsageRecord; claim: ClaimResult; claimIk: IkClaimResult; settle: null; release: null;
@@ -176,9 +176,12 @@ export interface AnthropicTool { name: string; description: string; inputSchema:
 export interface AnthropicCall { model: string; system: string; user: string; tool: AnthropicTool; maxOutputTokens: number }
 // cutoff: true on a failed reply whose stop_reason was max_tokens (the answer was cut off at the output limit), kept
 // even when the JSON it left behind cannot be parsed, so a reading route can answer it as cut off.
-export type AnthropicOutcome = { ok: true; toolInput: unknown; usage: TokenUsage; truncated: boolean }
+// answeredModel: the reply's own model text (at most 100 characters) on an ok or a billed outcome only; the key is
+// absent otherwise. Nothing reads it yet: it is never logged and never sent to the browser.
+export type AnthropicOutcome = { ok: true; toolInput: unknown; usage: TokenUsage; truncated: boolean; answeredModel?: string }
   | ({ ok: false; kind: 'http_error' | 'timeout' | 'network' | 'bad_response' | 'refusal'; status: number | null;
-      retryable: boolean; cutoff?: true } & ({ billing: 'none' | 'unknown' } | { billing: 'usage'; usage: TokenUsage }));
+      retryable: boolean; cutoff?: true; answeredModel?: string }
+      & ({ billing: 'none' | 'unknown' } | { billing: 'usage'; usage: TokenUsage }));
 // Messages refusals (HTTP 200): output begun, or pre-output bio/frontier_llm/reasoning_extraction → billed;
 // other documented pre-output refusals (including null category) → none. UNVERIFIED: recheck provider policy before release.
 // HTTP errors (PROV decision 6): the provider says failed requests are not charged, so a documented error body
@@ -186,7 +189,7 @@ export type AnthropicOutcome = { ok: true; toolInput: unknown; usage: TokenUsage
 // → none, and the route releases. Any usage → usage; a timeout, a disconnect, 500, any other status and an unreadable
 // body → unknown, settle in full.
 export interface AnthropicDeps { apiKey: string; version: string; timeoutMs: number; fetchImpl: typeof fetch;
-  messagesUrl: string; outputMode: ModelConfig['outputMode'] }
+  messagesUrl: string; outputMode: ModelConfig['outputMode']; thinkingLevel?: ThinkingLevel }
 export type CallAnthropic = (call: AnthropicCall, deps: AnthropicDeps) => Promise<AnthropicOutcome>;   // upstream/anthropic.ts: callAnthropic
 // `doc.<docType>.<sectionKey>`: a section of a document type after version 1 (see signaturesNext.ts).
 export type PromptName = 'system.common' | 'system.language.hi' | 'extract' | `section.${ModelSectionId}` | 'revise' | 'revise.changes' | 'support_check'

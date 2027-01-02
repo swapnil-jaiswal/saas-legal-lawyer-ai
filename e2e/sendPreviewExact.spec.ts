@@ -58,11 +58,16 @@ const draftOfType = async (page: Page, world: Awaited<ReturnType<typeof fakeWorl
 };
 
 /** Opens the preview, reads its exact body, sends it, and returns the preview's body and the body that went out. */
-const previewAndSend = async (page: Page, world: Awaited<ReturnType<typeof fakeWorld>>, lang: 'en' | 'hi'):
-  Promise<{ shown: string; sent: string }> => {
+const previewAndSend = async (page: Page, world: Awaited<ReturnType<typeof fakeWorld>>, lang: 'en' | 'hi',
+  again = false): Promise<{ shown: string; sent: string }> => {
   const t = (key: string): string => translate(lang, key);
   const before = world.sent.filter((s) => s.body.includes('"task":"draft_section"')).length;
   await page.getByRole('button', { name: t('stagesix_paper.draft_section') }).first().click();
+  if (again) {
+    // The section was drafted once and nothing changed since: the card asks inline before the preview (1.61.0).
+    const ask = page.getByRole('group', { name: t('stagesix_paper.draft_again_ask') });
+    await ask.getByRole('button', { name: t('stagesix_paper.draft_again_go'), exact: true }).click();
+  }
   const preview = page.getByRole('region', { name: t('sections.preview.heading') });
   await expect(preview).toBeVisible();
   await preview.getByRole('button', { name: t('stagesix_sheet.exact_body') }).click();
@@ -102,7 +107,7 @@ test('the preview body is the sent body, in English and in Hindi, with the answe
   await page.getByRole('navigation').first().getByRole('button', { name: hi('Drafts'), exact: true }).click();
   await page.getByRole('button', { name: 'Invented exact preview draft' }).click();
   await page.getByRole('tab', { name: hi('Draft'), exact: true }).click();
-  const hindi = await previewAndSend(page, world, 'hi');
+  const hindi = await previewAndSend(page, world, 'hi', true);
   expect(hindi.sent).toBe(hindi.shown);
   expectMasked(hindi.sent);
   expect(world.escaped, 'no real network').toEqual([]);

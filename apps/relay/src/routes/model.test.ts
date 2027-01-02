@@ -8,6 +8,7 @@ import type { AnthropicOutcome, AuthorizeResult, ClaimResult, HandleModel, Model
   PromptRecord, Reservation, UsageLedger } from '../signatures'
 import { handleModel as impl } from './model'
 import { isNotTallied } from '../admin/tally'
+import { callAnthropic as realCallAnthropic } from '../upstream/anthropic'
 
 const handleModel: HandleModel = impl
 
@@ -261,7 +262,7 @@ describe('handleModel: the reserved amount is the most a call can cost', () => {
     const s = setup({ outcome: { ...success, usage: { ...(success as { usage: object }).usage, inputTokens: 0, outputTokens: 0 } } as typeof success })
     await run(s)
     expect(s.ledger.settle).toHaveBeenCalledTimes(1)
-    expect(s.ledger.settle).toHaveBeenCalledWith(expect.anything(), 5000)
+    expect(s.ledger.settle).toHaveBeenCalledWith(expect.anything(), 5000, undefined, { fn: 'section.grounds', model: 'model-d' })
   })
 
   it('counts one draft for one id in capitals and in small letters', async () => {
@@ -282,7 +283,7 @@ describe('handleModel: settlement', () => {
     await new Promise((r) => setTimeout(r, 10))
     expect(answered).toBe(false)
     done(); expect((await p).status).toBe(200)
-    expect(s.ledger.settle).toHaveBeenCalledWith((await res1(s).value).reservation, 1234)
+    expect(s.ledger.settle).toHaveBeenCalledWith((await res1(s).value).reservation, 1234, undefined, { fn: 'section.grounds', model: 'model-d' })
     expect(s.deps.cost).toHaveBeenCalledWith({ inputTokens: 100, outputTokens: 20 }, prices.models['model-d'])
     expect(s.deps.waitUntil).toHaveBeenCalledTimes(1); expect(s.ledger.release).not.toHaveBeenCalled()
   })
@@ -294,7 +295,7 @@ describe('handleModel: settlement', () => {
       const r = await run(s)
       expect(r.status).toBe(200)
       expect(r.json.output).toEqual({ paragraphs: [] })
-      expect(s.ledger.settle).toHaveBeenCalledWith(expect.anything(), 9000)
+      expect(s.ledger.settle).toHaveBeenCalledWith(expect.anything(), 9000, undefined, { fn: 'section.grounds', model: 'model-d' })
       const lines = spy.mock.calls.map((args) => String(args[0])).filter((line) => line.includes('over_reserve'))
       expect(lines).toHaveLength(1)
       expect(JSON.parse(lines[0] ?? '{}')).toEqual({ event: 'over_reserve', task: 'draft_section',
@@ -324,7 +325,7 @@ describe('handleModel: settlement', () => {
     const s = setup({ outcome: { ok: false, kind: 'bad_response', status: 200, retryable: false, billing: 'usage', usage: { inputTokens: 7, outputTokens: 800 } } })
     const r = await run(s)
     expect(r.status).toBe(502); expect(r.json.error?.code).toBe('upstream_error')
-    expect(s.ledger.settle).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 1234, 'failed'); expect(s.ledger.release).not.toHaveBeenCalled()
+    expect(s.ledger.settle).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 1234, 'failed', { fn: 'section.grounds', model: 'model-d' }); expect(s.ledger.release).not.toHaveBeenCalled()
   })
 
   it.each([[429, 'unknown'], [529, 'usage'], [429, 'usage']] as const)(
@@ -366,7 +367,7 @@ describe('handleModel: settlement', () => {
     const s = setup({ outcome: { ...success, truncated: true } })
     const r = await run(s)
     expect(r.status).toBe(200); expect(r.json.truncated).toBe(true)
-    expect(s.ledger.settle).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 1234, 'failed')
+    expect(s.ledger.settle).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 1234, 'failed', { fn: 'section.grounds', model: 'model-d' })
     expect(s.ledger.release).not.toHaveBeenCalled()
   })
 
@@ -379,7 +380,7 @@ describe('handleModel: settlement', () => {
     expect(r.status).toBe(200)
     expect(r.json).toMatchObject({ task: 'draft_section', requestId: 'r1', output: null, truncated: true,
       usage: { model: 'model-d', promptVersion: 'pv-GROUNDS', inputTokens: 7, outputTokens: 800, costMicroUsd: 1234 } })
-    expect(s.ledger.settle).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 1234, 'failed')
+    expect(s.ledger.settle).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 1234, 'failed', { fn: 'section.grounds', model: 'model-d' })
     expect(s.ledger.release).not.toHaveBeenCalled()
   })
 
@@ -390,7 +391,7 @@ describe('handleModel: settlement', () => {
     expect(r.status).toBe(200)
     expect(r.json).toMatchObject({ task: 'draft_section', requestId: 'r1', output: null, truncated: true,
       usage: { model: 'model-d', promptVersion: 'pv-GROUNDS', inputTokens: 0, outputTokens: 0, costMicroUsd: 5000 } })
-    expect(s.ledger.settle).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1', microUsd: 5000 }), 5000, 'failed')
+    expect(s.ledger.settle).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1', microUsd: 5000 }), 5000, 'failed', { fn: 'section.grounds', model: 'model-d' })
     expect(s.ledger.release).not.toHaveBeenCalled()
   })
 
@@ -420,12 +421,12 @@ describe('handleModel: settlement', () => {
     const s = setup({ outcome: { ok: false, kind: 'timeout', status: null, retryable: true, billing: 'unknown' } })
     const r = await run(s)
     expect(r.status).toBe(504); expect(r.json.error?.code).toBe('upstream_timeout')
-    expect(s.ledger.settle).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1', microUsd: 5000 }), 5000, 'failed'); expect(s.ledger.release).not.toHaveBeenCalled()
+    expect(s.ledger.settle).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1', microUsd: 5000 }), 5000, 'failed', { fn: 'section.grounds', model: 'model-d' }); expect(s.ledger.release).not.toHaveBeenCalled()
   })
 
   it('a network failure with unknown billing settles in full and is 502', async () => {
     const s = setup({ outcome: { ok: false, kind: 'network', status: null, retryable: true, billing: 'unknown' } })
-    expect((await run(s)).status).toBe(502); expect(s.ledger.settle).toHaveBeenCalledWith(expect.anything(), 5000, 'failed')
+    expect((await run(s)).status).toBe(502); expect(s.ledger.settle).toHaveBeenCalledWith(expect.anything(), 5000, 'failed', { fn: 'section.grounds', model: 'model-d' })
   })
 
   it('only a proven unbilled failure releases the reservation', async () => {
@@ -441,7 +442,7 @@ describe('handleModel: settlement', () => {
     // Decision: a 529 with unknown billing may have been billed, so the code is upstream_busy (cannot tell), not 503.
     const s = setup({ outcome: { ok: false, kind: 'http_error', status: 529, retryable: true, billing: 'unknown' } })
     expect((await run(s)).status).toBe(503)
-    expect(s.ledger.settle).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1', microUsd: 5000 }), 5000, 'failed')
+    expect(s.ledger.settle).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1', microUsd: 5000 }), 5000, 'failed', { fn: 'section.grounds', model: 'model-d' })
     expect(s.ledger.release).not.toHaveBeenCalled()
   })
 
@@ -617,6 +618,33 @@ describe('handleModel: the paperSides object on the request matter', () => {
       expect(r.json.error?.code).toBe('bad_request')
       expect(s.deps.prompts.get).not.toHaveBeenCalled()
       noSpend(s)
+    }
+  })
+})
+
+describe('A2: a schema_enforcement_failed answer on /v1/model', () => {
+  it('one call sent, none repeated, settled as failed, the browser gets today\'s upstream_error', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      const answer = JSON.stringify({ type: 'message', role: 'assistant', model: 'model-answered-z',
+        content: [{ type: 'text', text: JSON.stringify({ paragraphs: [{ text: 'P-ANSWER-LEAK' }] }) }],
+        stop_reason: 'schema_enforcement_failed', usage: { input_tokens: 100, output_tokens: 20 } })
+      const fetchImpl = vi.fn(async () => new Response(answer, { status: 200 })) as unknown as typeof fetch
+      const s = setup({ deps: { callAnthropic: realCallAnthropic, fetchImpl } })
+      const r = await run(s)
+      expect(fetchImpl).toHaveBeenCalledTimes(1)
+      expect(s.ledger.settle).toHaveBeenCalledTimes(1)
+      expect(s.ledger.settle).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 1234, 'failed', { fn: 'section.grounds', model: 'model-d', answeredModel: 'model-answered-z' })
+      expect(s.ledger.release).not.toHaveBeenCalled()
+      expect(r.status).toBe(502)
+      expect(r.json.error?.code).toBe('upstream_error')
+      const shown = JSON.stringify(r.json)
+      expect(shown).not.toContain('P-ANSWER-LEAK')
+      expect(shown).not.toContain('model-answered-z')
+      const logged = spy.mock.calls.map((args) => String(args[0])).join('\n')
+      expect(logged).not.toContain('model-answered-z')
+    } finally {
+      spy.mockRestore()
     }
   })
 })

@@ -773,7 +773,7 @@ describe('the forum and High Court leftovers', () => {
       condonation_application: '3229abab8186a9fcf0bec7138dc262056f5b0efdd24e0ac13a2c18affafd59ee',
       early_hearing_application: 'f6bab65210b908550185ac950657ca0813bb3b98c5c63ab0b93ce25e28de070e',
       amendment_application: '9224a7ab04619890b5808639848aad496aa8d59d2c6d8fbdd21df10fd5cdac08',
-      substitution_application: 'e00f63e829a9fff6984c8c0b34667366c96ce771d040fe7ebbc3be7cc5b24aa7',
+      substitution_application: '051c3380e84218cbcf693cb333ec192a2faf7e39bf8267f8bea573002fd2fb8c',
       interim_relief_application: 'cb4d329306af97d566870b11126397a93387c76c2bc149e1383f8e50e5a834df',
       // Both notices and all four appeals took titleHeading and their new titles in 187a831c: LEGAL NOTICE, and MEMO
       // OF APPEAL; the section 106 notice also carries notice_mode guidance from the same commit. Each notice's
@@ -808,7 +808,7 @@ describe('the forum and High Court leftovers', () => {
       other_party_application: '2c3eb0c62a857f9725b3a588946d89b3122f7576f1d589b08dfce4d92a33c837',
       interim_order_application: '30f3dbca04b831eed65cc11709fae662e8533cbbd2f7bb17360239ff48d57ffd',
       // criminal_application changed in piece q-new-papers: d418e29b added custody guidance to affidavit_by.
-      criminal_application: 'c81426d94a875dc8f4d9fbba9c3dcf88a8d7ad09fbc569cca5db515bf7c9294d',
+      criminal_application: 'f4f5cd84e1b1971742fe2877c61e35d7789eb1902fc542ed93acf3d9bddf6801',
       // Re-taken at the join: the newer branch's late-filing question beside release's verification clause.
       writ_rejoinder_affidavit: 'e7fc4bed80c0b131072d0037d493c5290defebd63be2b0321b26a667559098d3',
     }

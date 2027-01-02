@@ -245,7 +245,7 @@ describe('reading route hard cases', () => {
     const s = setup({ outcome: { ok: true, toolInput: { points: [] }, usage: { inputTokens: 0, outputTokens: 9 }, truncated: false } })
     const r = await run(s)
     expect(r.status).toBe(200)
-    expect(s.docLedger.settleDoc).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 5000)
+    expect(s.docLedger.settleDoc).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 5000, undefined, { fn: 'reading.summary', model: 'model-d' })
   })
 
   it('settles the billed usage of a billed failure, and reports no part of the upstream text', async () => {
@@ -253,7 +253,7 @@ describe('reading route hard cases', () => {
       usage: { inputTokens: 40, outputTokens: 0 } } })
     const r = await run(s)
     expect(r.status).toBe(502)
-    expect(s.docLedger.settleDoc).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 1234, 'failed')
+    expect(s.docLedger.settleDoc).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 1234, 'failed', { fn: 'reading.summary', model: 'model-d' })
     expect(s.docLedger.releaseDoc).not.toHaveBeenCalled()
   })
 
