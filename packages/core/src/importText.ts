@@ -1111,6 +1111,3 @@ const extractMarked = async (input: E.ImportInput, deps: { unzip: E.UnzipEntryFn
 };
 
 export const extractImportText: ExtractImportTextFn = (input, deps) => extractMarked(input, deps, false);
-
-/** The .docx reader for the final Word check, which keeps the marks around the text of page fields. */
-export const extractFinalWordText: ExtractImportTextFn = (input, deps) => extractMarked(input, deps, true);

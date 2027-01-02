@@ -31,7 +31,7 @@ export const APPELLANT_RESPONDENT: CauseSideLabels = {
 export const APPLICANT_OPPOSITE_PARTY: CauseSideLabels = { petitioner: side('Applicant'), respondent: '\u2026Opposite party' };
 
 // The five general applications in a pending case: the moving side is the applicant and the other side the
-// opposite parties. The bracket plural reads 'Opposite party(ies)' (accepted by finalWord's SIDE_LEADER), and when
+// opposite parties. The bracket plural reads 'Opposite party(ies)' (as a court paper writes it), and when
 // the label follows the party count partyLabel turns it into 'Opposite parties'.
 const GENERAL_APPLICATIONS: ReadonlySet<string> = new Set([
   'misc_application', 'condonation_application', 'early_hearing_application', 'amendment_application',

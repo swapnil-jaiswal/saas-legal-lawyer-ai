@@ -59,11 +59,12 @@ export const NO_RESULT_TOOLS: readonly NoResultTool[] = [
   },
   {
     id: 'finalWord',
-    at: ['apps/web/src/features/finalWord/FinalWordPanel.tsx:90'],
+    at: ['apps/web/src/features/finalWord/FinalWordPanel.tsx:115', 'apps/web/src/features/finalWord/FullCheckResult.tsx:136'],
     ways: [
-      'final_word.not_docx', 'final_word.not_read', 'final_word.too_long', 'final_word.too_large',
-      'final_word.locked', 'final_word.old_doc', 'final_word.no_template', 'final_word.no_draft',
-      'final_word.none', 'final_word.references_unchecked', 'final_word.unlike',
+      'final_word.not_read', 'final_word.too_large', 'final_word.locked', 'final_word.old_doc', 'final_word.no_template',
+      'final_word.no_draft', 'final_word.full.pdf', 'final_word.full.damaged', 'final_word.full.no_document',
+      'final_word.full.empty', 'final_word.full.hidden_name', 'final_word.full.too_long', 'final_word.full.stopped',
+      'final_word.full.could_not', 'final_word.full.unlike', 'final_word.full.none',
     ],
   },
   {

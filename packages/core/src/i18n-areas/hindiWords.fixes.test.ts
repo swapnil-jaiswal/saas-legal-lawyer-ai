@@ -12,11 +12,6 @@ describe('Hindi screen words', () => {
     expect(translate('hi', 'workspace.msg.dates_many', { count: 3 })).toBe('3 तिथियाँ')
   })
 
-  it('calls headers हैडर in the Final Word limits, as the page settings do', () => {
-    expect(translate('hi', 'final_word.limits')).toContain('हैडर और फ़ुटर नहीं पढ़े जाते।')
-    expect(translate('hi', 'final_word.limits')).not.toContain('शीर्षक और फ़ुटर')
-  })
-
   it('reads the order under challenge as a sentence, not चुनौती दिया गया', () => {
     expect(translate('hi', 'stagesix_sheet.order')).toBe('जिस आदेश को चुनौती दी गई है')
   })
