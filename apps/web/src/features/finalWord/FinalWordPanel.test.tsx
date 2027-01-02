@@ -481,8 +481,8 @@ describe('FinalWordPanel result', () => {
     const details = summary.closest('details');
     expect(details).not.toBeNull();
     expect(details).not.toHaveAttribute('open');
-    expect(screen.getByText('Read: word/document.xml (in the draft) 120 characters')).toBeInTheDocument();
-    expect(screen.getByText('Read: word/document.xml (in your file) 118 characters')).toBeInTheDocument();
+    expect(screen.getByText('Read in full: word/document.xml (in the draft), characters: 120')).toBeInTheDocument();
+    expect(screen.getByText('Read in full: word/document.xml (in your file), characters: 118')).toBeInTheDocument();
     expect(screen.getByText('Not text of the paper (not compared): word/styles.xml, docProps/core.xml')).toBeInTheDocument();
   });
 });

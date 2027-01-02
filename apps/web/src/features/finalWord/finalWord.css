@@ -175,7 +175,8 @@
   white-space: pre-wrap;
 }
 
-.final-word__removed {
+.final-word__removed,
+.final-word__struck {
   text-decoration: line-through;
 }
 

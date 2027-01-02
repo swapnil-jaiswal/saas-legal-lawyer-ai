@@ -123,7 +123,7 @@ export const finalWordWords: UiCatalogue = {
   // translator: check
   'final_word.full.inserted': { en: 'inserted in Word (tracked)', hi: 'Word में जोड़ा गया (ट्रैक)' },
   // translator: check
-  'final_word.full.deleted': { en: 'marked as deleted in Word', hi: 'Word में हटाया गया चिह्नित' },
+  'final_word.full.deleted': { en: 'marked as deleted in Word', hi: 'Word में हटाने के लिए चिह्नित' },
   // translator: check
   'final_word.full.hidden': { en: 'hidden in Word', hi: 'Word में छिपा हुआ' },
   // translator: check
@@ -138,6 +138,8 @@ export const finalWordWords: UiCatalogue = {
   'final_word.full.part_removed': { en: 'part removed', hi: 'भाग हटाया गया' },
   // translator: check
   'final_word.full.comment_on': { en: 'comment on “{words}”', hi: '“{words}” पर टिप्पणी' },
+  // translator: check
+  'final_word.full.comment_plain': { en: 'comment on no marked words', hi: 'बिना चिह्नित शब्दों वाली टिप्पणी' },
   // translator: check
   'final_word.full.page_number': { en: '{page number}', hi: '{पृष्ठ संख्या}' },
   // translator: check
@@ -171,7 +173,7 @@ export const finalWordWords: UiCatalogue = {
   // translator: check
   'final_word.full.in_draft': { en: '(in the draft)', hi: '(ड्राफ़्ट में)' },
   // translator: check
-  'final_word.full.read': { en: 'Read: {part} {n} characters', hi: 'पढ़ा गया: {part} {n} अक्षर' },
+  'final_word.full.read': { en: 'Read in full: {part}, characters: {n}', hi: 'पूरा पढ़ा गया: {part}, अक्षर: {n}' },
   // translator: check
   'final_word.full.read_title': { en: 'What was read', hi: 'क्या पढ़ा गया' },
   // translator: check

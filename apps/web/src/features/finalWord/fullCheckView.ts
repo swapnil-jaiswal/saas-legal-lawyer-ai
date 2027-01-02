@@ -39,7 +39,8 @@ export const kindText = (t: T, item: WordItem): string | null => {
     case 'changed': return null;
     case 'tracked_deleted': return t('final_word.full.deleted');
     case 'tracked_inserted': return t('final_word.full.inserted');
-    case 'comment': return t('final_word.full.comment_on', { words: item.anchoredTo ?? '' });
+    case 'comment': return item.anchoredTo === undefined || item.anchoredTo.trim() === ''
+      ? t('final_word.full.comment_plain') : t('final_word.full.comment_on', { words: item.anchoredTo });
     case 'number_added': return t('final_word.full.number_added');
     case 'number_removed': return t('final_word.full.number_removed');
     case 'field_changed':
@@ -62,7 +63,8 @@ export const smallCount = (result: WordCompare): number =>
 export interface SideToken {
   text: string;
   /** marker: a word for something that cannot be seen; note: what Word marked the piece as; text: the piece itself. */
-  role: 'text' | 'marker' | 'note';
+  /** 'struck' is text Word keeps in the file but marks as deleted: it is drawn struck through. */
+  role: 'text' | 'struck' | 'marker' | 'note';
 }
 
 /** The field a piece belongs to, when the item carries its side's field. */
@@ -98,8 +100,9 @@ export const sideTokens = (t: T, item: WordItem, side: Side): SideToken[] => {
   for (const piece of side === 'draft' ? item.draft : item.file) {
     if (piece.kind === 'text') {
       let run = '';
+      const struck = piece.mark?.tracked === 'deleted' || piece.mark?.tracked === 'moved_from';
       const flush = (): void => {
-        if (run !== '') out.push({ text: run, role: 'text' });
+        if (run !== '') out.push({ text: run, role: struck ? 'struck' : 'text' });
         run = '';
       };
       for (const ch of piece.text) {

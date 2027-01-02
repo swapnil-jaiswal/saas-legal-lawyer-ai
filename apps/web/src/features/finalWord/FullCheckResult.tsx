@@ -27,11 +27,12 @@ const SidePane: FC<{ item: WordItem; result: WordCompare; side: Side; t: T }> = 
         <span className={side === 'draft' ? 'final-word__removed' : 'final-word__added'}>
           {tokens.map((token: SideToken, at: number) => {
             if (token.role === 'note') {
-              return <span key={at} className="final-word__pieceNote">{token.text} </span>;
+              return <span key={at} className="final-word__pieceNote"> ({token.text}) </span>;
             }
             if (token.role === 'marker') {
               return <span key={at} className="final-word__marker">{token.text}</span>;
             }
+            if (token.role === 'struck') return <span key={at} className="final-word__struck">{token.text}</span>;
             return <span key={at}>{token.text}</span>;
           })}
         </span>

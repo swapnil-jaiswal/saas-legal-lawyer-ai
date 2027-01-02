@@ -99,7 +99,7 @@ describe('sideTokens', () => {
     ] });
     const tokens = sideTokens(t, it0, 'draft');
     expect(tokens.map((token) => `${token.role}:${token.text}`)).toEqual([
-      'text:gone', 'note:marked as deleted in Word', 'text: too', 'text:new', 'note:inserted in Word (tracked)',
+      'struck:gone', 'note:marked as deleted in Word', 'struck: too', 'text:new', 'note:inserted in Word (tracked)',
       'text:dark', 'note:hidden in Word',
     ]);
   });
