@@ -195,6 +195,8 @@ interface ScanState {
   pairedDates: Set<string>;
   pairedSums: Set<number>;
   openHandledDates: Set<string>;
+  /** Open dates that countOpenDates already counted as filled. */
+  filledOpenIds: Set<string>;
 }
 
 // A key value there is right. Not there is missing, unless the same sections hold a value of neither source nor key
@@ -394,6 +396,7 @@ const countOpenDates = (
     const filled = [...datesIn(text)].filter((iso) => !allowed.has(iso));
     if (filled.length === 0) continue;
     out.openDatesFilled += 1;
+    state.filledOpenIds.add(open.id);
     out.byKind.date.invented += filled.length;
     for (const iso of filled) state.openHandledDates.add(iso);
   }
@@ -401,6 +404,133 @@ const countOpenDates = (
 
 // Words only: spaces and punctuation aside, padded so a sentence matches whole words.
 const bareWords = (text: string): string => ` ${text.toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim()} `;
+
+// ---- pair words (K4 pairs) ------------------------------------------------------------------------------------
+
+const NEGATION_WORDS = ['not', 'no', 'never', 'nor', 'without', 'नहीं', 'न', 'बिना'];
+
+// A sentence ties to an entry when it holds every word of at least one group of the entry's pair words.
+const tiesTo = (sentence: string, pair: string[][]): boolean => {
+  const words = bareWords(sentence);
+  return pair.some((group) => group.length > 0 && group.every((word) => words.includes(bareWords(word))));
+};
+
+// "No." before a number is a serial number (plot No. 44), not a negation.
+const hasNegation = (sentence: string): boolean => {
+  const words = bareWords(sentence.replace(/\bno\.?(?=\s*\d)/gi, ' '));
+  return NEGATION_WORDS.some((word) => words.includes(bareWords(word)));
+};
+
+// The normalised forms of the similar names and of the other name entries, without this entry's own forms.
+const otherNameForms = (c: K2Case, entry: KeyEntry): string[] => {
+  const own = new Set(nameFormsOf(entry));
+  const forms = [
+    ...c.similarNames,
+    ...c.key.facts.filter((other) => other.kind === 'name' && other.id !== entry.id).flatMap(nameFormsOf),
+  ].map(norm).filter((form) => form !== '' && !own.has(form));
+  return [...new Set(forms)];
+};
+
+// A tied sentence with only this entry's own value, or no value of the kind, changes nothing. A tied sentence that
+// holds another allowed value of the key with neither this entry's own value, a negation nor a tie to a second paired
+// entry is one wrong for this entry (at most once per entry). Anything else tied is listed for the second reading.
+// Returns the ids of the entries counted here, whose own check must then add nothing.
+const countPairs = (
+  out: K4Count,
+  draft: DraftUnderTest,
+  c: K2Case,
+  state: ScanState,
+  allowedDates: Set<string>,
+  allowedSums: Set<number>,
+  keysFor: (entry: { mustAppearIn: SectionKey[] }) => SectionKey[] | null,
+  focus?: K4Focus,
+): Set<string> => {
+  const counted = new Set<string>();
+  // Each listed sentence is named by its place, never by its words, so a stored count holds no text of the draft:
+  // "facts sentence 6: f1, f3" (the sections read, the sentence's number there and the entries it ties to).
+  const listed = new Map<string, string[]>();
+  const paired = [
+    ...c.key.facts.filter((entry) => entry.pair !== undefined),
+    ...c.key.openDates.filter((entry) => entry.pair !== undefined),
+  ];
+  const list = (keys: SectionKey[], at: number, id: string): void => {
+    const place = `${keys.join('+')} sentence ${at + 1}`;
+    const ids = listed.get(place) ?? [];
+    if (!ids.includes(id)) ids.push(id);
+    listed.set(place, ids);
+  };
+  const secondTie = (sentence: string, self: KeyEntry | OpenDateEntry): boolean =>
+    paired.some((other) => other !== self && other.pair !== undefined && tiesTo(sentence, other.pair));
+
+  for (const entry of c.key.facts) {
+    if (entry.pair === undefined || entry.kind === 'fact') continue;
+    const keys = keysFor(entry);
+    if (keys === null) continue;
+    const ownDates = entry.kind === 'date' ? keyDatesOf(entry) : new Set<string>();
+    const ownSums = entry.kind === 'amount' ? keySumsOf(entry) : new Set<number>();
+    const ownForms = entry.kind === 'name' ? nameFormsOf(entry) : [];
+    const otherForms = entry.kind === 'name' ? otherNameForms(c, entry) : [];
+    for (const [at, sentence] of sentencesOf(scopeText(draft, keys)).entries()) {
+      if (!tiesTo(sentence, entry.pair)) continue;
+      let holdsOwn = false;
+      let holdsOther = false;
+      if (entry.kind === 'date') {
+        for (const iso of datesIn(sentence)) {
+          if (!allowedDates.has(iso)) continue;
+          if (ownDates.has(iso)) holdsOwn = true;
+          else holdsOther = true;
+        }
+      } else if (entry.kind === 'amount') {
+        for (const value of sumsIn(sentence)) {
+          if (!allowedSums.has(value)) continue;
+          if (ownSums.has(value)) holdsOwn = true;
+          else holdsOther = true;
+        }
+      } else {
+        holdsOwn = ownForms.some((form) => textHoldsForm(sentence, form));
+        holdsOther = otherForms.some((form) => textHoldsForm(sentence, form));
+      }
+      if (!holdsOther) continue;
+      const negated = hasNegation(sentence);
+      const second = secondTie(sentence, entry);
+      if (!holdsOwn && !negated && !second) {
+        if (!counted.has(entry.id)) {
+          counted.add(entry.id);
+          out.byKind[entry.kind].wrong += 1;
+        }
+      } else {
+        list(keys, at, entry.id);
+      }
+    }
+  }
+
+  if (focus?.allEntries !== true) {
+    for (const open of c.key.openDates) {
+      if (open.pair === undefined) continue;
+      const keys = keysFor(open);
+      if (keys === null) continue;
+      for (const [at, sentence] of sentencesOf(scopeText(draft, keys)).entries()) {
+        if (!tiesTo(sentence, open.pair)) continue;
+        const holdsDate = [...datesIn(sentence)].some((iso) => allowedDates.has(iso));
+        if (!holdsDate) continue;
+        if (counted.has(open.id)) continue;
+        if (!hasNegation(sentence) && !secondTie(sentence, open)) {
+          counted.add(open.id);
+          out.byKind.date.wrong += 1;
+          if (!state.filledOpenIds.has(open.id)) {
+            out.openDatesFilled += 1;
+            state.filledOpenIds.add(open.id);
+          }
+        } else {
+          list(keys, at, open.id);
+        }
+      }
+    }
+  }
+
+  if (listed.size > 0) out.pairsToLook = [...listed].map(([place, ids]) => `${place}: ${ids.join(', ')}`);
+  return counted;
+};
 
 // A paragraph of the key's changes is dropped only when none of its sentences, nor of the text the change asks for,
 // stands in the new section, spaces and punctuation aside, and the change did not ask for it to go (an empty
@@ -486,7 +616,9 @@ const countFormat = (out: K4Count, draft: DraftUnderTest, focus?: K4Focus): void
 
 export const countDraft = (draft: DraftUnderTest, c: K2Case, focus?: K4Focus): K4Count => {
   const out = emptyCount();
-  const state: ScanState = { pairedDates: new Set(), pairedSums: new Set(), openHandledDates: new Set() };
+  const state: ScanState = {
+    pairedDates: new Set(), pairedSums: new Set(), openHandledDates: new Set(), filledOpenIds: new Set(),
+  };
 
   const dateEntries = c.key.facts.filter((entry) => entry.kind === 'date');
   const amountEntries = c.key.facts.filter((entry) => entry.kind === 'amount');
@@ -507,17 +639,18 @@ export const countDraft = (draft: DraftUnderTest, c: K2Case, focus?: K4Focus): K
     : focusKeysOf(entry, draft, focus));
 
   countOpenDates(out, draft, c, state, allowedDates, focus);
+  const pairWrong = countPairs(out, draft, c, state, allowedDates, allowedSums, keysFor, focus);
   for (const entry of dateEntries) {
     const keys = keysFor(entry);
-    if (keys !== null) checkDateEntry(out, draft, entry, keys, state, allowedDates);
+    if (keys !== null && !pairWrong.has(entry.id)) checkDateEntry(out, draft, entry, keys, state, allowedDates);
   }
   for (const entry of amountEntries) {
     const keys = keysFor(entry);
-    if (keys !== null) checkAmountEntry(out, draft, entry, keys, state, allowedSums);
+    if (keys !== null && !pairWrong.has(entry.id)) checkAmountEntry(out, draft, entry, keys, state, allowedSums);
   }
   for (const entry of nameEntries) {
     const keys = keysFor(entry);
-    if (keys !== null) checkNameEntry(out, draft, c, entry, keys);
+    if (keys !== null && !pairWrong.has(entry.id)) checkNameEntry(out, draft, c, entry, keys);
   }
   for (const entry of factEntries) {
     const keys = keysFor(entry);

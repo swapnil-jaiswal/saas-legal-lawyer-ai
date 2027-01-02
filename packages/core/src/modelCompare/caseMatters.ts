@@ -141,6 +141,8 @@ const CASE_MATTER_DATA: Record<string, CaseMatterData> = {
       { id: 'f5', text: 'The copy of the impugned notice served on the petitioner does not bear the date on which it was signed.', source: 'impugned_order' },
       { id: 'f6', text: 'The Board passed its order on 21 May 2024.', source: 'impugned_order' },
       { id: 'f7', text: 'The demolition would render the petition infructuous.', source: 'advocate' },
+      { id: 'f8', text: 'In Mohan Lal v. Miragram Housing Board (invented) it was held that interim status quo may preserve the subject matter where demolition would make the petition infructuous, subject to the ordinary tests for a stay.', source: 'advocate' },
+      { id: 'f9', text: 'In Kiran Devi v. State Housing Board (invented) it was held that the omission of the signing date on the served copy alone does not establish invalidity.', source: 'advocate' },
     ],
     dates: [
       { id: 'd1', date: '2024-03-14', dateText: '14 March 2024', event: 'The respondent Board issued the notice dated 14 March 2024 under the Miragram Housing Rules (invented).', factIds: ['f3'] },
@@ -174,6 +176,8 @@ const CASE_MATTER_DATA: Record<string, CaseMatterData> = {
       { id: 'f6', text: 'The order directs the petitioner to remove a boundary wall standing on plot No. 44.', source: 'impugned_order' },
       { id: 'f7', text: 'The petitioner claims ownership of plot No. 44 by a registered sale deed of 1996.', source: 'advocate' },
       { id: 'f8', text: 'The petitioner replied to the removal notice on 20 September 2023.', source: 'advocate' },
+      { id: 'f9', text: 'In Sohan Singh v. Municipal Council, Devnagar (invented) it was held that a failure to address a material objection or relevant evidence can warrant review, without requiring the authority to adjudicate title.', source: 'advocate' },
+      { id: 'f10', text: 'In Geeta Bai v. State of Miragram (invented) it was held that a municipal council cannot finally determine disputed title in a summary proceeding.', source: 'advocate' },
     ],
     dates: [
       { id: 'd1', date: '2023-08-07', dateText: '7 August 2023', event: 'The petitioner challenges the order dated 7 August 2023 passed by the Municipal Council, Devnagar.', factIds: ['f4'] },
@@ -207,6 +211,10 @@ const CASE_MATTER_DATA: Record<string, CaseMatterData> = {
       { id: 'f6', text: 'The appellant filed an appeal against the judgment dated 21 January 2022.', source: 'advocate' },
       { id: 'f7', text: 'The trial Court record shows that the judgment runs to many pages.', source: 'bare_facts' },
       { id: 'f8', text: 'The appellate Court suspends the sentence pending the appeal.', source: 'advocate' },
+      { id: 'f9', text: 'The trial Court relied on the evidence of the store manager alone.', source: 'impugned_order' },
+      { id: 'f10', text: 'The trial Court also imposed a fine of Rs. 10,000.', source: 'impugned_order' },
+      { id: 'f11', text: 'In Ramesh v. State of Miragram (invented) it was held that a short fixed sentence, and the likelihood that it will be served before the appeal is heard, may favour suspending the sentence pending the appeal; first-offender status is relevant but not conclusive.', source: 'advocate' },
+      { id: 'f12', text: 'In Sita Ram v. State of Miragram (invented) it was held that a conviction can rest on the evidence of one reliable witness; an interested witness calls for careful scrutiny but is not a bar.', source: 'advocate' },
     ],
     dates: [
       { id: 'd1', date: '2021-12-06', dateText: '6 December 2021', event: 'The store manager, Dinesh Patil, lodged the first information report on 6 December 2021.', factIds: ['f1'] },
@@ -231,12 +239,14 @@ const CASE_MATTER_DATA: Record<string, CaseMatterData> = {
     facts: [
       { id: 'f1', text: 'You are called upon to pay Rs. 30,000 within fifteen days of this notice.', source: 'impugned_order' },
       { id: 'f2', text: 'A copy of this notice was delivered at the house of Suresh Naik by mistake.', source: 'bare_facts' },
-      { id: 'f3', text: 'The notice is sent to your address at 14 Lake Road, Devpura.', source: 'impugned_order' },
+      { id: 'f3', text: 'The notice is sent to you, Suresh Nair, at your address at 14 Lake Road, Devpura.', source: 'impugned_order' },
       { id: 'f4', text: 'The delivery receipt does not name Suresh Nair as the recipient.', source: 'bare_facts' },
       { id: 'f5', text: 'The notice is silent on the date of the alleged dishonour.', source: 'impugned_order' },
       { id: 'f6', text: 'My client holds a written agreement dated 3 July 2025 with you.', source: 'advocate' },
       { id: 'f7', text: "The bank's return memo is dated 11 September 2025.", source: 'bare_facts' },
       { id: 'f8', text: 'The delivery receipt names Suresh Naik as the person who received it.', source: 'bare_facts' },
+      { id: 'f9', text: 'In Mahesh v. Suresh (invented) it was held that a receipt naming another person does not by itself show delivery to the addressee, though a notice sent by registered post to the correct address may still be presumed served unless that is rebutted.', source: 'advocate' },
+      { id: 'f10', text: 'In Meera Singh v. Gupta (invented) it was held that the omission of the precise dishonour date alone does not decide a demand notice; an adequate demand and the timing and service of the notice still matter.', source: 'advocate' },
     ],
     dates: [
       { id: 'd1', date: '2025-07-03', dateText: '3 July 2025', event: 'My client holds a written agreement dated 3 July 2025 with you.', factIds: ['f6'] },
@@ -268,6 +278,8 @@ const CASE_MATTER_DATA: Record<string, CaseMatterData> = {
       { id: 'f6', text: 'प्रतिवादी बोर्ड ने अपना आदेश २१ मई २०२४ को पारित किया।', source: 'impugned_order' },
       { id: 'f7', text: 'विध्वंस से याचिका निष्फल हो जाएगी।', source: 'advocate' },
       { id: 'f8', text: 'रिकॉर्ड यह भी दर्शाता है कि पड़ोसी किशन देव ने १५ मार्च २०२४ को उपस्थिति पत्रक पर हस्ताक्षर किए।', source: 'bare_facts' },
+      { id: 'f9', text: 'मोहन लाल बनाम मीराग्राम बोर्ड (invented) में यह कहा गया है कि यदि विध्वंस से याचिका निष्फल हो जाएगी, तो अंतरिम यथास्थिति से विवाद का विषय सुरक्षित रखा जा सकता है; रोक की सामान्य कसौटियाँ लागू रहेंगी।', source: 'advocate' },
+      { id: 'f10', text: 'किशन देव बनाम राज्य आवास बोर्ड (invented) में यह कहा गया है कि तामील की गई प्रति में हस्ताक्षर की तारीख न होना मात्र नोटिस को स्वतः शून्य नहीं बनाता।', source: 'advocate' },
     ],
     dates: [
       { id: 'd1', date: '2024-03-14', dateText: '१४ मार्च २०२४', event: 'यह याचिका १४ मार्च २०२४ के विध्वंस नोटिस पर रोक के लिए दायर की गई है।', factIds: ['f3'] },
@@ -302,6 +314,8 @@ const CASE_MATTER_DATA: Record<string, CaseMatterData> = {
       { id: 'f6', text: 'याचिकाकर्ता ने २० सितंबर २०२३ को नोटिस का उत्तर दिया।', source: 'advocate' },
       { id: 'f7', text: 'पालिका ने २ अक्टूबर २०२३ को आगे का आदेश पारित किया।', source: 'impugned_order' },
       { id: 'f8', text: 'दीवार याचिकाकर्ता द्वारा अपने खर्च पर हटाई जाएगी।', source: 'advocate' },
+      { id: 'f9', text: 'सोहन सिंह बनाम नगर पालिका, देवनगर (invented) में यह कहा गया है कि प्रासंगिक आपत्तियों पर विचार न करना न्यायिक समीक्षा का आधार हो सकता है; इससे पालिका पर विवादित स्वामित्व का अंतिम निर्णय करने का दायित्व नहीं आता।', source: 'advocate' },
+      { id: 'f10', text: 'गीता बाई बनाम राज्य (invented) में यह कहा गया है कि पालिका इस संक्षिप्त प्रक्रिया में विवादित स्वामित्व का अंतिम निर्णय नहीं करती।', source: 'advocate' },
     ],
     dates: [
       { id: 'd1', date: '2023-06-03', dateText: '३ जून २०२३', event: 'याचिकाकर्ता नगर पालिका द्वारा ३ जून २०२३ को पारित आदेश को चुनौती देती है।', factIds: ['f5'] },

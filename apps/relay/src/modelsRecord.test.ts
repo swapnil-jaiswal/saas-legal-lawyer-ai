@@ -31,7 +31,7 @@ const settingsJson = JSON.stringify({
     revise_section: { provider: 'anthropic', model: 'model-a-1', maxInputTokens: 200000, thinking: true,
       thinkingLevel: 'medium', maxOutputTokens: 8000 },
     reading_review: { provider: 'anthropic', model: 'model-c-3', maxInputTokens: 100000, thinking: false,
-      maxOutputTokens: 1500 },
+      maxOutputTokens: 4500 },
   },
 })
 
@@ -141,7 +141,7 @@ describe('withModelsRecord: a good record', () => {
     expect(byTask.support_check).toMatchObject({ ok: true, target: { model: 'model-c-3' } })
     expect(byTask.extract).toMatchObject({ ok: true, target: { model: 'model-b-2' } })
     // the task's own existing maxOutputTokens is kept
-    expect(byTask.reading_review).toMatchObject({ ok: true, target: { maxOutputTokens: 1500 } })
+    expect(byTask.reading_review).toMatchObject({ ok: true, target: { maxOutputTokens: 4500 } })
   })
 
   it('all five groups with today values: the same result as no record', () => {
@@ -299,7 +299,7 @@ describe('withModelsRecord: tiers as live (the lead\'s two changes)', () => {
       price: priceC, testedAt: null }
     const raw = recordOf({
       versions: { 'ver-l': lightVersion, 'ver-c': versionC },
-      groups: { change: { version: 'ver-l', level: 'low' }, read: { version: 'ver-c', level: 'low' } },
+      groups: { change: { version: 'ver-l', level: null }, read: { version: 'ver-c', level: null } },
     })
     const out = withModelsRecord(models, prices, raw)
     expect(out.damaged).toBe(false)
@@ -455,7 +455,7 @@ describe('parseModelsRecord', () => {
     expect(parseModelsRecord('[]')).toBeNull()
     expect(parseModelsRecord(recordOf({ v: 2 }))).toBeNull()
     expect(parseModelsRecord(recordOf({ rev: -1 }))).toBeNull()
-    expect(parseModelsRecord(recordOf({ previous: { facts: { version: 'ver-b', level: 'max' } } }))).toBeNull()
+    expect(parseModelsRecord(recordOf({ previous: { facts: { version: 'ver-b', level: 'max', entry: versionB } } }))).toBeNull()
     expect(parseModelsRecord(recordOf({ groups: { facts: { version: 'missing', level: 'low' } } }))).toBeNull()
     expect(parseModelsRecord(recordOf({ versions: { 'ver-b': { ...versionB, family: 'other' } } }))).toBeNull()
     expect(parseModelsRecord(recordOf({ versions: { 'ver-b': { ...versionB, testedAt: 5 } } }))).toBeNull()

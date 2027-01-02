@@ -26,6 +26,7 @@ import { draftNumerals } from './draftLanguage'
 import { COURT_TEMPLATES, DEFAULT_TEMPLATE } from './template'
 import { basisOf } from './oneBasis'
 import { hindiFixedLine } from './hindiFixedLines'
+import { sectionAsksBasisIn } from './buildDocument'
 
 // matter.ts keeps at most 20 revisions per section.
 export const MAX_REVISIONS = 20
@@ -256,8 +257,13 @@ const assertSwornBases = (m: MatterBodyV1, sectionId: SectionId, context: Prompt
     // explicit not set is basis null here and never reads the draft-wide choice again.
     ? context.flatMap((c) => c.paragraphs.filter((p) => p.basis === null && paragraphPrints(p)).map((p) => `${c.sectionId}/${p.id}`))
     : []
-  const unsworn = (own?.paragraphs ?? []).filter((p) => p.factIds.length === 0 && basisOf(m, p) === null && paragraphPrints(p))
-    .map((p) => `${sectionId}/${p.id}`)
+  // The rule's own untouched clause asks no basis of its own on the card either (sectionAsksBasisIn), so it is left
+  // out here too; a clause changed by hand, or any other sworn paragraph, is still held as before.
+  const ruleOwnLeftOut = sectionId === 'verification'
+    && !sectionAsksBasisIn(m.sections, m.docTypeId ?? 'petition', sectionId)
+  const unsworn = ruleOwnLeftOut ? []
+    : (own?.paragraphs ?? []).filter((p) => p.factIds.length === 0 && basisOf(m, p) === null && paragraphPrints(p))
+      .map((p) => `${sectionId}/${p.id}`)
   const all = [...adopted, ...unsworn]
   if (all.length > 0) throw new Error(`a sworn section needs a basis for every paragraph: ${all.join(', ')}`)
 }

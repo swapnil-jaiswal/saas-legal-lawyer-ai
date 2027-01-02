@@ -6,7 +6,8 @@
 //   { v: 1, rev: number,
 //     versions: { [id]: { family: 'haiku'|'sonnet'|'opus'|'fable', model, maxInputTokens, thinking, price, testedAt } },
 //     groups: { draft?, facts?, change?, support?, read?: { version: id, level: 'low'|'medium'|'high'|null } },
-//     previous: same shape as groups }
+//     previous: { [group]: { version: id, level, entry: <the whole former version entry> } } }
+// A group's thinking is its own level (a level set = thinking on), never the version entry's thinking field.
 // Groups and tasks: draft = draft_section; facts = extract; change = revise_section; support = support_check;
 // read = reading_summary, reading_review, reading_followup, reading_join.
 import type { ModelPrice, Prices } from '@arzi/core/types'
@@ -45,12 +46,18 @@ export interface RecordGroupChoice {
 
 export type RecordGroups = Partial<Record<RecordGroupName, RecordGroupChoice>>
 
+/** A former choice with the whole version entry it used (price, thinking, input ceiling), so Go back restores it. */
+export interface RecordPreviousChoice extends RecordGroupChoice {
+  entry: RecordVersion
+}
+export type RecordPreviousGroups = Partial<Record<RecordGroupName, RecordPreviousChoice>>
+
 export interface ModelsRecord {
   v: 1
   rev: number
   versions: Record<string, RecordVersion>
   groups: RecordGroups
-  previous: RecordGroups
+  previous: RecordPreviousGroups
 }
 
 export interface WithModelsRecordResult {
@@ -62,7 +69,7 @@ export interface WithModelsRecordResult {
   covers: readonly ModelTaskName[]
 }
 
-const GROUP_TASKS: Readonly<Record<RecordGroupName, readonly ModelTaskName[]>> = {
+export const GROUP_TASKS: Readonly<Record<RecordGroupName, readonly ModelTaskName[]>> = {
   draft: ['draft_section'],
   facts: ['extract'],
   change: ['revise_section'],
@@ -119,6 +126,7 @@ const hasAllKeys = (value: Record<string, unknown>, required: readonly string[])
 const RECORD_KEYS = ['v', 'rev', 'versions', 'groups', 'previous'] as const
 const VERSION_KEYS = ['family', 'model', 'maxInputTokens', 'thinking', 'price', 'testedAt'] as const
 const GROUP_ENTRY_KEYS = ['version', 'level'] as const
+const PREVIOUS_ENTRY_KEYS = ['version', 'level', 'entry'] as const
 const PRICE_REQUIRED_KEYS = ['inputUsdPerMTok', 'outputUsdPerMTok'] as const
 const PRICE_OPTIONAL_KEYS = ['cachedInputUsdPerMTok', 'cacheWrite5mUsdPerMTok', 'cacheWrite1hUsdPerMTok'] as const
 const PRICE_KEYS = [...PRICE_REQUIRED_KEYS, ...PRICE_OPTIONAL_KEYS] as const
@@ -162,8 +170,7 @@ function readRecordVersion(value: unknown): RecordVersion | null {
   }
 }
 
-function readRecordGroups(value: unknown, versions: Record<string, RecordVersion>,
-  requireKnownVersion: boolean): RecordGroups | null {
+function readRecordGroups(value: unknown, versions: Record<string, RecordVersion>): RecordGroups | null {
   if (!isPlainObject(value)) return null
   const groups: RecordGroups = {}
   for (const [key, entry] of Object.entries(value)) {
@@ -172,7 +179,7 @@ function readRecordGroups(value: unknown, versions: Record<string, RecordVersion
     if (!hasOnlyKeys(entry, GROUP_ENTRY_KEYS) || !hasAllKeys(entry, GROUP_ENTRY_KEYS)) return null
     const version = entry.version
     if (!isNonEmptyText(version) || hasAddress(version)) return null
-    if (requireKnownVersion && !Object.prototype.hasOwnProperty.call(versions, version)) return null
+    if (!Object.prototype.hasOwnProperty.call(versions, version)) return null
     const level = entry.level
     if (level !== null) {
       if (typeof level !== 'string' || !(THINKING_LEVELS as readonly string[]).includes(level)) return null
@@ -180,6 +187,27 @@ function readRecordGroups(value: unknown, versions: Record<string, RecordVersion
     groups[key] = { version, level: level as RecordLevel }
   }
   return groups
+}
+
+/** previous is history only: each choice carries the whole version entry it used, whether or not versions still names it. */
+function readRecordPrevious(value: unknown): RecordPreviousGroups | null {
+  if (!isPlainObject(value)) return null
+  const previous: RecordPreviousGroups = {}
+  for (const [key, entry] of Object.entries(value)) {
+    if (!isGroupName(key)) return null
+    if (!isPlainObject(entry)) return null
+    if (!hasOnlyKeys(entry, PREVIOUS_ENTRY_KEYS) || !hasAllKeys(entry, PREVIOUS_ENTRY_KEYS)) return null
+    const version = entry.version
+    if (!isNonEmptyText(version) || hasAddress(version)) return null
+    const level = entry.level
+    if (level !== null) {
+      if (typeof level !== 'string' || !(THINKING_LEVELS as readonly string[]).includes(level)) return null
+    }
+    const entryVersion = readRecordVersion(entry.entry)
+    if (entryVersion === null) return null
+    previous[key] = { version, level: level as RecordLevel, entry: entryVersion }
+  }
+  return previous
 }
 
 /** The record or null: every field checked, unknown fields refused. Never throws. */
@@ -203,10 +231,9 @@ export function parseModelsRecord(raw: string | null | undefined): ModelsRecord 
     if (version === null) return null
     versions[id] = version
   }
-  const groups = readRecordGroups(value.groups, versions, true)
+  const groups = readRecordGroups(value.groups, versions)
   if (groups === null) return null
-  // previous is history only: same shape, its version ids need not exist in this record's versions.
-  const previous = readRecordGroups(value.previous, versions, false)
+  const previous = readRecordPrevious(value.previous)
   if (previous === null) return null
   return { v: 1, rev: value.rev, versions, groups, previous }
 }
@@ -269,7 +296,8 @@ function recordTaskChoices(record: ModelsRecord, base: Partial<Record<ModelTaskN
         provider: 'anthropic',
         model: version.model,
         maxInputTokens: version.maxInputTokens,
-        thinking: version.thinking,
+        // Thinking belongs to the group's own choice (its level), never to the shared version entry.
+        thinking: groupChoice.level !== null,
       }
       const maxOutputTokens = keptMaxOutput(task, group)
       if (maxOutputTokens !== undefined) choice.maxOutputTokens = maxOutputTokens

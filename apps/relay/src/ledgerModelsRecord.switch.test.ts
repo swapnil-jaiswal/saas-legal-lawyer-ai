@@ -155,7 +155,7 @@ describe('switchModelGroup through the ledger act', () => {
     const saved = JSON.parse(s.data.get(MODELS_RECORD_KEY) as string) as ModelsRecord
     expect(saved.rev).toBe(3)
     expect(saved.groups.facts).toEqual({ version: 'model-b', level: 'medium' })
-    expect(saved.previous.facts).toEqual({ version: 'model-a', level: 'high' })
+    expect(saved.previous.facts).toEqual({ version: 'model-a', level: 'high', entry: version('model-a') })
     const rows = s.auditRows()
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({
@@ -303,13 +303,13 @@ describe('switchModelGroup through the ledger act', () => {
 
 describe('backModelGroup through the ledger act', () => {
   it('row 11: go back with a previous choice: the previous choice, no test, no reason; the present becomes previous', () => {
-    const s = store(seed({ previous: { facts: { version: 'model-b', level: 'medium' } } }, [], {}))
+    const s = store(seed({ previous: { facts: { version: 'model-b', level: 'medium', entry: version('model-b') } } }, [], {}))
     const res = s.run(backAct({ idempotencyId: ID(83) }))
     expect(res).toMatchObject({ ok: true, value: { result: 'applied', after: { version: 'model-b', level: 'medium' } } })
     const saved = JSON.parse(s.data.get(MODELS_RECORD_KEY) as string) as ModelsRecord
     expect(saved.rev).toBe(3)
     expect(saved.groups.facts).toEqual({ version: 'model-b', level: 'medium' })
-    expect(saved.previous.facts).toEqual({ version: 'model-a', level: 'high' })
+    expect(saved.previous.facts).toEqual({ version: 'model-a', level: 'high', entry: version('model-a') })
     expect(s.auditRows()).toHaveLength(1)
     expect(s.auditRows()[0]).toMatchObject({
       action: 'back-model-group', beforeModel: 'model-a', afterModel: 'model-b', beforeLevel: 'high', afterLevel: 'medium',
@@ -322,7 +322,7 @@ describe('backModelGroup through the ledger act', () => {
     expect(res).toMatchObject({ ok: true, value: { result: 'applied', after: { version: null, level: null } } })
     const saved = JSON.parse(s.data.get(MODELS_RECORD_KEY) as string) as ModelsRecord
     expect(saved.groups.facts).toBeUndefined()
-    expect(saved.previous.facts).toEqual({ version: 'model-a', level: 'high' })
+    expect(saved.previous.facts).toEqual({ version: 'model-a', level: 'high', entry: version('model-a') })
   })
 
   it('row 13: go back with nothing before: refused nothing_before, nothing written', () => {
@@ -333,7 +333,7 @@ describe('backModelGroup through the ledger act', () => {
   })
 
   it('row 15: the previous version has been retired (stored list says so): refused stopped, nothing written', () => {
-    const s = store(seed({ previous: { facts: { version: 'model-b', level: 'medium' } } }, [], {
+    const s = store(seed({ previous: { facts: { version: 'model-b', level: 'medium', entry: version('model-b') } } }, [], {
       [MODELS_LIST_KEY]: modelsList([listEntry('model-a', 'active'), listEntry('model-b', 'retired')]),
     }))
     const before = s.snapshot()
@@ -342,7 +342,7 @@ describe('backModelGroup through the ledger act', () => {
   })
 
   it('row 14 for back: an old rev is refused changed; the same id twice answers once', () => {
-    const s = store(seed({ previous: { facts: { version: 'model-b', level: 'medium' } } }, [], {}))
+    const s = store(seed({ previous: { facts: { version: 'model-b', level: 'medium', entry: version('model-b') } } }, [], {}))
     const id = ID(81)
     expect(s.run(backAct({ idempotencyId: id }))).toMatchObject({ ok: true, value: { result: 'applied' } })
     const after = s.snapshot()

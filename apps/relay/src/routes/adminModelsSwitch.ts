@@ -21,7 +21,7 @@ import { modelPayload } from '../modelPayload'
 import { isValidSwitchPrices } from '../modelSwitchRules'
 import type { ModelTestPass } from '../modelSwitchRules'
 import { parseModelsRecord } from '../modelsRecord'
-import type { ModelsRecord, RecordFamily, RecordVersion } from '../modelsRecord'
+import type { ModelsRecord, RecordFamily, RecordGroupName, RecordVersion } from '../modelsRecord'
 import { readModelsListStored } from '../ledgerModelsList'
 import type { ModelEntry } from '../upstream/modelsList'
 import { checkAdmin } from '../admin/adminAuth'
@@ -188,7 +188,8 @@ function versionEntryOf(
     family,
     model,
     maxInputTokens: existing?.maxInputTokens ?? DEFAULT_MAX_INPUT_TOKENS,
-    thinking: level !== null ? true : existing?.thinking ?? false,
+    // Thinking belongs to the group's own level, never to the shared version entry: keep the entry's field as it was.
+    thinking: existing?.thinking ?? false,
     price: modelPriceOf(prices),
     testedAt: null,
   }
@@ -418,13 +419,32 @@ async function handleTest(
   return deps.respond(200, answer)
 }
 
-function groupPromptsOf(prompts: readonly LivePrompt[]): ModelGroupPrompt[] {
-  const out: ModelGroupPrompt[] = []
-  for (const p of prompts) {
-    if (p.record === null) continue
-    out.push({ task: p.task, tier: p.record.tier, maxOutputTokens: p.record.maxOutputTokens })
+/** The stored record's groups plus the acted group, each once. */
+function recordGroupsOf(record: ModelsRecord | null, acted: RecordGroupName): RecordGroupName[] {
+  const names: RecordGroupName[] = []
+  for (const name of GROUPS) {
+    const groupName = name as RecordGroupName
+    if (groupName === acted || record?.groups[groupName] !== undefined) names.push(groupName)
   }
-  return out
+  return names
+}
+
+interface HeldPrompts { prompts: ModelGroupPrompt[]; unreadable: boolean; byGroup: Map<RecordGroupName, LivePrompt[]> }
+
+/** Live prompts of every listed group; unreadable is true when any live prompt record of any of them could not be read. */
+async function livePromptsOfGroups(env: Env, groups: readonly RecordGroupName[]): Promise<HeldPrompts> {
+  const byGroup = new Map<RecordGroupName, LivePrompt[]>()
+  const prompts: ModelGroupPrompt[] = []
+  let unreadable = false
+  for (const name of groups) {
+    const live = await livePromptsOf(env, name as TestGroup)
+    byGroup.set(name, live)
+    for (const p of live) {
+      if (p.raw === null || p.record === null) { unreadable = true; continue }
+      prompts.push({ task: p.task, tier: p.record.tier, maxOutputTokens: p.record.maxOutputTokens })
+    }
+  }
+  return { prompts, unreadable, byGroup }
 }
 
 /** POST /v1/admin/models/switch with a checked admin session. */
@@ -453,13 +473,14 @@ async function handleSwitchAct(
   const version = versionEntryOf(model, prices, level, entries, record)
   if (version === null) return deps.respond(200, { refused: 'not_usable' })
   const settings = settingsOf(env)
-  const prompts = await livePromptsOf(env, group as TestGroup)
-  const marks = await promptMarksOf(deps, prompts)
+  const held = await livePromptsOfGroups(env, recordGroupsOf(record, group as RecordGroupName))
+  const marks = await promptMarksOf(deps, held.byGroup.get(group as RecordGroupName) ?? [])
   const idempotencyId = await sha256HexOf(deps, `switch:${model}:${group}:${rev}:${JSON.stringify(body)}`)
   const act = {
     act: 'switchModelGroup' as const, group, model, level, prices,
     ...(body.priceSeen === true ? { priceSeen: true as const } : {}),
-    reason: body.reason, version, rev, settings, prompts: groupPromptsOf(prompts),
+    reason: body.reason, version, rev, settings, prompts: held.prompts,
+    ...(held.unreadable ? { promptsUnreadable: true as const } : {}),
     presentPrices: presentPricesOf(settings, model), promptMarks: marks,
   }
   let answer: LedgerAnswer
@@ -488,13 +509,16 @@ async function handleBack(
   }
   const group = body.group
   const rev = body.rev
+  const state = await readModelsState(ledger, session, nowMs)
+  const record = state?.modelsRecord == null ? null : parseModelsRecord(state.modelsRecord)
   const settings = settingsOf(env)
-  const prompts = await livePromptsOf(env, group as TestGroup)
+  const held = await livePromptsOfGroups(env, recordGroupsOf(record, group as RecordGroupName))
   const idempotencyId = await sha256HexOf(deps, `back:${group}:${rev}:${JSON.stringify(body)}`)
   let answer: LedgerAnswer
   try {
     answer = await actOnce(ledger, session, nowMs, idempotencyId,
-      { act: 'backModelGroup', group, rev, settings, prompts: groupPromptsOf(prompts) })
+      { act: 'backModelGroup', group, rev, settings, prompts: held.prompts,
+        ...(held.unreadable ? { promptsUnreadable: true as const } : {}) })
   } catch {
     return fail('upstream_unavailable', MESSAGES.upstream)
   }

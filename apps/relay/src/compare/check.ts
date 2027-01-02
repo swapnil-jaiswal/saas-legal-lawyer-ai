@@ -30,7 +30,9 @@ const CHECK_NOW = '2027-01-02T10:00:00.000Z'
 
 export type CheckFunction = 'section' | 'facts' | 'change'
 
-/** A stored K4 count: numbers only. The names listed for the second reading are kept as their count, never as text. */
+/** A stored K4 count: numbers and places only. The names listed for the second reading are kept as their count,
+ *  never as text; the pairsToLook places name only a section, a sentence number and key ids, never a word of the
+ *  draft, and stay as they are for the second reading. */
 export type CheckCount = Omit<K4Count, 'namesToLook'> & { namesToLookCount?: number }
 
 export function cleanCount(count: K4Count): CheckCount {
@@ -183,8 +185,12 @@ function sentItemIds(state: RunState): string[] {
   return ids
 }
 
+function rowHead(row: CheckRow): string {
+  return `${row.caseId} ${row.side} draft ${row.draftNo} ${row.language} ${row.function} ${row.section}`
+}
+
 function rowLine(row: CheckRow): string {
-  const head = `${row.caseId} ${row.side} draft ${row.draftNo} ${row.language} ${row.function} ${row.section}`
+  const head = rowHead(row)
   if (row.status === 'error') return `${head}: error ${row.error?.reason ?? 'broken'}`
   return `${head}: before ${errorCount(row.before!)} after ${errorCount(row.after!)}`
 }
@@ -311,6 +317,18 @@ export function checkRun(deps: { dir: string }): CheckOutcome {
   for (const row of rows) {
     lines.push(rowLine(row))
     if (row.language === 'hi') lines.push(HINDI_NAMES_NOTE)
+    if (row.status === 'counted') {
+      for (const [phase, count] of [['before', row.before], ['after', row.after]] as const) {
+        const places = count?.pairsToLook
+        if (places !== undefined && places.length > 0) {
+          lines.push(`${rowHead(row)} ${phase} pairs to look: ${places.join('; ')}`)
+        }
+      }
+    }
   }
+  lines.push('A true sentence in other words can count as a missing fact.')
+  lines.push('A dropped paragraph is counted only where the answer key names the paragraphs that must stay.')
+  lines.push('A sentence with a pronoun can count as a wrong name or date.')
+  lines.push('No version is ruled out by these counts alone: the second reading decides.')
   return { ok: true, rows, lines, file, counted, errors }
 }

@@ -8,6 +8,7 @@
 //   something else and comes in as `clearlyBetter`; no comparison is stored yet, so the ledger passes false;
 // - the stored version list is the entries of the AI versions check (`admin:modelsList`, ModelEntry[]); a version is
 //   retired when the stored list names its model with lifecycle 'retired' (no entry = not known to be retired);
+// - "previous" holds each former choice with its whole version entry (modelsRecord.ts), so Go back restores it;
 // - the draft group is locked to the line DRAFTING_FAMILY, as in modelsRecord.ts; any other or unknown line is
 //   drafting_locked, and a newer version of the same line needs the verdict: a typed reason never replaces it;
 // - "go back" with a present choice and no stored previous choice is the settings file (allowed, no test); with no
@@ -50,7 +51,8 @@ export interface ModelSwitchInput {
   wish: ModelSwitchWish
   /** The stored passes, oldest or newest first; null when none or damaged. */
   passes: readonly ModelTestPass[] | null
-  /** The price list in use for the wanted model; null when the settings name no price for it (no check_price). */
+  /** The price list in use for the wanted model; null when the settings name no price for it (without priceSeen it
+   *  is refused check_price, the same answer as for a price that moved far). */
   presentPrices: ModelSwitchPrices | null
   /** Fingerprints of the live prompt records of the group; null when any of them could not be read. */
   promptMarks: readonly string[] | null
@@ -184,7 +186,7 @@ function priceMovedTooFar(wish: ModelSwitchPrices, present: ModelSwitchPrices): 
 export function checkModelSwitch(input: ModelSwitchInput): ModelSwitchVerdict {
   const { wish, passes, presentPrices, promptMarks, family, clearlyBetter, nowMs } = input
   if (!isValidSwitchPrices(wish.prices)) return refuse('bad_price')
-  if (wish.priceSeen !== true && presentPrices !== null && priceMovedTooFar(wish.prices, presentPrices)) {
+  if (wish.priceSeen !== true && (presentPrices === null || priceMovedTooFar(wish.prices, presentPrices))) {
     return refuse('check_price')
   }
   if (promptMarks === null) return refuse('not_usable')
@@ -209,7 +211,7 @@ export function checkModelBack(input: ModelBackInput): ModelSwitchVerdict {
   const previous = stored?.previous[group] ?? null
   if (present === null && previous === null) return refuse('nothing_before')
   if (previous === null) return { ok: true }
-  const model = stored?.versions[previous.version]?.model ?? previous.version
+  const model = stored?.versions[previous.version]?.model ?? previous.entry.model ?? previous.version
   const entry = (versions ?? []).find((one) => one.id === model)
   if (entry !== undefined && entry.lifecycle === 'retired') return refuse('stopped')
   return { ok: true }

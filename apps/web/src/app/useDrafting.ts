@@ -99,6 +99,8 @@ const WAIT_FOR_SECTION = 'workspace.msg.wait_for_section';
 const WAIT_TO_SEND = 'workspace.msg.wait_to_send';
 // What came of a finished call, said in plain words: a reader who cannot see the panel that changed is told.
 const SECTION_DRAFTED = 'workspace.msg.section_drafted';
+// "Draft again" on a rule clause the advocate changed by hand keeps their words and says so, never "was drafted".
+const VERIFICATION_HAND_KEPT = 'workspace.msg.verification_hand_kept';
 const SECTION_DRAFTED_STALE = 'workspace.msg.section_drafted_stale';
 const SECTION_DRAFTED_CITATION_ONE = 'workspace.msg.section_drafted_citation_one';
 const SECTION_DRAFTED_CITATION_MANY = 'workspace.msg.section_drafted_citation_many';
@@ -834,6 +836,20 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       return;
     }
     const line = lineOf();
+    // A clause the advocate edited by hand (marked as theirs, or a rule-stamped clause whose words are no longer
+    // the rule's while its source stands as it was) is never overwritten quietly. A clause of the rule whose source
+    // changed since is written anew: other words are then expected.
+    const handEditedIn = (current: MatterBodyV1, clause: string): boolean => {
+      const inForce = revisionInForce(current.sections[sectionId]);
+      if (inForce === null) return false;
+      const printed = inForce.paragraphs.filter(paragraphPrints);
+      const unchanged = printed.length === 1 && printed[0]?.text === clause;
+      const ruleTagged = inForce.promptVersion !== null && inForce.promptVersion !== undefined
+        && inForce.promptVersion.startsWith('rule-verification:v1:');
+      return paragraphsEditedByAdvocate(inForce.paragraphs)
+        || (ruleTagged && !unchanged && !verificationRuleNeedsReview(current, definition));
+    };
+    let keptHand = built.clause !== null && handEditedIn(latest.current, built.clause);
     const change = (current: MatterBodyV1): MatterBodyV1 => {
       // Rebuilt against the matter actually being written, not the one read before the line was opened.
       const fresh = buildFrom(current);
@@ -842,14 +858,11 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       const inForce = revisionInForce(current.sections[sectionId]);
       const printed = inForce === null ? [] : inForce.paragraphs.filter(paragraphPrints);
       const unchanged = printed.length === 1 && printed[0]?.text === clause;
-      // A clause the advocate edited by hand (marked as theirs, or a rule-stamped clause whose words are no longer
-      // the rule's while its source stands as it was) is never overwritten quietly. A clause of the rule whose source
-      // changed since is written anew: other words are then expected.
-      const ruleTagged = inForce?.promptVersion !== null && inForce?.promptVersion !== undefined
-        && inForce.promptVersion.startsWith('rule-verification:v1:');
-      const handEdited = inForce !== null && (paragraphsEditedByAdvocate(inForce.paragraphs)
-        || (ruleTagged && !unchanged && !verificationRuleNeedsReview(current, definition)));
-      if (handEdited) return current;
+      if (handEditedIn(current, clause)) {
+        keptHand = true;
+        return current;
+      }
+      keptHand = false;
       // Nothing to write while the words and the source state stand as the rule left them. A flagged or stale
       // revision is written again as a new revision, even when its words are the same, so the review can close.
       if (unchanged && !verificationRuleNeedsReview(current, definition)
@@ -872,7 +885,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     } else {
       publishSectionSuccess(matterId);
       setStatusSurface('sections');
-      setStatus(t(SECTION_DRAFTED));
+      setStatus(t(keptHand ? VERIFICATION_HAND_KEPT : SECTION_DRAFTED));
     }
   }, [clearStatus, deps, editLine, lineOf, matterId, t, template]);
 
@@ -1219,9 +1232,17 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       return;
     }
     // The section a paused Draft all run opened: once the advocate's own send of it has landed, the run goes on.
-    const goOn = pausedFor.current === sending.sectionId && batchRef.current?.phase === 'paused';
-    const outcome = await sendPreview(sending, false, goOn ? (next) => { latest.current = next; } : undefined);
-    if (goOn && outcome === 'ok') goOnAfterOwnSendRef.current(sending.sectionId, sending.request);
+    // Cancel while it is on its way detaches it from the run: its answer is still saved, and the run does not go on.
+    const pausedRun = pausedFor.current === sending.sectionId && batchRef.current?.phase === 'paused'
+      ? batchRef.current : null;
+    const ownSend = pausedRun === null ? null : { batch: pausedRun, sectionId: sending.sectionId, cancelled: false };
+    ownSendRef.current = ownSend;
+    const outcome = await sendPreview(sending, false, ownSend !== null ? (next) => { latest.current = next; } : undefined);
+    if (ownSendRef.current === ownSend) ownSendRef.current = null;
+    if (ownSend !== null && outcome === 'ok' && !ownSend.cancelled && batchRef.current === pausedRun
+      && pausedFor.current === sending.sectionId) {
+      goOnAfterOwnSendRef.current(sending.sectionId, sending.request);
+    }
   }, [preview, previewStale, sendPreview, deps, core, instructionMoved, requestOf, chosenDocType, t, clearStatus,
     people, caseBlockedMessage, applyGuardedMatter, showPreview]);
   confirmSendRef.current = confirmSend;
@@ -1250,6 +1271,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   }
   const batchRef = useRef<BatchState | null>(null);
   const batchStop = useRef(false);
+  // The paused section's own send while it is on its way, and whether Cancel detached it from the run.
+  const ownSendRef = useRef<{ batch: BatchState; sectionId: ModelSectionId; cancelled: boolean } | null>(null);
   // True while this hook is mounted and its registration live: a closed draft's late answer never writes the panel.
   const live = useRef(true);
   // The revision and text of each context section as the run itself wrote it, so a later edit stops the next send.
@@ -1383,7 +1406,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   }, [t, titleInLang]);
 
   const openBatchPreview = useCallback((restrict?: readonly ModelSectionId[]): void => {
-    if (running.current) {
+    // A cancelled paused send still on its way does not hold the plan of a new run.
+    if (running.current && !(ownSendRef.current?.cancelled === true && batchRef.current === null)) {
       setError(extractingRef.current ? t(WAIT_FOR_EXTRACTION) : t(WAIT_TO_SEND));
       return;
     }
@@ -1681,7 +1705,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     pausedFor.current = null;
     pausedRebuild.current = null;
     const b = batchRef.current;
-    if (b === null || b.phase !== 'paused' || running.current || !live.current || stopped()) return;
+    if (b === null || b.phase !== 'paused' || running.current || !live.current || stopped() || batchStop.current) return;
     if (!hasWordsNow(latest.current, sectionId)) return;
     b.sent.add(sectionId);
     const wrote = wordsNowOf(latest.current, sectionId);
@@ -1725,9 +1749,11 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
 
   const cancelDraftAll = useCallback((): void => {
     batchStop.current = true;
+    if (ownSendRef.current !== null) ownSendRef.current.cancelled = true;
     pausedFor.current = null;
     pausedRebuild.current = null;
-    if (!running.current) {
+    // Cancel during the pause closes the run and the panel, even while the paused section's own send is on its way.
+    if (!running.current || batchRef.current?.phase === 'paused') {
       batchRef.current = null;
       setDraftAll(IDLE_DRAFT_ALL);
     }

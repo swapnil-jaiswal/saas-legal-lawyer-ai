@@ -8,14 +8,14 @@
 // M4a adds the test passes store (`admin:modelsTests`, newest 20) and the two acts that use them: switchModelGroup
 // (the rules of modelSwitchRules.checkModelSwitch, then the same write as setModelGroup) and backModelGroup (restores
 // the group's previous choice; no test, no reason). setModelGroup itself is unchanged and has no route.
-import type { Prices } from '@arzi/core/types'
+import type { ModelPrice, Prices } from '@arzi/core/types'
 import type { ModelSwitchRefusal } from '@arzi/core/limits'
 import { monthKey } from '@arzi/core/quota'
 import { MODEL_TASK_NAMES, THINKING_LEVELS } from './signaturesProvider'
 import type { ModelTaskName, ModelUse, ModelsConfig } from './signaturesProvider'
 import { resolveModel } from './modelsConfig'
-import { parseModelsRecord, withModelsRecord } from './modelsRecord'
-import type { ModelsRecord, RecordGroupChoice, RecordGroupName, RecordGroups, RecordLevel, RecordVersion } from './modelsRecord'
+import { GROUP_TASKS, parseModelsRecord, withModelsRecord } from './modelsRecord'
+import type { ModelsRecord, RecordGroupChoice, RecordGroupName, RecordGroups, RecordLevel, RecordPreviousGroups, RecordVersion } from './modelsRecord'
 import {
   MODEL_TEST_MAX_PASSES, checkModelBack, checkModelSwitch, isValidSwitchPrices, modelTestPassesText, parseModelTestPass,
   parseModelTestPassesText,
@@ -110,9 +110,14 @@ const isVersionEntry = (value: unknown): value is RecordVersion =>
 const isSwitchLevel = (value: unknown): boolean =>
   value === null || (typeof value === 'string' && (THINKING_LEVELS as readonly string[]).includes(value))
 
+const sameModelPrice = (a: ModelPrice, b: ModelPrice): boolean =>
+  a.inputUsdPerMTok === b.inputUsdPerMTok && a.outputUsdPerMTok === b.outputUsdPerMTok
+  && a.cachedInputUsdPerMTok === b.cachedInputUsdPerMTok && a.cacheWrite5mUsdPerMTok === b.cacheWrite5mUsdPerMTok
+  && a.cacheWrite1hUsdPerMTok === b.cacheWrite1hUsdPerMTok
+
 /** Keeps only the version entries some group or previous choice names. */
 function pruneVersions(versions: Record<string, RecordVersion>, groups: RecordGroups,
-  previous: RecordGroups): Record<string, RecordVersion> {
+  previous: RecordPreviousGroups): Record<string, RecordVersion> {
   const used = new Set<string>()
   for (const choice of [...Object.values(groups), ...Object.values(previous)]) {
     if (choice !== undefined) used.add(choice.version)
@@ -155,6 +160,7 @@ interface GroupChangeAct {
   rev: number
   settings: Extract<AdminLaterAct, { act: 'setModelGroup' }>['settings']
   prompts: Extract<AdminLaterAct, { act: 'setModelGroup' }>['prompts']
+  promptsUnreadable?: true
 }
 type GroupDoneOp = 'setModelGroup' | 'switchModelGroup' | 'backModelGroup'
 
@@ -164,6 +170,7 @@ function validGroupChange(act: GroupChangeAct): boolean {
   if (!isNonNegativeSafeInteger(act.rev)) return false
   if (!isPlainObject(act.settings)) return false
   if (!Array.isArray(act.prompts)) return false
+  if (act.promptsUnreadable !== undefined && act.promptsUnreadable !== true) return false
   for (const prompt of act.prompts) {
     if (!isPlainObject(prompt)) return false
     if (typeof prompt.task !== 'string' || !(MODEL_TASK_NAMES as readonly string[]).includes(prompt.task)) return false
@@ -208,17 +215,26 @@ function writeGroupChoice(
 
   const group = act.group
   const oldChoice: RecordGroupChoice | null = stored === null ? null : stored.groups[group] ?? null
+  const oldEntry = oldChoice === null || stored === null ? undefined : stored.versions[oldChoice.version]
   const versions: Record<string, RecordVersion> = { ...(stored === null ? {} : stored.versions) }
   const groups: RecordGroups = { ...(stored === null ? {} : stored.groups) }
-  const previous: RecordGroups = { ...(stored === null ? {} : stored.previous) }
+  const previous: RecordPreviousGroups = { ...(stored === null ? {} : stored.previous) }
   if (oldChoice === null) delete previous[group]
-  else previous[group] = oldChoice
+  else if (oldEntry === undefined) return refused('not_usable')
+  else previous[group] = { version: oldChoice.version, level: oldChoice.level, entry: oldEntry }
   let nextId: string | null = null
   if (next === null) {
     delete groups[group]
   } else {
     nextId = next.version.model
-    versions[nextId] = next.version
+    const existing = versions[nextId]
+    const usedByAnother = Object.entries(groups).some(([name, choice]) =>
+      name !== group && choice?.version === nextId)
+    // One version has one price: sharing a version already in use at the same price keeps its entry as it is.
+    // Thinking belongs to the group's own level, so the version entry's thinking field is never set by a level.
+    versions[nextId] = existing !== undefined && usedByAnother && sameModelPrice(existing.price, next.version.price)
+      ? existing
+      : { ...next.version, thinking: existing?.thinking ?? false }
     groups[group] = { version: nextId, level: next.level as RecordLevel }
   }
   const nextRecord: ModelsRecord = {
@@ -232,7 +248,7 @@ function writeGroupChoice(
   // The stored text must be readable by parseModelsRecord: an entry the parser refuses is a bad request.
   if (parseModelsRecord(text) === null) return refused('bad_request')
 
-  // The next record laid over the settings, then each live prompt record of the group resolved.
+  // The next record laid over the settings, then each live prompt record of every group it holds resolved.
   const settings = act.settings
   const laid = withModelsRecord(
     isPlainObject(settings.models) ? settings.models as unknown as ModelsConfig : null,
@@ -241,7 +257,10 @@ function writeGroupChoice(
     isPlainObject(settings.legacy) ? settings.legacy as Extract<AdminLaterAct, { act: 'setModelGroup' }>['settings']['legacy'] : null,
   )
   if (laid.damaged || laid.source !== 'panel' || laid.models === null) return refused('not_usable')
+  if (act.promptsUnreadable === true) return refused('not_usable')
   for (const prompt of act.prompts) {
+    const promptGroup = GROUP_NAMES.find((name) => GROUP_TASKS[name].includes(prompt.task as ModelTaskName))
+    if (promptGroup === undefined || nextRecord.groups[promptGroup] === undefined) continue
     const resolved = resolveModel({
       models: laid.models,
       task: prompt.task as ModelTaskName,
@@ -342,6 +361,7 @@ export const applySwitchModelGroup: ApplySwitchModelGroup = (values, act, op, wr
   return writeGroupChoice(values, {
     group: act.group, next: { version: act.version, level: act.level as RecordLevel }, rev: act.rev,
     settings: act.settings, prompts: act.prompts,
+    ...(act.promptsUnreadable === true ? { promptsUnreadable: true as const } : {}),
   }, op, writes, 'switch-model-group', 'switchModelGroup', act.reason)
 }
 
@@ -362,12 +382,16 @@ export const applyBackModelGroup: ApplyBackModelGroup = (values, act, op, writes
   if (!check.ok) return refused(check.refused)
   const previousChoice = stored?.previous[act.group] ?? null
   let next: { version: RecordVersion; level: RecordLevel } | null = null
-  if (previousChoice !== null) {
-    const version = stored === null ? undefined : stored.versions[previousChoice.version]
+  if (previousChoice !== null && stored !== null) {
+    const sharedByOther = GROUP_NAMES.some((name) =>
+      name !== act.group && stored.groups[name]?.version === previousChoice.version)
+    // One version has one price: when another group uses this version now, its present entry stays as it is.
+    const version = sharedByOther ? stored.versions[previousChoice.version] : previousChoice.entry
     if (version === undefined) return refused('not_usable')
     next = { version, level: previousChoice.level }
   }
   return writeGroupChoice(values, {
     group: act.group, next, rev: act.rev, settings: act.settings, prompts: act.prompts,
+    ...(act.promptsUnreadable === true ? { promptsUnreadable: true as const } : {}),
   }, op, writes, 'back-model-group', 'backModelGroup', null)
 }

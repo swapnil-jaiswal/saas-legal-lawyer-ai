@@ -2,7 +2,7 @@
 // brief's table. The models answer carries the real switch facts (rev, prices, hasPrevious) per group, and the
 // models-list news names the offered versions. All model names, ids and numbers are invented.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { AdminOverviewResponse } from '@arzi/core/apiAdmin';
 import type { AdminErrorsResponse } from '@arzi/core/apiAdminLater';
@@ -262,6 +262,81 @@ describe('AdminApp: real switch facts passed to the AI version switch', () => {
     await switchNow(user, row);
     await waitFor(() => expect(models).toHaveBeenCalledTimes(2));
     expect(await screen.findByText('Somebody changed these settings meanwhile. Reload and try again.')).toBeTruthy();
+  });
+
+  it('row 4: a lost answer on switch shows the may-have-been-made sentence and reads the models card again once', async () => {
+    const user = userEvent.setup();
+    const switchTo = vi.fn<SwitchFn>(() => Promise.resolve({ ok: false as const, kind: 'network' as const }));
+    const models = vi.fn(() => ok(answer([rowOfFn('extract', 'model-sonnet-v1')], switchingOf())));
+    renderAdmin(models, {
+      modelsList: vi.fn(() => ok(news([offered('sonnet', 'model-sonnet-v2')]))),
+      modelsTest: vi.fn(() => ok({ passed: true, reason: null, costUsd: 0.04, testedAtMs: NOW })),
+      modelsSwitch: switchTo,
+      modelsBack: vi.fn(() => ok<ModelSwitchActAnswer>({ applied: true, rev: 5 })),
+    });
+    await screen.findByRole('region', { name: 'AI models' });
+    const row = rowOf('Find facts in papers');
+    await within(row).findByRole('button', { name: 'Try it' });
+    await user.click(within(row).getByRole('button', { name: 'Try it' }));
+    await runTest(user, row);
+    await switchNow(user, row);
+    await waitFor(() => expect(models).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText('No answer came back, so the change may have been made. The list below is read again.')).toBeTruthy();
+    expect(screen.queryByText('Nothing was changed.')).toBeNull();
+    expect(screen.queryByText(/Now in use/)).toBeNull();
+    expect(models).toHaveBeenCalledTimes(2);
+  });
+
+  it('row 6: after Go back succeeds, Go back stays disabled until the card is read again; a second click sends nothing', async () => {
+    const user = userEvent.setup();
+    const back = vi.fn<BackFn>(() => ok<ModelSwitchActAnswer>({ applied: true, rev: 8 }));
+    let resolveModels: (v: AdminCall<AdminModelsResponse>) => void = () => undefined;
+    const models = vi.fn<() => Promise<AdminCall<AdminModelsResponse>>>()
+      .mockResolvedValueOnce({ ok: true as const, value: answer([rowOfFn('extract', 'model-sonnet-v2')],
+        switchingOf({ facts: fact({ rev: 7, hasPrevious: true }) })) })
+      .mockImplementationOnce(() => new Promise((r) => { resolveModels = r; }));
+    renderAdmin(models, {
+      modelsList: vi.fn(() => ok(news([]))),
+      modelsTest: vi.fn(), modelsSwitch: vi.fn(), modelsBack: back,
+    });
+    await screen.findByRole('region', { name: 'AI models' });
+    await within(rowOf('Find facts in papers')).findByRole('button', { name: 'Go back' });
+    await user.click(within(rowOf('Find facts in papers')).getByRole('button', { name: 'Go back' }));
+    await waitFor(() => expect(back).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(models).toHaveBeenCalledTimes(2));
+    const btn = within(rowOf('Find facts in papers')).getByRole('button', { name: 'Go back' }) as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+    await user.click(btn);
+    expect(back).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      resolveModels({ ok: true as const, value: answer([rowOfFn('extract', 'model-sonnet-v1')],
+        switchingOf({ facts: fact({ rev: 8, hasPrevious: false }) })) });
+    });
+    await waitFor(() => { expect(within(rowOf('Find facts in papers')).getByText('model-sonnet-v1')).toBeTruthy(); });
+    expect(within(rowOf('Find facts in papers')).queryByRole('button', { name: 'Go back' })).toBeNull();
+    expect(screen.queryByText('Reload the page to see what is in use.')).toBeNull();
+  });
+
+  it('row 6: if the models card cannot be read again, Go back stays disabled and the message says reload the page', async () => {
+    const user = userEvent.setup();
+    const back = vi.fn<BackFn>(() => ok<ModelSwitchActAnswer>({ applied: true, rev: 8 }));
+    const models = vi.fn<() => Promise<AdminCall<AdminModelsResponse>>>()
+      .mockResolvedValueOnce({ ok: true as const, value: answer([rowOfFn('extract', 'model-sonnet-v2')],
+        switchingOf({ facts: fact({ rev: 7, hasPrevious: true }) })) })
+      .mockResolvedValueOnce({ ok: false as const, kind: 'network' as const });
+    renderAdmin(models, {
+      modelsList: vi.fn(() => ok(news([]))),
+      modelsTest: vi.fn(), modelsSwitch: vi.fn(), modelsBack: back,
+    });
+    await screen.findByRole('region', { name: 'AI models' });
+    await within(rowOf('Find facts in papers')).findByRole('button', { name: 'Go back' });
+    await user.click(within(rowOf('Find facts in papers')).getByRole('button', { name: 'Go back' }));
+    await waitFor(() => expect(models).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText('Reload the page to see what is in use.')).toBeTruthy();
+    const btn = within(rowOf('Find facts in papers')).getByRole('button', { name: 'Go back' }) as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+    await user.click(btn);
+    expect(back).toHaveBeenCalledTimes(1);
   });
 });
 

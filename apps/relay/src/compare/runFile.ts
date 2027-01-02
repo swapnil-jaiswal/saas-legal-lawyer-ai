@@ -339,6 +339,10 @@ export function itemCost(
 ): { cost: number; basis: 'tokens' | 'highest' | 'zero' } {
   if (result.kind === 'errored' || result.kind === 'canceled' || result.kind === 'expired') return { cost: 0, basis: 'zero' }
   if (succeededWithoutUsage) return { cost: item.highestMicroUsd, basis: 'highest' }
+  // A line that cannot be read (no result, no type) has no usage to bill: book it at its highest cost.
+  if (result.kind === 'format_broken' && !result.counts && result.inputTokens === 0 && result.outputTokens === 0) {
+    return { cost: item.highestMicroUsd, basis: 'highest' }
+  }
   const price = prices?.[result.modelAnswered ?? item.model] ?? prices?.[item.model]
   const cost = itemCostMicroUsd(result.inputTokens, result.outputTokens, price, batchFactor)
   if (cost === null) return { cost: item.highestMicroUsd, basis: 'highest' }
@@ -414,8 +418,9 @@ export async function collectRun(deps: CollectDeps): Promise<CollectOutcome> {
       if (entry === undefined) {
         state.results[fullId] = {
           kind: 'format_broken', id: fullId, modelAsked: item.model, modelAnswered: null, inputTokens: 0, outputTokens: 0,
-          text: null, counts: false, costMicroUsd: 0, costBasis: 'zero', missing: true,
+          text: null, counts: false, costMicroUsd: item.highestMicroUsd, costBasis: 'highest', missing: true,
         }
+        batchCost += item.highestMicroUsd
         collected++
         continue
       }
@@ -476,16 +481,19 @@ export async function recoverRun(deps: RecoverDeps): Promise<RecoverOutcome> {
   if (!keyResult.ok) return { ok: false, error: keyResult.error, lines: [] }
   const listed = await listBatches(deps.fetch, state.host, keyResult.key)
   if (!listed.ok) return { ok: false, error: listed.error, lines: [] }
-  const lines = listed.value.map(one => `${one.id} at ${one.createdAt} requests ${one.count}`)
+  const bookedIds = new Set(state.ledger.map(line => line.batchId))
+  const offered = listed.value.filter(one => !bookedIds.has(one.id))
+  const lines = offered.map(one => `${one.id} at ${one.createdAt} requests ${one.count}`)
   const pending = state.pendingSend
 
   let chosen: { id: string }
   if (typeof deps.batchId === 'string' && deps.batchId !== '') {
     const named = listed.value.find(one => one.id === deps.batchId)
     if (named === undefined) return { ok: false, error: `no batch ${deps.batchId} in the service's list; name one of the listed ids with --batch-id`, lines, needId: true }
+    if (bookedIds.has(named.id)) return { ok: false, error: `batch ${named.id} is already booked; name another id with --batch-id`, lines, needId: true }
     chosen = named
   } else {
-    const matched = chooseRecovered(listed.value, pending.at, pending.itemIds.length)
+    const matched = chooseRecovered(offered, pending.at, pending.itemIds.length)
     if (matched === null) return { ok: false, error: 'no single batch matches time and number; name the id with --batch-id', lines, needId: true }
     chosen = matched
   }

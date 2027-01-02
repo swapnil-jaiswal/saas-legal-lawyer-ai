@@ -266,7 +266,7 @@ describe('the extra behaviours', () => {
     await act(async () => { resolve({ ok: true, value: { applied: true, rev: 6 } }); });
   });
 
-  it('a network error says Nothing was changed and keeps the typed reason and prices', async () => {
+  it('a network error says the change may have been made and keeps the typed reason and prices', async () => {
     const switchTo = vi.fn<SwitchFn>(() => Promise.resolve({ ok: false, kind: 'network' }));
     renderSwitch({ switchTo });
     openForm();
@@ -274,7 +274,8 @@ describe('the extra behaviours', () => {
     await runTest();
     fireEvent.change(screen.getByLabelText('Why do you switch without a comparison?'), { target: { value: 'A reason long enough to pass.' } });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Switch' })); await Promise.resolve(); });
-    expect(await screen.findByText('Nothing was changed.')).toBeTruthy();
+    expect(await screen.findByText('No answer came back, so the change may have been made. The list below is read again.')).toBeTruthy();
+    expect(screen.queryByText('Nothing was changed.')).toBeNull();
     expect((screen.getByLabelText('Input price per million tokens (USD)') as HTMLInputElement).value).toBe('4');
     expect((screen.getByLabelText('Why do you switch without a comparison?') as HTMLTextAreaElement).value)
       .toBe('A reason long enough to pass.');
@@ -315,6 +316,233 @@ describe('the extra behaviours', () => {
     await act(async () => { resolve({ ok: false, kind: 'network' }); });
     expect(errSpy).not.toHaveBeenCalled();
     errSpy.mockRestore();
+  });
+});
+
+describe('fx291: price confirm, lost answers and the read again', () => {
+  const LOST = 'No answer came back, so the change may have been made. The list below is read again.';
+  const UNKNOWN_PRICE = 'No earlier price is known for this version. Is this one right?';
+  const FAR = "This price is very different from today's. Is it right?";
+  const REASON = 'A newer version is cheaper and faster here.';
+  const pressSwitch = async () => {
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Switch' })); await Promise.resolve(); });
+  };
+  const typeReason = () => {
+    fireEvent.change(screen.getByLabelText('Why do you switch without a comparison?'), { target: { value: REASON } });
+  };
+
+  it('row 1: relay check_price while the screen saw no far-off price: message and tick box show; without the tick no second request; with it priceSeen true', async () => {
+    const switchTo = vi.fn<SwitchFn>()
+      .mockResolvedValueOnce({ ok: true, value: { refused: 'check_price' } })
+      .mockResolvedValue({ ok: true, value: { applied: true, rev: 8 } });
+    renderSwitch({ switchTo });
+    openForm();
+    fireEvent.change(screen.getByLabelText('Input price per million tokens (USD)'), { target: { value: '5' } });
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    await runTest();
+    typeReason();
+    await pressSwitch();
+    expect(switchTo).toHaveBeenCalledTimes(1);
+    expect(switchTo.mock.calls[0]![0].priceSeen).toBeUndefined();
+    expect(screen.getByRole('alert').textContent).toBe(FAR);
+    expect(screen.getByRole('checkbox')).toBeTruthy();
+    await pressSwitch();
+    expect(switchTo).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('checkbox'));
+    await pressSwitch();
+    expect(switchTo).toHaveBeenCalledTimes(2);
+    expect(switchTo.mock.calls[1]![0].priceSeen).toBe(true);
+  });
+
+  it('row 2: no known price (prices null) and relay check_price: says no earlier price is known, tick sends priceSeen', async () => {
+    const switchTo = vi.fn<SwitchFn>()
+      .mockResolvedValueOnce({ ok: true, value: { refused: 'check_price' } })
+      .mockResolvedValue({ ok: true, value: { applied: true, rev: 8 } });
+    renderSwitch({ switchTo, prices: null });
+    openForm();
+    fireEvent.change(screen.getByLabelText('Input price per million tokens (USD)'), { target: { value: '1' } });
+    fireEvent.change(screen.getByLabelText('Output price per million tokens (USD)'), { target: { value: '2.5' } });
+    await runTest();
+    typeReason();
+    await pressSwitch();
+    expect(screen.getByRole('alert').textContent).toBe(UNKNOWN_PRICE);
+    expect(screen.getByRole('checkbox')).toBeTruthy();
+    fireEvent.click(screen.getByRole('checkbox'));
+    await pressSwitch();
+    expect(switchTo).toHaveBeenCalledTimes(2);
+    expect(switchTo.mock.calls[1]![0].priceSeen).toBe(true);
+  });
+
+  it('row 2: with known prices the relay refusal keeps today\'s message', async () => {
+    const switchTo = vi.fn<SwitchFn>(() => Promise.resolve({ ok: true, value: { refused: 'check_price' } }));
+    renderSwitch({ switchTo });
+    openForm();
+    fireEvent.change(screen.getByLabelText('Input price per million tokens (USD)'), { target: { value: '5' } });
+    await runTest();
+    typeReason();
+    await pressSwitch();
+    expect(screen.getByRole('alert').textContent).toBe(FAR);
+    expect(screen.queryByText(UNKNOWN_PRICE)).toBeNull();
+  });
+
+  it('row 3: the tick is cleared when a price changes and must be set again', async () => {
+    const switchTo = vi.fn<SwitchFn>(() => Promise.resolve({ ok: true, value: { refused: 'check_price' } }));
+    renderSwitch({ switchTo });
+    openForm();
+    await runTest();
+    typeReason();
+    await pressSwitch();
+    fireEvent.click(screen.getByRole('checkbox'));
+    expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(true);
+    fireEvent.change(screen.getByLabelText('Input price per million tokens (USD)'), { target: { value: '4' } });
+    expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(false);
+    await runTest();
+    await pressSwitch();
+    expect(switchTo).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('checkbox'));
+    await pressSwitch();
+    expect(switchTo).toHaveBeenCalledTimes(2);
+    expect(switchTo.mock.calls[1]![0].priceSeen).toBe(true);
+  });
+
+  it('row 3: a far-off tick is cleared when a price changes', () => {
+    renderSwitch();
+    openForm();
+    fireEvent.change(screen.getByLabelText('Input price per million tokens (USD)'), { target: { value: '30' } });
+    fireEvent.click(screen.getByRole('checkbox'));
+    expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(true);
+    fireEvent.change(screen.getByLabelText('Input price per million tokens (USD)'), { target: { value: '31' } });
+    expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(false);
+  });
+
+  it('row 4: a network error, 500, 502 or 503 on Switch or Go back says the list is read again once and never Now in use', async () => {
+    const switchFailures: AdminCall<ModelSwitchActAnswer>[] = [
+      { ok: false, kind: 'network' },
+      { ok: false, kind: 'refused', status: 500, code: 'internal' },
+      { ok: false, kind: 'refused', status: 502, code: 'upstream_unavailable' },
+      { ok: false, kind: 'refused', status: 503, code: 'upstream_error' },
+    ];
+    for (const failure of switchFailures) {
+      const switchTo = vi.fn<SwitchFn>(() => Promise.resolve(failure));
+      const onChanged = vi.fn();
+      const view = renderSwitch({ switchTo, onChanged });
+      openForm();
+      await runTest();
+      typeReason();
+      await pressSwitch();
+      expect(screen.getByRole('alert').textContent).toBe(LOST);
+      expect(screen.queryByText('Nothing was changed.')).toBeNull();
+      expect(screen.queryByText(/Now in use/)).toBeNull();
+      expect(onChanged).toHaveBeenCalledTimes(1);
+      view.unmount();
+    }
+    for (const failure of switchFailures) {
+      const back = vi.fn<BackFn>(() => Promise.resolve(failure));
+      const onChanged = vi.fn();
+      const view = renderSwitch({ back, onChanged });
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Go back' })); await Promise.resolve(); });
+      expect(screen.getByRole('alert').textContent).toBe(LOST);
+      expect(screen.queryByText('Nothing was changed.')).toBeNull();
+      expect(onChanged).toHaveBeenCalledTimes(1);
+      view.unmount();
+    }
+  });
+
+  it('row 5: a 4xx refusal on Switch or Go back is as today: Nothing was changed and no read again', async () => {
+    const failure: AdminCall<ModelSwitchActAnswer> = { ok: false, kind: 'refused', status: 400, code: 'bad_request' };
+    const switchTo = vi.fn<SwitchFn>(() => Promise.resolve(failure));
+    const onChanged = vi.fn();
+    const view = renderSwitch({ switchTo, onChanged });
+    openForm();
+    await runTest();
+    typeReason();
+    await pressSwitch();
+    expect(screen.getByRole('alert').textContent).toBe('Nothing was changed.');
+    expect(onChanged).not.toHaveBeenCalled();
+    view.unmount();
+    const back = vi.fn<BackFn>(() => Promise.resolve(failure));
+    const onChangedBack = vi.fn();
+    renderSwitch({ back, onChanged: onChangedBack });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Go back' })); await Promise.resolve(); });
+    expect(screen.getByRole('alert').textContent).toBe('Nothing was changed.');
+    expect(onChangedBack).not.toHaveBeenCalled();
+  });
+
+  it('row 6: after Go back succeeds, Go back stays disabled until the card is read again; a second click sends nothing', async () => {
+    const back = vi.fn<BackFn>(() => applied(9));
+    const onChanged = vi.fn();
+    const { rerender, props } = renderSwitch({ back, onChanged });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Go back' })); await Promise.resolve(); });
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    const btn = screen.getByRole('button', { name: 'Go back' }) as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+    fireEvent.click(btn);
+    await act(async () => { await Promise.resolve(); });
+    expect(back).toHaveBeenCalledTimes(1);
+    rerender(<StrictMode><ModelsSwitch {...props} rev={9} canGoBack={false} /></StrictMode>);
+    expect(screen.queryByText('Reload the page to see what is in use.')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Go back' })).toBeNull();
+  });
+
+  it('row 6: if the card is not read again, Go back stays disabled and the message says reload the page', async () => {
+    const back = vi.fn<BackFn>(() => applied(9));
+    const onChanged = vi.fn();
+    renderSwitch({ back, onChanged });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Go back' })); await Promise.resolve(); });
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Reload the page to see what is in use.')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Go back' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Go back' }));
+    await act(async () => { await Promise.resolve(); });
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+
+  it('row 7: 1e3, 0x10, 1,000, -1, 0 or empty is refused with today\'s message and nothing is sent', async () => {
+    const bads = ['1e3', '0x10', '1,000', '-1', '0', ''];
+    for (const bad of bads) {
+      const test = vi.fn<TestFn>(() => passed());
+      const view = renderSwitch({ test });
+      openForm();
+      fireEvent.change(screen.getByLabelText('Input price per million tokens (USD)'), { target: { value: bad } });
+      fireEvent.click(screen.getByRole('button', { name: 'Run the test' }));
+      expect(screen.getByRole('alert').textContent).toBe('Type all prices as numbers above zero.');
+      expect(test).not.toHaveBeenCalled();
+      view.unmount();
+    }
+    const testCache = vi.fn<TestFn>(() => passed());
+    const viewCache = renderSwitch({ test: testCache });
+    openForm();
+    fireEvent.change(screen.getByLabelText('Cache read price per million tokens (USD)'), { target: { value: '0x10' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Run the test' }));
+    expect(screen.getByRole('alert').textContent).toBe('Type all prices as numbers above zero.');
+    expect(testCache).not.toHaveBeenCalled();
+    viewCache.unmount();
+  });
+
+  it('row 7: 1, 2.5 and 0.1 are accepted', async () => {
+    for (const [inText, outText, inNum, outNum] of [['1', '15', 1, 15], ['2.5', '15', 2.5, 15], ['3', '0.1', 3, 0.1]] as const) {
+      const test = vi.fn<TestFn>(() => passed());
+      const view = renderSwitch({ test, prices: null });
+      openForm();
+      fireEvent.change(screen.getByLabelText('Input price per million tokens (USD)'), { target: { value: inText } });
+      fireEvent.change(screen.getByLabelText('Output price per million tokens (USD)'), { target: { value: outText } });
+      await runTest();
+      expect(test).toHaveBeenCalledTimes(1);
+      expect(test.mock.calls[0]![0].prices.inputPerMillionUsd).toBe(inNum);
+      expect(test.mock.calls[0]![0].prices.outputPerMillionUsd).toBe(outNum);
+      view.unmount();
+    }
+  });
+
+  it('row 8: a failed test with no answer still says Failed: no answer came back. Nothing was changed.', async () => {
+    const test = vi.fn<TestFn>(() => failed('no_answer'));
+    const onChanged = vi.fn();
+    renderSwitch({ test, onChanged });
+    openForm();
+    await runTest();
+    expect(screen.getByText('Failed: no answer came back. Nothing was changed.')).toBeTruthy();
+    expect(onChanged).not.toHaveBeenCalled();
   });
 });
 

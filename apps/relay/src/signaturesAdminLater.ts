@@ -127,7 +127,7 @@ export interface ModelsRead { rows: FnSpendRow[] | null; modelsRecord?: string |
 export interface ModelGroupNext { version: RecordVersion; level: RecordLevel }
 /** The settings file as the route parsed it, laid under the next record before it is stored. */
 export interface ModelGroupSettings { models: ModelsConfig | null; legacy: ModelConfig | null; prices: Prices | null }
-/** One live prompt record of the group, only the fields resolveModel reads. */
+/** One live prompt record of the group (or of any group the record holds), only the fields resolveModel reads. */
 export interface ModelGroupPrompt { task: ModelTaskName; tier: ModelUse; maxOutputTokens: number }
 /** The choice of one group as the answer and the done record carry it: version null = the settings file. */
 export interface ModelGroupChoiceState { version: string | null; level: RecordLevel }
@@ -157,9 +157,10 @@ export type AdminLaterAct =
   | { act: 'setPapers'; email: string; account: AccountId; on: boolean }
   /** set-model-group (piece M2b, ledgerModelsRecord.ts): store one group's next choice (null: back to the settings
    *  file) in `admin:modelsRecord` when the stored rev is the expected `rev` and resolveModel accepts the next record
-   *  for every given live prompt record of the group. Refused changed / not_usable. */
+   *  for every given live prompt record of every group the next record holds. promptsUnreadable: a live prompt record
+   *  of another group the record holds could not be read. Refused changed / not_usable. */
   | { act: 'setModelGroup'; group: RecordGroupName; next: ModelGroupNext | null; rev: number;
-    settings: ModelGroupSettings; prompts: ModelGroupPrompt[] }
+    settings: ModelGroupSettings; prompts: ModelGroupPrompt[]; promptsUnreadable?: true }
   /** record-model-test (piece M4a, ledgerModelsRecord.ts): keeps one test pass in `admin:modelsTests`, newest first,
    *  at most MODEL_TEST_MAX_PASSES. The pass's shape is checked here (bad_request). */
   | { act: 'recordModelTest'; pass: ModelTestPass }
@@ -171,13 +172,13 @@ export type AdminLaterAct =
    *  records of the group (null when any live prompt record could not be read). version is the wanted model's entry. */
   | { act: 'switchModelGroup'; group: RecordGroupName; model: string; level: ModelSwitchLevel;
     prices: ModelSwitchPrices; priceSeen?: true; reason: string; version: RecordVersion; rev: number;
-    settings: ModelGroupSettings; prompts: ModelGroupPrompt[]; presentPrices: ModelSwitchPrices | null;
-    promptMarks: string[] | null }
+    settings: ModelGroupSettings; prompts: ModelGroupPrompt[]; promptsUnreadable?: true;
+    presentPrices: ModelSwitchPrices | null; promptMarks: string[] | null }
   /** back-model-group (piece M4a, ledgerModelsRecord.ts): restores the group's previous choice (or the settings
    *  file), no test and no reason; the present choice becomes previous. The stored version list is read from
    *  `admin:modelsList` in the same ledger step. */
   | { act: 'backModelGroup'; group: RecordGroupName; rev: number; settings: ModelGroupSettings;
-    prompts: ModelGroupPrompt[] }
+    prompts: ModelGroupPrompt[]; promptsUnreadable?: true }
 /** Audit rows for the new acts use AuditRow with action 'set-override' (email set, amount null), 'announce'
  *  (email, service, kind and paused null: the text itself is not copied into the audit; amount holds the end instant
  *  when an end date was set, else null) or 'set-limit' (email, kind and paused null; service = the limit name;

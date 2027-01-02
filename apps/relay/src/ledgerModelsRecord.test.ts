@@ -46,7 +46,7 @@ const record = (over: Partial<ModelsRecord> = {}): ModelsRecord => ({
   versions: { 'model-a': version('model-a'), 'model-b': version('model-b'), 'model-old': version('model-old'),
     'model-unused': version('model-unused') },
   groups: { facts: { version: 'model-a', level: 'high' } },
-  previous: { draft: { version: 'model-old', level: null } },
+  previous: { draft: { version: 'model-old', level: null, entry: version('model-old') } },
   ...over,
 })
 
@@ -147,8 +147,8 @@ describe('setModelGroup', () => {
     expect(stored).not.toBeNull()
     expect(stored?.rev).toBe(3)
     expect(stored?.groups.facts).toEqual({ version: 'model-b', level: 'medium' })
-    expect(stored?.previous.facts).toEqual({ version: 'model-a', level: 'high' })
-    expect(stored?.previous.draft).toEqual({ version: 'model-old', level: null })
+    expect(stored?.previous.facts).toEqual({ version: 'model-a', level: 'high', entry: version('model-a') })
+    expect(stored?.previous.draft).toEqual({ version: 'model-old', level: null, entry: version('model-old') })
     // 'model-a' is still named by previous; nothing names a version outside groups and previous.
     expect(Object.keys(stored?.versions ?? {}).sort()).toEqual(['model-a', 'model-b', 'model-old'])
     const rows = s.auditRows()
@@ -182,7 +182,7 @@ describe('setModelGroup', () => {
     expect(s.run(setGroup(ID(9), { next: null }))).toMatchObject({ ok: true, value: { result: 'applied' } })
     const stored = parseModelsRecord(s.data.get(MODELS_RECORD_KEY) as string)
     expect(stored?.groups.facts).toBeUndefined()
-    expect(stored?.previous.facts).toEqual({ version: 'model-a', level: 'high' })
+    expect(stored?.previous.facts).toEqual({ version: 'model-a', level: 'high', entry: version('model-a') })
     expect(Object.keys(stored?.versions ?? {}).sort()).toEqual(['model-a', 'model-old'])
     expect(s.auditRows()[0]).toMatchObject({ afterModel: null, afterLevel: null })
   })

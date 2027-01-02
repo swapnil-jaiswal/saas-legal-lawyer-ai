@@ -1454,6 +1454,132 @@ describe('Draft all plans from the tab the advocate is on', () => {
   });
 });
 
+// A paused run at Grounds (a possible name in the Facts answer), its preview open, the screen holding the run words.
+describe('Draft all paused at Grounds: Confirm on its way, Cancel, and what the run does', () => {
+  const pausedAtGrounds = async (signal?: AbortSignal) => {
+    const t = setup({ matter: baseMatter({ authorities: [markedAuthority] }), core: chainCore(), signal });
+    answerJudgmentsOffer();
+    act(() => { draftAllActions.start(); });
+    await act(async () => { confirmDraftAllForTest(t); });
+    await act(async () => { t.pending[0]!.resolve(t.answerFor('facts', 'The notice went to Ramesh yesterday.')); });
+    await waitFor(() => expect(getDraftAll().phase).toBe('paused'));
+    expect(getDraftAll().message).toContain('Ramesh');
+    expect(t.result.current.preview?.sectionId).toBe('grounds');
+    t.withMatter(screenCopy(t.current()));
+    await waitFor(() => expect(t.result.current.previewOutOfDate).toBe(false));
+    return t;
+  };
+  const sentIds = (t: Parameters<typeof sentCalls>[0]): string[] => sentCalls(t).map((call) => call[0].sectionId);
+
+  it('table 1: Confirm, Cancel while Grounds is on its way: Grounds is saved, nothing more is sent, the panel closes', async () => {
+    const t = await pausedAtGrounds();
+    let sending!: Promise<void>;
+    await act(async () => { sending = t.result.current.confirmSend(); });
+    expect(t.runSectionFn).toHaveBeenCalledTimes(2);
+    expect(sentIds(t)).toEqual(['facts', 'grounds']);
+    act(() => { draftAllActions.cancel(); });
+    await act(async () => { t.pending[1]!.resolve(t.answerFor('grounds', 'Grounds words.')); await sending; });
+    expect(t.current().sections.grounds).toBeDefined();
+    expect(sentIds(t)).toEqual(['facts', 'grounds']);
+    expect(getDraftAll().phase).toBe('idle');
+    expect(getDraftAll().message).toBeNull();
+    expect(t.result.current.status ?? '').not.toMatch(/goes on|carry on|Draft all/i);
+  });
+
+  it('table 2: Confirm, no Cancel: the run goes on with Prayer', async () => {
+    const t = await pausedAtGrounds();
+    let sending!: Promise<void>;
+    await act(async () => { sending = t.result.current.confirmSend(); });
+    await act(async () => { t.pending[1]!.resolve(t.answerFor('grounds', 'Grounds words.')); await sending; });
+    await waitFor(() => expect(t.runSectionFn).toHaveBeenCalledTimes(3));
+    expect(sentIds(t)[2]).toBe('prayer');
+    expect(getDraftAll().phase).toBe('running');
+  });
+
+  it('table 3: Cancel during the pause, then Confirm on the preview still open: Grounds is sent, nothing more', async () => {
+    const t = await pausedAtGrounds();
+    act(() => { draftAllActions.cancel(); });
+    expect(getDraftAll().phase).toBe('idle');
+    expect(t.result.current.preview?.sectionId).toBe('grounds');
+    let sending!: Promise<void>;
+    await act(async () => { sending = t.result.current.confirmSend(); });
+    expect(t.runSectionFn).toHaveBeenCalledTimes(2);
+    await act(async () => { t.pending[1]!.resolve(t.answerFor('grounds', 'Grounds words.')); await sending; });
+    expect(t.current().sections.grounds).toBeDefined();
+    expect(sentIds(t)).toEqual(['facts', 'grounds']);
+    expect(getDraftAll().phase).toBe('idle');
+  });
+
+  it('table 4: Confirm, Cancel on the way, the request fails: error shows, nothing more is sent, the preview sent again sends only Grounds', async () => {
+    const t = await pausedAtGrounds();
+    let sending!: Promise<void>;
+    await act(async () => { sending = t.result.current.confirmSend(); });
+    act(() => { draftAllActions.cancel(); });
+    await act(async () => {
+      t.pending[1]!.resolve({ ok: false, code: 'internal', message: 'an invented failure', retryable: true } as never);
+      await sending;
+    });
+    expect(t.result.current.fault).toBeTruthy();
+    expect(t.runSectionFn).toHaveBeenCalledTimes(2);
+    act(() => { t.result.current.retryFault(); });
+    expect(t.result.current.preview?.sectionId).toBe('grounds');
+    await act(async () => { sending = t.result.current.confirmSend(); });
+    expect(t.runSectionFn).toHaveBeenCalledTimes(3);
+    expect(sentIds(t)[2]).toBe('grounds');
+    await act(async () => { t.pending[2]!.resolve(t.answerFor('grounds', 'Grounds words.')); await sending; });
+    expect(t.current().sections.grounds).toBeDefined();
+    expect(sentIds(t)).toEqual(['facts', 'grounds', 'grounds']);
+    expect(getDraftAll().phase).toBe('idle');
+  });
+
+  it('table 5: Confirm, Cancel on the way, a new Draft all waits at its plan, then the old answer lands: the new run is untouched', async () => {
+    const t = await pausedAtGrounds();
+    let sending!: Promise<void>;
+    await act(async () => { sending = t.result.current.confirmSend(); });
+    act(() => { draftAllActions.cancel(); });
+    act(() => { draftAllActions.start(); });
+    expect(getDraftAll().phase).toBe('preview');
+    const listed = getDraftAll().items.map((item) => [item.sectionId, item.json]);
+    await act(async () => { t.pending[1]!.resolve(t.answerFor('grounds', 'Grounds words.')); await sending; });
+    expect(t.runSectionFn).toHaveBeenCalledTimes(2);
+    expect(getDraftAll().phase).toBe('preview');
+    expect(getDraftAll().items.map((item) => [item.sectionId, item.json])).toEqual(listed);
+    expect(getDraftAll().message).toBeNull();
+  });
+
+  it('table 6: Confirm on the way and the draft tab is closed: as today, nothing is saved or sent further', async () => {
+    const controller = new AbortController();
+    const t = await pausedAtGrounds(controller.signal);
+    let sending!: Promise<void>;
+    await act(async () => { sending = t.result.current.confirmSend(); });
+    controller.abort();
+    await act(async () => { t.pending[1]!.resolve(t.answerFor('grounds', 'Grounds words.')); await sending; });
+    expect(t.current().sections.grounds).toBeUndefined();
+    expect(t.runSectionFn).toHaveBeenCalledTimes(2);
+    expect(getDraftAll().phase).toBe('paused');
+  });
+
+  it('table 7: Stop, Go on, and a question at a later section: as today', async () => {
+    const t = setup({ matter: baseMatter({ authorities: [markedAuthority] }), core: chainCore() });
+    answerJudgmentsOffer();
+    act(() => { draftAllActions.start(); });
+    await act(async () => { confirmDraftAllForTest(t); });
+    act(() => { draftAllActions.stop(); });
+    await act(async () => { t.pending[0]!.resolve(t.answerFor('facts', 'The facts came.')); });
+    await waitFor(() => expect(getDraftAll().phase).toBe('stopped'));
+    act(() => { draftAllActions.goOn(); });
+    expect(getDraftAll().phase).toBe('preview');
+    await act(async () => { confirmDraftAllForTest(t); });
+    await waitFor(() => expect(t.runSectionFn).toHaveBeenCalledTimes(2));
+    expect(sentIds(t)[1]).toBe('grounds');
+    await act(async () => { t.pending[1]!.resolve(t.answerFor('grounds', 'The grounds name Suresh as well.')); });
+    await waitFor(() => expect(getDraftAll().phase).toBe('paused'));
+    expect(getDraftAll().message).toContain('Suresh');
+    expect(t.result.current.preview?.sectionId).toBe('prayer');
+    expect(t.runSectionFn).toHaveBeenCalledTimes(2);
+  });
+});
+
 function confirmDraftAllForTest(_t: unknown): void {
   draftAllActions.confirm();
 }

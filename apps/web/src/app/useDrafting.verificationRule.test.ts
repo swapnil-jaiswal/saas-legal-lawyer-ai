@@ -3,11 +3,14 @@
 // and their bases, with no model call. An old draft and a Hindi or Devanagari draft keep the existing path. A
 // clause whose printed words are unchanged writes nothing. Invented data only.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createElement, type ReactNode } from 'react';
 import { act, renderHook } from '@testing-library/react';
 import type { Basis, MatterBodyV1, SectionDraft } from '@arzi/core/matter';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
 import { buildSectionRequest, revisionInForce } from '@arzi/core/sections';
-import { definitionFor, VERIFICATION_SOURCE_CHANGED_REASON, verificationRulePromptVersion } from '@arzi/core/buildDocument';
+import { definitionFor, VERIFICATION_SOURCE_CHANGED_REASON, verificationRuleNeedsReview,
+  verificationRulePromptVersion } from '@arzi/core/buildDocument';
+import { UiLangProvider } from '../i18n/language';
 import { buildMaskMapFromParties } from '@arzi/core/masking';
 import type { DraftingCore, DraftingResult } from '../contract';
 import { buildOutgoing } from '../drafting/outgoing';
@@ -54,14 +57,15 @@ const editLine = vi.fn(async (_line: string, change: (m: MatterBodyV1) => Matter
   return 'here' as const;
 });
 
-const setup = (body: MatterBodyV1) => {
+const setup = (body: MatterBodyV1, lang?: 'hi') => {
   let n = 0;
   const options: DraftingOptions = {
     matterId: 'd1', matter: body, template: DEFAULT_TEMPLATE, runSectionFn, runExtractFn, core,
     client: { call: vi.fn() }, deps: { build: buildOutgoing, now: () => AT, newId: () => `id-${++n}` },
     passageText: () => null, currentLine: () => 'line-1', editLine,
   };
-  return renderHook(() => useDrafting(options));
+  return renderHook(() => useDrafting(options), lang === undefined ? undefined
+    : { wrapper: ({ children }: { children: ReactNode }) => createElement(UiLangProvider, { value: lang }, children) });
 };
 
 const flush = async (): Promise<void> => { await new Promise((resolve) => setTimeout(resolve, 0)); };
@@ -190,5 +194,71 @@ describe('petition verification by rule in the drafting hook', () => {
     await act(async () => { view.result.current.generate('verification'); await flush(); });
     expect(editLine).toHaveBeenCalledTimes(1);
     expect(lastChange!(body)).toBe(body);
+  });
+
+  const HAND_EN = 'You changed this clause yourself, so it stays as it is. Check it against the paragraphs and '
+    + 'correct it by hand.';
+  const HAND_HI = 'आपने यह वाक्य स्वयं बदला है, इसलिए यह जैसा है वैसा ही रहेगा। इसे अनुच्छेदों से मिलाकर देखें और '
+    + 'हाथ से सुधारें।';
+
+  // A rule clause changed by hand, then the facts basis changed: the block stands and the hand words stay.
+  const handBody = (): MatterBodyV1 => {
+    const definition = definitionFor('petition')!;
+    const base = bodyOf();
+    const stamp = verificationRulePromptVersion(base, definition);
+    const first = draftOf('verification', [['v1', 'My own verification words.', 'personal_knowledge']], stamp);
+    const hand: SectionDraft = { ...first, revisions: [{ ...first.revisions[0]!,
+      paragraphs: [{ id: 'v1', text: 'My own verification words.', factIds: [], basis: 'personal_knowledge',
+        editedBy: 'advocate' }] }] };
+    return bodyOf({ sections: { ...base.sections,
+      facts: draftOf('facts', [['fp1', 'Invented fact one.', 'records']]),
+      verification: hand } });
+  };
+
+  it('row 4: Draft again at the block keeps the hand words and says so, never that it was drafted', async () => {
+    const definition = definitionFor('petition')!;
+    const body = handBody();
+    expect(verificationRuleNeedsReview(body, definition)).toBe(true);
+    const view = setup(body);
+    await act(async () => { view.result.current.generate('verification'); await flush(); });
+    const next = lastChange!(body);
+    expect(revisionInForce(next.sections.verification)?.paragraphs[0]?.text).toBe('My own verification words.');
+    expect(next.sections.verification?.revisions).toHaveLength(1);
+    expect(view.result.current.status).toBe(HAND_EN);
+    expect(view.result.current.status).not.toContain('was drafted');
+  });
+
+  it('row 4 Hindi: the same sentence in Hindi, as the unchecked Hindi line holds it', async () => {
+    const body = handBody();
+    const view = setup(body, 'hi');
+    await act(async () => { view.result.current.generate('verification'); await flush(); });
+    expect(view.result.current.status).toBe(HAND_HI);
+  });
+
+  it('row 1: Draft again on the untouched clause after a basis change writes the new clause and says drafted', async () => {
+    const definition = definitionFor('petition')!;
+    const before = bodyOf();
+    const written = draftOf('verification', [['v1', CLAUSE, null]], verificationRulePromptVersion(before, definition));
+    const body = bodyOf({ sections: { ...before.sections,
+      facts: draftOf('facts', [['fp1', 'Invented fact one.', 'records']]),
+      verification: { ...written, status: 'stale', staleBecause: VERIFICATION_SOURCE_CHANGED_REASON } } });
+    const view = setup(body);
+    await act(async () => { view.result.current.generate('verification'); await flush(); });
+    const next = lastChange!(body);
+    const inForce = revisionInForce(next.sections.verification);
+    expect(inForce?.paragraphs[0]?.text).not.toBe(CLAUSE);
+    expect(inForce?.promptVersion).toBe(verificationRulePromptVersion(body, definition));
+    expect(verificationRuleNeedsReview(next, definition)).toBe(false);
+    expect(view.result.current.status).toBe('The section was drafted. Read it before you approve it.');
+  });
+
+  it('row 10: switch off, a clause changed by hand takes the preview path as before', async () => {
+    vi.stubEnv('VITE_VERIFICATION_RULE', 'off');
+    const body = handBody();
+    const view = setup(body);
+    await act(async () => { view.result.current.generate('verification'); await flush(); });
+    expect(editLine).not.toHaveBeenCalled();
+    expect(view.result.current.preview?.sectionId).toBe('verification');
+    expect(view.result.current.status).toBeNull();
   });
 });

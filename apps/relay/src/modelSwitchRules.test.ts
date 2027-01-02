@@ -123,7 +123,7 @@ describe('checkModelBack', () => {
   const back = (stored: ModelsRecord | null, versions: ModelEntry[] | null = null, group: 'facts' | 'draft' = 'facts') =>
     checkModelBack({ group, stored, versions })
   it('with a previous choice: ok', () => {
-    const stored = baseRecord({ previous: { facts: { version: 'model-b', level: 'medium' } } })
+    const stored = baseRecord({ previous: { facts: { version: 'model-b', level: 'medium', entry: version('model-b') } } })
     expect(back(stored)).toEqual({ ok: true })
   })
   it('back to the settings file (present choice, no previous): ok', () => {
@@ -134,7 +134,7 @@ describe('checkModelBack', () => {
     expect(back(null)).toEqual({ ok: false, refused: 'nothing_before' })
   })
   it('previous version retired in the stored list: stopped', () => {
-    const stored = baseRecord({ previous: { facts: { version: 'model-b', level: 'medium' } } })
+    const stored = baseRecord({ previous: { facts: { version: 'model-b', level: 'medium', entry: version('model-b') } } })
     expect(back(stored, [entry('model-b', 'retired')])).toEqual({ ok: false, refused: 'stopped' })
     expect(back(stored, [entry('model-b', 'active')])).toEqual({ ok: true })
   })

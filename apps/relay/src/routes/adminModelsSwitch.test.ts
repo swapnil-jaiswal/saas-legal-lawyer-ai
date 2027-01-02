@@ -116,12 +116,13 @@ const call = async (path: 'test' | 'switch' | 'back', body: unknown, deps: Retur
     env, deps, session, body, path,
   )
 
+const oldEntry = { family: 'opus', model: 'model-old-a', maxInputTokens: 100000, thinking: false,
+  price: { inputUsdPerMTok: 1, outputUsdPerMTok: 2 }, testedAt: null }
 const record = JSON.stringify({
   v: 1, rev: 2,
-  versions: { 'model-old-a': { family: 'opus', model: 'model-old-a', maxInputTokens: 100000, thinking: false,
-    price: { inputUsdPerMTok: 1, outputUsdPerMTok: 2 }, testedAt: null } },
+  versions: { 'model-old-a': oldEntry },
   groups: { facts: { version: 'model-old-a', level: null } },
-  previous: { facts: { version: 'model-old-a', level: 'high' } },
+  previous: { facts: { version: 'model-old-a', level: 'high', entry: oldEntry } },
 })
 
 describe('models switch paths', () => {
@@ -226,10 +227,39 @@ describe('models switch paths', () => {
     const deps = depsOf(laterLedger, fetchImpl as unknown as typeof fetch)
     const testBody = { group: 'facts', model: 'model-new', level: null, prices: PRICES }
     expect((await (await call('test', testBody, deps)).json() as { passed: boolean }).passed).toBe(true)
-    const sw = await call('switch', { ...testBody, reason: 'a ten letter reason', rev: 2 }, deps)
+    const sw = await call('switch', { ...testBody, priceSeen: true, reason: 'a ten letter reason', rev: 2 }, deps)
     expect(await sw.json()).toEqual({ applied: true, rev: 3 })
     const bk = await call('back', { group: 'facts', rev: 3 }, deps)
     expect(await bk.json()).toEqual({ applied: true, rev: 4 })
+  })
+
+  it('a live prompt of another group the record holds cannot be read: refused not_usable, nothing written', async () => {
+    const rec2 = JSON.stringify({
+      v: 1, rev: 2, versions: { 'model-old-a': oldEntry },
+      groups: { facts: { version: 'model-old-a', level: null }, change: { version: 'model-old-a', level: null } },
+      previous: {},
+    })
+    const mark = createHash('sha256').update(promptRecord('light')).digest('hex')
+    const storedPass = { group: 'facts', model: 'model-new', level: null, prices: PRICES, promptMarks: [mark],
+      atMs: T0 - 1000, costMicroUsd: 5 }
+    const { laterLedger, store } = fakeLedger({
+      'admin:modelsList': { v: 1, lastGoodAtMs: T0, lastTryAtMs: T0, failed: false, entries: [listEntry('model-new')] },
+      'admin:modelsRecord': rec2, 'admin:modelsTests': JSON.stringify([storedPass]),
+    })
+    const badPrompts = memoryKv({
+      'prompt:system.common': promptRecord('light'), 'prompt:extract': promptRecord('light'),
+      'prompt:revise': '{not json', 'prompt:support_check': promptRecord('light'),
+      'prompt:reading.summary': promptRecord('light'), 'prompt:reading.review': promptRecord('light'),
+      'prompt:reading.followup': promptRecord('light'), 'prompt:reading.join': promptRecord('light'),
+    })
+    const fetchImpl = vi.fn()
+    const before = JSON.stringify([...store].sort())
+    const res = await call('switch', { group: 'facts', model: 'model-new', level: null, prices: PRICES,
+      priceSeen: true, reason: 'cheaper checked by me', rev: 2 },
+    depsOf(laterLedger, fetchImpl as unknown as typeof fetch), envOf({ ARZI_PROMPTS: badPrompts }))
+    expect(await res.json()).toEqual({ refused: 'not_usable' })
+    expect(JSON.stringify([...store].sort())).toBe(before)
+    expect(fetchImpl).not.toHaveBeenCalled()
   })
 
   const LISTED = { 'admin:modelsList': { v: 1, lastGoodAtMs: T0, lastTryAtMs: T0, failed: false, entries: [listEntry('model-new')] } }

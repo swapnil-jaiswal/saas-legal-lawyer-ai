@@ -26,7 +26,7 @@ import type { Basis, MatterBodyV1, SectionDraft, SectionSpec } from '@arzi/core/
 import { hindiHeading } from '@arzi/core/hindiPrint';
 import type { DocTypeDefinition } from '@arzi/core/doctype';
 import type { CourtTemplateV1, IndexColumnKey } from '@arzi/core/courtFormat';
-import { printsListOfDates, sectionAsksBasis } from '@arzi/core/buildDocument';
+import { printsListOfDates, sectionAsksBasisIn } from '@arzi/core/buildDocument';
 import { CHRONOLOGY_COLUMN_FIELD, chronologyDateText, printedChronology, unconfirmedChronology } from '@arzi/core/printedTexts';
 import { paperChoicesOf } from '@arzi/core/paperChoices';
 import { draftNumerals } from '@arzi/core/draftLanguage';
@@ -555,7 +555,7 @@ export function PaperSheet({
               </section>
             );
           }
-          const asksBasis = onSetBasis !== undefined && sectionAsksBasis(spec.document, spec.id);
+          const asksBasis = onSetBasis !== undefined && sectionAsksBasisIn(sections, spec.document, spec.id);
           // The editor's name for the Dictate bar is the card's, worked out the same way: the label, else the
           // paragraph's place in its section, or the closing paragraph of a numbered section.
           const all = current === null ? [] : current.paragraphs;

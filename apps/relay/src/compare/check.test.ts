@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { definitionFor } from '@arzi/core/buildDocument'
+import { buildMaskMapFromParties } from '@arzi/core/masking'
 import { K2_CASES } from '@arzi/core/modelCompare/cases'
 import type { K2Case } from '@arzi/core/modelCompare/keyTypes'
 import type { FetchLike } from './batch'
@@ -299,5 +300,91 @@ describe('check: a keyed section that the run never drafts', () => {
         expect(row.after!.byKind[kind].missing).toBe(0)
       }
     }
+  })
+})
+
+const LIMIT_SENTENCES = [
+  'A true sentence in other words can count as a missing fact.',
+  'A dropped paragraph is counted only where the answer key names the paragraphs that must stay.',
+  'A sentence with a pronoun can count as a wrong name or date.',
+  'No version is ruled out by these counts alone: the second reading decides.',
+]
+
+/** One collected answer of k2-02 facts whose last sentence holds the right name beside another (listed, not counted). */
+function pairRun(): { dir: string; outcome: ReturnType<typeof checkRun> } {
+  const dir = mkdtempSync(join(tmpdir(), 'compare-check-pair-'))
+  const kase = K2_CASES.find((c) => c.id === 'k2-02-writ-long-order')!
+  const state: RunState = newRun(settingsFor())
+  const item = { id: 'item-pair', caseId: kase.id, section: 'facts', model: 'm-alpha', level: 'low', promptVersion: 'p1',
+    caseVersion: 'cv-1', side: 'left' as const, repeat: 1 as const, inputTokens: 100_000, outputLimitTokens: 5_000, highestMicroUsd: 1 }
+  state.items.push(item)
+  const factIds = kase.matter.facts.filter((f) => f.status === 'confirmed').map((f) => f.id)
+  const text = [
+    "The respondent's record names Pooja Verma as the signatory of the notice.",
+    'The petitioner, Pooja Sharma, is the owner of plot No. 44.',
+    'The Council issued a notice of removal on 14 September 2023.',
+    'The petitioner replied to the removal notice on 20 September 2023.',
+    'The inspection report is referred to without any date in the order.',
+    'Pooja Sharma says that Pooja Verma is the signatory of the notice.',
+  ].join(' ')
+  const map = buildMaskMapFromParties(kase.matter.parties)
+  let masked = JSON.stringify({ paragraphs: [{ id: 'p1', text, factIds }], questions: [] })
+  const entries = [...map.entries].sort((a, b) => b.original.length - a.original.length)
+  for (const entry of entries) masked = masked.split(entry.original).join(entry.token)
+  state.results[item.id] = { kind: 'good', id: item.id, modelAsked: item.model, modelAnswered: item.model, inputTokens: 1, outputTokens: 1,
+    text: masked, counts: true, costMicroUsd: 0, costBasis: 'zero' }
+  state.ledger.push({ kind: 'batch_sent', batchId: 'b-pair', itemIds: [item.id], worstCaseMicroUsd: 1 })
+  saveRun(dir, state)
+  return { dir, outcome: checkRun({ dir }) }
+}
+
+describe('check: pairsToLook is stored, printed and passed on for the second reading', () => {
+  it('keeps the places in the counts file, in the report and on the row', () => {
+    const { dir, outcome } = pairRun()
+    if (!outcome.ok) throw new Error(outcome.error)
+    const row = outcome.rows[0]!
+    expect(row.status).toBe('counted')
+    expect(row.before!.pairsToLook).toEqual(['facts sentence 6: f1'])
+    expect(row.after!.pairsToLook).toEqual(['facts sentence 6: f1'])
+    const countsText = readFileSync(join(dir, COUNTS_FILE), 'utf8')
+    const stored = JSON.parse(countsText) as { rows: Array<{ before: { pairsToLook?: string[] } | null; after: { pairsToLook?: string[] } | null }> }
+    expect(stored.rows[0]!.before!.pairsToLook).toEqual(['facts sentence 6: f1'])
+    expect(stored.rows[0]!.after!.pairsToLook).toEqual(['facts sentence 6: f1'])
+    const report = outcome.lines.join('\n')
+    expect(report).toContain('facts sentence 6: f1')
+    expect(report).not.toContain('Pooja')
+    expect(countsText).not.toContain('Pooja')
+  })
+})
+
+describe('check: the report prints the limits under the table of counted errors, always', () => {
+  it('prints the three limits and the second-reading line below every row, in order', () => {
+    const { outcome } = pairRun()
+    if (!outcome.ok) throw new Error(outcome.error)
+    let lastRow = -1
+    for (let i = 0; i < outcome.lines.length; i++) if (/^k2-/.test(outcome.lines[i]!)) lastRow = i
+    expect(lastRow).toBeGreaterThan(-1)
+    const at = LIMIT_SENTENCES.map((sentence) => outcome.lines.indexOf(sentence))
+    for (let i = 0; i < LIMIT_SENTENCES.length; i++) expect(at[i], LIMIT_SENTENCES[i]).toBeGreaterThan(lastRow)
+    expect(at).toEqual([...at].sort((a, b) => a - b))
+  })
+
+  it('prints them also when every row is an error row', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'compare-check-limits-error-'))
+    const kase = K2_CASES[0]!
+    const state: RunState = newRun(settingsFor())
+    const item = { id: 'item-empty', caseId: kase.id, section: 'facts', model: 'm-alpha', level: 'low', promptVersion: 'p1',
+      caseVersion: 'cv-1', side: 'left' as const, repeat: 1 as const, inputTokens: 100_000, outputLimitTokens: 5_000, highestMicroUsd: 1 }
+    state.items.push(item)
+    state.results[item.id] = { kind: 'good', id: item.id, modelAsked: 'm-alpha', modelAnswered: 'm-alpha', inputTokens: 1, outputTokens: 1,
+      text: JSON.stringify({ paragraphs: [], questions: [] }), counts: true, costMicroUsd: 0, costBasis: 'zero' }
+    state.ledger.push({ kind: 'batch_sent', batchId: 'b-empty', itemIds: [item.id], worstCaseMicroUsd: 1 })
+    saveRun(dir, state)
+    const outcome = checkRun({ dir })
+    if (!outcome.ok) throw new Error(outcome.error)
+    expect(outcome.rows[0]!.status).toBe('error')
+    const at = LIMIT_SENTENCES.map((sentence) => outcome.lines.indexOf(sentence))
+    for (let i = 0; i < LIMIT_SENTENCES.length; i++) expect(at[i], LIMIT_SENTENCES[i]).toBeGreaterThan(0)
+    expect(at).toEqual([...at].sort((a, b) => a - b))
   })
 })

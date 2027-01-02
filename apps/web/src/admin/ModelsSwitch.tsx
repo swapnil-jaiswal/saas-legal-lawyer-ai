@@ -87,6 +87,9 @@ export const togetherText = (fns: readonly string[]): string | null => {
 
 export const LEVEL_LABEL = 'Thinking level';
 export const PRICE_FAR_OFF = "This price is very different from today's. Is it right?";
+export const PRICE_UNKNOWN = 'No earlier price is known for this version. Is this one right?';
+export const NO_ANSWER_MAYBE = 'No answer came back, so the change may have been made. The list below is read again.';
+export const RELOAD_TO_SEE = 'Reload the page to see what is in use.';
 export const RUN_TEST = 'Run the test';
 export const CANCEL = 'Cancel';
 export const TRY_IT = 'Try it';
@@ -186,19 +189,23 @@ export interface ModelsSwitchProps {
 type Step = 'idle' | 'form' | 'passed' | 'switched';
 
 const numText = (v: number | null): string => (v === null ? '' : String(v));
+const priceNumber = (t: string): number | null => {
+  if (!/^(\d+(\.\d+)?|\.\d+)$/.test(t)) return null;
+  const n = Number(t);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return n;
+};
 const parsePrice = (text: string): number | 'bad' => {
   const t = text.trim();
   if (t === '') return 'bad';
-  const n = Number(t);
-  if (!Number.isFinite(n) || n <= 0) return 'bad';
-  return n;
+  const n = priceNumber(t);
+  return n === null ? 'bad' : n;
 };
 const parseOptionalPrice = (text: string): number | null | 'bad' => {
   const t = text.trim();
   if (t === '') return null;
-  const n = Number(t);
-  if (!Number.isFinite(n) || n <= 0) return 'bad';
-  return n;
+  const n = priceNumber(t);
+  return n === null ? 'bad' : n;
 };
 
 export const ModelsSwitch: FC<ModelsSwitchProps> = (props) => {
@@ -214,6 +221,8 @@ export const ModelsSwitch: FC<ModelsSwitchProps> = (props) => {
   const [readText, setReadText] = useState(numText(prices?.cacheReadPerMillionUsd ?? null));
   const [writeText, setWriteText] = useState(numText(prices?.cacheWritePerMillionUsd ?? null));
   const [seen, setSeen] = useState(false);
+  const [priceAsked, setPriceAsked] = useState(false);
+  const [awaitingRead, setAwaitingRead] = useState(false);
   const [reason, setReason] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [passed, setPassed] = useState<{ costUsd: number } | null>(null);
@@ -221,6 +230,7 @@ export const ModelsSwitch: FC<ModelsSwitchProps> = (props) => {
   const [revNow, setRevNow] = useState(props.rev);
   const busyRef = useRef(false);
   const aliveRef = useRef(true);
+  const backFromRef = useRef<{ rev: number; model: string } | null>(null);
 
   // Mounted flag first: a late answer after the card closed changes nothing and shows no error.
   useEffect(() => {
@@ -229,7 +239,16 @@ export const ModelsSwitch: FC<ModelsSwitchProps> = (props) => {
   }, []);
 
   // The models answer was read again (after a switch, a go back or a refusal "changed"): take its rev.
-  useEffect(() => { setRevNow(props.rev); }, [props.rev]);
+  // After a go back that succeeded, only the card read again with the new state unlocks Go back and Switch.
+  useEffect(() => {
+    setRevNow(props.rev);
+    const from = backFromRef.current;
+    if (awaitingRead && from !== null && (props.rev !== from.rev || props.model !== from.model)) {
+      backFromRef.current = null;
+      setAwaitingRead(false);
+      setMessage(null);
+    }
+  }, [props.rev, props.model, awaitingRead]);
 
   // Any change of the level or of a price takes a pass away on the screen.
   const clearPass = useCallback((): void => {
@@ -257,6 +276,7 @@ export const ModelsSwitch: FC<ModelsSwitchProps> = (props) => {
     setPassed(null);
     setMessage(null);
     setSeen(false);
+    setPriceAsked(false);
   };
 
   const cancel = (): void => {
@@ -315,19 +335,23 @@ export const ModelsSwitch: FC<ModelsSwitchProps> = (props) => {
   };
 
   const doSwitch = async (): Promise<void> => {
-    if (busyRef.current || target === null) return;
+    if (busyRef.current || awaitingRead || target === null) return;
     const p = typedPrices();
     if (p === null) {
       setMessage(refusalText('bad_price'));
       return;
     }
     const far = priceFarOff(p, prices);
+    if (priceAsked && !seen) {
+      setMessage(prices === null ? PRICE_UNKNOWN : PRICE_FAR_OFF);
+      return;
+    }
     busyRef.current = true;
     setBusy(true);
     setMessage(null);
     const req: ModelSwitchSwitchRequest = {
       group, model: target.model, level, prices: p,
-      ...(far && seen ? { priceSeen: true as const } : {}),
+      ...((far || priceAsked) && seen ? { priceSeen: true as const } : {}),
       reason, rev: revNow,
     };
     let result: AdminCall<ModelSwitchActAnswer>;
@@ -340,11 +364,21 @@ export const ModelsSwitch: FC<ModelsSwitchProps> = (props) => {
     if (!aliveRef.current) return;
     setBusy(false);
     if (!result.ok) {
+      if (result.kind === 'network' || (result.kind === 'refused' && result.status >= 500)) {
+        setMessage(NO_ANSWER_MAYBE);
+        props.onChanged?.(revNow);
+        return;
+      }
       setMessage(NOTHING_CHANGED);
       return;
     }
     const v = result.value;
     if ('refused' in v) {
+      if (v.refused === 'check_price') {
+        setPriceAsked(true);
+        setMessage(prices === null ? PRICE_UNKNOWN : PRICE_FAR_OFF);
+        return;
+      }
       setMessage(refusalText(v.refused));
       if (v.refused === 'changed') props.onStale?.();
       return;
@@ -358,7 +392,7 @@ export const ModelsSwitch: FC<ModelsSwitchProps> = (props) => {
   };
 
   const doBack = async (): Promise<void> => {
-    if (busyRef.current) return;
+    if (busyRef.current || awaitingRead) return;
     busyRef.current = true;
     setBusy(true);
     setMessage(null);
@@ -372,6 +406,11 @@ export const ModelsSwitch: FC<ModelsSwitchProps> = (props) => {
     if (!aliveRef.current) return;
     setBusy(false);
     if (!result.ok) {
+      if (result.kind === 'network' || (result.kind === 'refused' && result.status >= 500)) {
+        setMessage(NO_ANSWER_MAYBE);
+        props.onChanged?.(revNow);
+        return;
+      }
       setMessage(NOTHING_CHANGED);
       return;
     }
@@ -383,6 +422,9 @@ export const ModelsSwitch: FC<ModelsSwitchProps> = (props) => {
     }
     setRevNow(v.rev);
     setNameNow(model);
+    backFromRef.current = { rev: props.rev, model };
+    setAwaitingRead(true);
+    setMessage(RELOAD_TO_SEE);
     props.onChanged?.(v.rev);
   };
 
@@ -415,7 +457,7 @@ export const ModelsSwitch: FC<ModelsSwitchProps> = (props) => {
           </p>
         ) : null}
         {canGoBack ? (
-          <button type="button" className="admin-btn" onClick={() => { void doBack(); }} disabled={busy}>
+          <button type="button" className="admin-btn" onClick={() => { void doBack(); }} disabled={busy || awaitingRead}>
             {GO_BACK}
           </button>
         ) : null}
@@ -432,7 +474,7 @@ export const ModelsSwitch: FC<ModelsSwitchProps> = (props) => {
           Now in use: {nameNow}. Calls already running finish on the old version.
         </p>
         {canGoBack ? (
-          <button type="button" className="admin-btn" onClick={() => { void doBack(); }} disabled={busy}>
+          <button type="button" className="admin-btn" onClick={() => { void doBack(); }} disabled={busy || awaitingRead}>
             {GO_BACK}
           </button>
         ) : null}
@@ -467,27 +509,27 @@ export const ModelsSwitch: FC<ModelsSwitchProps> = (props) => {
       </label>
       <label className="admin-switch__field">
         <span>Input price per million tokens (USD)</span>
-        <input type="text" inputMode="decimal" value={inText} onChange={(e) => { setInText(e.target.value); clearPass(); }} />
+        <input type="text" inputMode="decimal" value={inText} onChange={(e) => { setInText(e.target.value); clearPass(); setSeen(false); }} />
       </label>
       <label className="admin-switch__field">
         <span>Output price per million tokens (USD)</span>
-        <input type="text" inputMode="decimal" value={outText} onChange={(e) => { setOutText(e.target.value); clearPass(); }} />
+        <input type="text" inputMode="decimal" value={outText} onChange={(e) => { setOutText(e.target.value); clearPass(); setSeen(false); }} />
       </label>
       <label className="admin-switch__field">
         <span>Cache read price per million tokens (USD)</span>
-        <input type="text" inputMode="decimal" value={readText} onChange={(e) => { setReadText(e.target.value); clearPass(); }} />
+        <input type="text" inputMode="decimal" value={readText} onChange={(e) => { setReadText(e.target.value); clearPass(); setSeen(false); }} />
       </label>
       <label className="admin-switch__field">
         <span>Cache write price per million tokens (USD)</span>
-        <input type="text" inputMode="decimal" value={writeText} onChange={(e) => { setWriteText(e.target.value); clearPass(); }} />
+        <input type="text" inputMode="decimal" value={writeText} onChange={(e) => { setWriteText(e.target.value); clearPass(); setSeen(false); }} />
       </label>
       <p className="admin-switch__line">
         <a href={PRICE_PAGE_URL} target="_blank" rel="noreferrer">{PRICE_PAGE_LINK}</a>
       </p>
-      {far ? (
+      {far || priceAsked ? (
         <label className="admin-switch__field admin-switch__far">
           <input type="checkbox" checked={seen} onChange={(e) => { setSeen(e.target.checked); }} />
-          <span>{PRICE_FAR_OFF}</span>
+          <span>{priceAsked && prices === null ? PRICE_UNKNOWN : PRICE_FAR_OFF}</span>
         </label>
       ) : null}
 
@@ -517,7 +559,7 @@ export const ModelsSwitch: FC<ModelsSwitchProps> = (props) => {
           </label>
           <div className="admin-switch__buttons">
             {group !== 'draft' ? (
-              <button type="button" className="admin-btn" onClick={() => { void doSwitch(); }} disabled={busy}>
+              <button type="button" className="admin-btn" onClick={() => { void doSwitch(); }} disabled={busy || awaitingRead}>
                 {SWITCH_BUTTON}
               </button>
             ) : null}

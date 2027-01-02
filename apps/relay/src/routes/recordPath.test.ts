@@ -63,7 +63,7 @@ const costOf = (p: ModelPrice | undefined): number => (p === undefined ? -1 : Ma
 
 const recordOf = (model = 'model-r1', price: ModelPrice = { inputUsdPerMTok: 7, outputUsdPerMTok: 11 }): string => JSON.stringify({
   v: 1, rev: 1, versions: { 'ver-a': { family: 'opus', model, maxInputTokens: 90000, thinking: false, price, testedAt: null } },
-  groups: { facts: { version: 'ver-a', level: 'low' }, read: { version: 'ver-a', level: 'low' } }, previous: {},
+  groups: { facts: { version: 'ver-a', level: null }, read: { version: 'ver-a', level: null } }, previous: {},
 })
 const modelsJson = (): ModelsConfig => parseModelsConfig(JSON.stringify({
   timeoutMs: 30000, anthropic: { version: 'v-test', outputMode: 'json_schema' },
