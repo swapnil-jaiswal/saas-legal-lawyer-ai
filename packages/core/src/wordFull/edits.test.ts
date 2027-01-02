@@ -6,8 +6,9 @@ import { doc, fullPaper, generateEdits, para, wordSave, writeDoc } from './testK
 import { CLEAN_CASES, FAULT_CASES } from './oldCases'
 import type { WordCompare } from './types'
 
+// What the list shows of each item on one side: its words, and the instruction of a changed field.
 const shown = (result: WordCompare, side: 'draft' | 'file'): string =>
-  result.items.map((item) => words(side === 'draft' ? item.draft : item.file)).join('\n')
+  result.items.map((item) => words(side === 'draft' ? item.draft : item.file) + (item.fields?.[side]?.instruction ?? '')).join('\n')
 
 const asDoc = (textBlock: string) => doc(...textBlock.split('\n').map((line) => para(...(line ? [line] : []))))
 
@@ -23,6 +24,7 @@ describe('300 generated edits in every part, zero missed', () => {
     const result = check(original, writeDoc(edit.spec))
     expect(result.state).not.toBe('none')
     expect(shown(result, edit.expect.side)).toContain(edit.expect.words)
+    if (edit.expect.kind) expect(result.items.map((item) => item.kind)).toContain(edit.expect.kind)
   })
 
   it.each(edits.filter((_, at) => at % 10 === 0).map((edit) => [edit.id, edit] as const))('%s is shown through Word\'s saving too', (_id, edit) => {

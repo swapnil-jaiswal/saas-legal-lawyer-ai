@@ -5,7 +5,7 @@
 // The package names are shortened where the standard's own names are long: the reader matches relationship types
 // and content types by their ending (…/header, …wordprocessingml.document.main+xml), and the full names are tested
 // through the app's own writer and through files really saved by Word.
-import type { PackageParts } from './types'
+import type { ItemKind, PackageParts } from './types'
 
 // ---------------------------------------------------------------------------------------------------------------
 // The description.
@@ -408,7 +408,7 @@ export interface Edit {
   /** The edited description. */
   spec: DocSpec
   /** Words that must stand in an item of the comparison: on the file side ('added') or the draft side ('removed'). */
-  expect: { side: 'draft' | 'file'; words: string }
+  expect: { side: 'draft' | 'file'; words: string; kind?: ItemKind }
 }
 
 const NEW_WORDS = ['Zorawar', 'Kelvani', 'Tamsipur', 'Quillon', 'Brahmvar', 'Ostrelia', 'Vintara', 'Maheswin',
@@ -474,10 +474,10 @@ export const generateEdits = (count = 300, seed = 20270102): Edit[] => {
     (n) => { const spec = fullPaper(); const w = pick(NEW_WORDS); const p = bodyPara(0, 6).get(spec); if (p) p.runs[3] = { box: [para(`Receipt No. 4471 of ${w}`)], fallback: 'same' }; return { id: `box-${n}`, place: 'box', spec, expect: { side: 'file', words: w } } },
     (n) => { const spec = fullPaper(); const w = pick(NEW_WORDS); bodyPara(1, 0).get(spec)?.runs.push({ t: ` ${w}`, ins: true }); return { id: `ins-${n}`, place: 'tracked_insert', spec, expect: { side: 'file', words: w } } },
     (n) => { const spec = fullPaper(); const p = bodyPara(1, 0).get(spec); if (p) p.runs = [{ t: 'PRAYER', del: true }]; return { id: `del-${n}`, place: 'tracked_delete', spec, expect: { side: 'file', words: 'PRAYER' } } },
-    (n) => { const spec = fullPaper(); spec.sections[0]!.footer = { default: [para('Page ', { field: ' SECTIONPAGES ', value: '1' }, ' of ', { field: ' NUMPAGES ', value: '3' })] }; return { id: `field-${n}`, place: 'field', spec, expect: { side: 'file', words: 'SECTIONPAGES' } } },
+    (n) => { const spec = fullPaper(); spec.sections[0]!.footer = { default: [para('Page ', { field: ' SECTIONPAGES ', value: '1' }, ' of ', { field: ' NUMPAGES ', value: '3' })] }; return { id: `field-${n}`, place: 'field', spec, expect: { side: 'file', words: 'SECTIONPAGES', kind: 'field_changed' } } },
     (n) => { const spec = fullPaper(); const w = pick(NEW_WORDS); const p = bodyPara(0, 6).get(spec); if (p) p.runs[3] = { box: [para(`Receipt No. 4471 of ${w}`)], fallback: [para(`Receipt No. 4471 of ${w}`)] }; return { id: `alt-${n}`, place: 'alternate', spec, expect: { side: 'file', words: w } } },
     (n) => { const spec = fullPaper(); const w = pick(NEW_WORDS); bodyPara(1, 2).get(spec)?.runs.push({ t: ` ${w}`, hidden: true }); return { id: `hidden-${n}`, place: 'hidden', spec, expect: { side: 'file', words: w } } },
-    (n) => { const spec = fullPaper(); const p = bodyPara(0, 4).get(spec); if (p) p.numbered = false; return { id: `numbering-${n}`, place: 'numbering', spec, expect: { side: 'draft', words: 'That the defendant' } } },
+    (n) => { const spec = fullPaper(); const p = bodyPara(0, 4).get(spec); if (p) p.numbered = false; return { id: `numbering-${n}`, place: 'numbering', spec, expect: { side: 'draft', words: '', kind: 'number_removed' } } },
     (n) => { const spec = fullPaper(); const w = pick(NEW_HINDI); const p = bodyPara(0, 7).get(spec); if (p) p.runs = [`यह कि वादी ने दिनांक 12.03.2030 को ${w} को ₹ 2,50,000 दिए।`]; return { id: `hindi-${n}`, place: 'hindi', spec, expect: { side: 'file', words: w } } },
     (n) => { const spec = fullPaper(); const p = bodyPara(0, 8).get(spec); if (p) p.runs = [{ t: 'ihfMr ds vkns\'k dh nwljh izfr', font: 'Kruti Dev 010' }]; return { id: `oldfont-${n}`, place: 'old_font', spec, expect: { side: 'file', words: 'nwljh' } } },
     (n) => { const spec = fullPaper(); const p = bodyPara(1, 3).get(spec); if (p) p.runs = ['Advocate for the plaintiff', { sym: 'F0A8' }, { math: 'x+1' }]; return { id: `symbol-${n}`, place: 'symbol', spec, expect: { side: 'file', words: '\uf0a8' } } },
