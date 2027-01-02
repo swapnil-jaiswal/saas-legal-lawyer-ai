@@ -533,7 +533,7 @@ export const SectionsScreen = ({
           <button type="button" onClick={onOpenQuestions}>{t('sections.contradictions_open')}</button>
         ) : null}
         {draftAllOn ? (
-          <button type="button" onClick={() => draftAllActions.start()} disabled={busy !== null}>
+          <button type="button" onClick={() => draftAllActions.start(document)} disabled={busy !== null}>
             {t('sections.draft_all.button')}
           </button>
         ) : null}

@@ -51,7 +51,8 @@ export const DraftAllPanel = () => {
   return (
     <section aria-label={t('sections.draft_all.title')} style={panelStyle}>
       <h2 style={{ margin: 0, fontSize: '1rem' }}>{t('sections.draft_all.title')}</h2>
-      <p style={{ margin: 0 }}>{t('sections.draft_all.sum', { count: view.total })}</p>
+      {/* With nothing to draft the reason stands alone, never a count of 0. */}
+      {view.total > 0 ? <p style={{ margin: 0 }}>{t('sections.draft_all.sum', { count: view.total })}</p> : null}
       {view.total > 0 ? (
         <p style={{ margin: 0 }}>{t('sections.draft_all.progress', { done: view.done, total: view.total })}</p>
       ) : null}

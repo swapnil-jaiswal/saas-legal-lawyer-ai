@@ -945,6 +945,9 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   }, [preview, showPreview, instructions]);
 
   const cancelPreview = useCallback((): void => {
+    // A closed preview of a paused run leaves the run paused: Go on carries it on, and nothing goes on by itself.
+    pausedFor.current = null;
+    pausedRebuild.current = null;
     setPreview(null);
     setPreviewStale(false);
     setError(null);
@@ -1212,7 +1215,10 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setError(t(PREVIEW_OUT_OF_DATE));
       return;
     }
-    await sendPreview(sending, false);
+    // The section a paused Draft all run opened: once the advocate's own send of it has landed, the run goes on.
+    const goOn = pausedFor.current === sending.sectionId && batchRef.current?.phase === 'paused';
+    const outcome = await sendPreview(sending, false, goOn ? (next) => { latest.current = next; } : undefined);
+    if (goOn && outcome === 'ok') goOnAfterOwnSendRef.current(sending.sectionId, sending.request);
   }, [preview, previewStale, sendPreview, deps, core, instructionMoved, requestOf, chosenDocType, t, clearStatus,
     people, caseBlockedMessage, applyGuardedMatter, showPreview]);
   confirmSendRef.current = confirmSend;
@@ -1235,6 +1241,9 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     ticks: Map<ModelSectionId, string>;
     judgmentsAsked?: boolean;
     askJudgments?: boolean;
+    /** Possible names, lower case, the advocate already passed in a paused section's preview and sent as they stood:
+     *  the same word in a later section is no new question. */
+    passedNames?: ReadonlySet<string>;
   }
   const batchRef = useRef<BatchState | null>(null);
   const batchStop = useRef(false);
@@ -1242,6 +1251,21 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   const live = useRef(true);
   // The revision and text of each context section as the run itself wrote it, so a later edit stops the next send.
   const runWrote = useRef<Map<ModelSectionId, { rev: number; text: string }> | null>(null);
+  // The document on the tab Draft all was pressed on: the plan takes that document's sections (the stay tab, the
+  // stay's own). Null plans from the draft's own type, as before.
+  const batchDocument = useRef<DocumentId | null>(null);
+  // The section whose preview a paused run opened: the advocate's own Confirm and send of it lets the run go on.
+  const pausedFor = useRef<ModelSectionId | null>(null);
+  // That preview was built from the matter the run last wrote, not yet the screen's own copy of it: made again once,
+  // from the screen's copy, when that copy holds the run's words (the effect after Go on below).
+  const pausedRebuild = useRef<{ sectionId: ModelSectionId; runCopy: MatterBodyV1 } | null>(null);
+  const goOnAfterOwnSendRef = useRef<(sectionId: ModelSectionId, request: unknown) => void>(() => undefined);
+  // A run paused by a question opens the section's own preview. Nothing is sent by it: only the advocate's Confirm.
+  const openPausedPreview = useCallback((sectionId: ModelSectionId): void => {
+    pausedFor.current = sectionId;
+    pausedRebuild.current = { sectionId, runCopy: latest.current };
+    showPreviewRef.current(sectionId, null);
+  }, []);
   const wordsNowOf = (m: MatterBodyV1, sectionId: ModelSectionId): { rev: number; text: string } | null => {
     const revision = revisionInForce(m.sections[sectionId]);
     if (revision === null) return null;
@@ -1371,7 +1395,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     setError(null);
     const m = latest.current;
     const typeOfDraft = chosenDocType ?? m.docTypeId;
-    const definition = definitionFor(typeOfDraft ?? 'petition');
+    // The plan follows the tab Draft all was pressed on; each request is still built as the single sheet builds it.
+    const definition = definitionFor(batchDocument.current ?? typeOfDraft ?? 'petition');
     if (definition === null) return;
     // The record of each context section is taken here, from the matter the listed bodies are built from.
     const seeded = new Map<ModelSectionId, { rev: number; text: string }>();
@@ -1415,9 +1440,12 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       judgmentsAsked: batchRef.current?.judgmentsAsked });
   }, [buildBatchOne, chosenDocType, clearStatus, deps, noteOf, papersHold, publishBatch, t, titleInLang, warningsOf]);
 
-  const startDraftAll = useCallback((): void => {
+  const startDraftAll = useCallback((document?: DocumentId): void => {
     batchStop.current = false;
     runWrote.current = null;
+    batchDocument.current = document ?? null;
+    pausedFor.current = null;
+    pausedRebuild.current = null;
     if (batchRef.current !== null) batchRef.current = null;
     openBatchPreview();
   }, [openBatchPreview]);
@@ -1475,7 +1503,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       if (!built.ok) {
         if (built.kind === 'open' || built.kind === 'added') {
           stopWith(t('sections.draft_all.names'), true, 'paused');
-          showPreviewRef.current(sectionId, null);
+          openPausedPreview(sectionId);
         } else {
           setError(built.message);
           stopWith(built.message, true, 'stopped');
@@ -1488,20 +1516,20 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
         const had = new Set(possibleNamesOf(latest.current, runDefinition, null, listed.request)
           .map((one) => one.toLowerCase()));
         const fresh = possibleNamesOf(latest.current, runDefinition, null, built.preview.request)
-          .filter((one) => !had.has(one.toLowerCase()));
+          .filter((one) => !had.has(one.toLowerCase()) && b.passedNames?.has(one.toLowerCase()) !== true);
         if (fresh.length > 0) {
           running.current = false;
           setBusy(null);
           publishBatch({ ...b, phase: 'paused', current: null, done,
             message: t('sections.draft_all.possible_name', { names: fresh.join(', ') }), canGoOn: true,
             askJudgments: false });
-          showPreviewRef.current(sectionId, null);
+          openPausedPreview(sectionId);
           return;
         }
       }
       if (listed === undefined || !sameBatchBody(built.preview.json, listed.json)) {
         const typeNow = chosenDocType ?? latest.current.docTypeId;
-        const defNow = definitionFor(typeNow ?? 'petition');
+        const defNow = definitionFor(batchDocument.current ?? typeNow ?? 'petition');
         const contextKeys = defNow?.sections.find((one) => one.key === sectionId)?.contextFrom ?? [];
         // A context section is edited when its words now differ from what the run last recorded for it; no record
         // means it was empty at the preview, so words there now were typed since.
@@ -1529,7 +1557,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
             : warningsOf(latest.current, JSON.stringify({ context: added }));
           if (addedWarnings.some((one) => !emptyWarnings.includes(one))) {
             stopWith(t('sections.draft_all.check_note'), true, 'paused');
-            showPreviewRef.current(sectionId, null);
+            openPausedPreview(sectionId);
             return;
           }
           if (!newWarning && tickedListed) {
@@ -1547,13 +1575,13 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
             // A warning the listed request did not have: the check_note gate below pauses before sending.
           } else {
             stopWith(t('sections.draft_all.context_new'), true, 'paused');
-            showPreviewRef.current(sectionId, null);
+            openPausedPreview(sectionId);
             return;
           }
         } else {
           b.ticks = new Map();
           stopWith(t('sections.draft_all.changed'), true, 'paused');
-          showPreviewRef.current(sectionId, null);
+          openPausedPreview(sectionId);
           return;
         }
       }
@@ -1561,7 +1589,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
         && warningsOf(latest.current, built.preview.json).length > 0
         && b.ticks.get(sectionId) !== batchBodyKey(built.preview.json)) {
         stopWith(t('sections.draft_all.check_note'), true, 'paused');
-        showPreviewRef.current(sectionId, null);
+        openPausedPreview(sectionId);
         return;
       }
       sent.add(sectionId);
@@ -1583,7 +1611,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     running.current = false;
     publishBatch({ ...b, phase: 'done', current: null, done, message: t('sections.draft_all.done'), canGoOn: false,
       askJudgments: false });
-  }, [buildBatchOne, chosenDocType, deps, papersHold, passageText, possibleNamesOf, publishBatch,
+  }, [buildBatchOne, chosenDocType, deps, openPausedPreview, papersHold, passageText, possibleNamesOf, publishBatch,
     sendPreview, stopped, t, warningsOf]);
 
   const addJudgmentsDraftAll = useCallback((): void => {
@@ -1634,6 +1662,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   const goOnDraftAll = useCallback((): void => {
     const b = batchRef.current;
     if (b === null || running.current) return;
+    pausedFor.current = null;
+    pausedRebuild.current = null;
     const remaining = b.order.filter((id) => !b.sent.has(id) && !hasWordsNow(latest.current, id));
     if (remaining.length === 0) {
       publishBatch({ ...b, phase: 'done', message: t('sections.draft_all.done'), canGoOn: false });
@@ -1641,6 +1671,48 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     }
     openBatchPreview(remaining);
   }, [openBatchPreview, publishBatch, t]);
+
+  // The advocate sent the paused section from its own preview: it counts as done in the run, its words are the run's
+  // own from now on, and the run goes on with the sections left. A later question pauses it again.
+  const goOnAfterOwnSend = useCallback((sectionId: ModelSectionId, request: unknown): void => {
+    pausedFor.current = null;
+    pausedRebuild.current = null;
+    const b = batchRef.current;
+    if (b === null || b.phase !== 'paused' || running.current || !live.current || stopped()) return;
+    if (!hasWordsNow(latest.current, sectionId)) return;
+    b.sent.add(sectionId);
+    const wrote = wordsNowOf(latest.current, sectionId);
+    if (wrote !== null) {
+      if (runWrote.current === null) runWrote.current = new Map();
+      runWrote.current.set(sectionId, wrote);
+    }
+    const remaining = b.order.filter((id) => !b.sent.has(id) && !hasWordsNow(latest.current, id));
+    // The possible names the advocate saw in that preview and sent as they stood are answered for the rest of the run.
+    const runDefinition = definitionFor(chosenDocType ?? latest.current.docTypeId ?? 'petition');
+    const passedNames = new Set([...(b.passedNames ?? []),
+      ...possibleNamesOf(latest.current, runDefinition, null, request).map((one) => one.toLowerCase())]);
+    void runBatch({ ...b, done: b.done + 1, passedNames }, remaining);
+  }, [chosenDocType, possibleNamesOf, runBatch, stopped]);
+  goOnAfterOwnSendRef.current = goOnAfterOwnSend;
+
+  // The preview a paused run opened was built from the matter the run last wrote. When the screen hands back its own
+  // copy holding the same words of the sections the run sent, the preview is made once more from that copy, as a fresh
+  // preview would be, so it is not out of date. Only once: a later change (a fact, say) ends it as any preview ends.
+  useEffect(() => {
+    const paused = pausedRebuild.current;
+    if (paused === null || running.current) return;
+    if (preview === null || preview.sectionId !== paused.sectionId) return;
+    if (matter === paused.runCopy || preview.basedOn === matter) return;
+    const ran = batchRef.current?.sent ?? new Set<ModelSectionId>();
+    const holdsRunWords = [...ran].every((id) => {
+      const mine = wordsNowOf(paused.runCopy, id);
+      const shown = wordsNowOf(matter, id);
+      return mine === null ? shown === null : shown !== null && shown.rev === mine.rev && shown.text === mine.text;
+    });
+    if (!holdsRunWords) return;
+    pausedRebuild.current = null;
+    showPreview(paused.sectionId, null);
+  }, [matter, preview, showPreview]);
 
   const cancelDraftAll = useCallback((): void => {
     batchStop.current = true;
@@ -1667,7 +1739,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   useEffect(() => {
     live.current = true;
     const off = registerDraftAll({
-      start: () => draftAllControlRef.current.start(),
+      start: (document) => draftAllControlRef.current.start(document),
       stop: () => draftAllControlRef.current.stop(),
       goOn: () => draftAllControlRef.current.goOn(),
       cancel: () => draftAllControlRef.current.cancel(),
