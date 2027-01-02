@@ -946,13 +946,16 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
 
   const cancelPreview = useCallback((): void => {
     // A closed preview of a paused run leaves the run paused: Go on carries it on, and nothing goes on by itself.
-    pausedFor.current = null;
-    pausedRebuild.current = null;
+    // Closing another section's preview leaves the paused section as it was.
+    if (preview === null || preview.sectionId === pausedFor.current) {
+      pausedFor.current = null;
+      pausedRebuild.current = null;
+    }
     setPreview(null);
     setPreviewStale(false);
     setError(null);
     clearStatus();
-  }, [clearStatus]);
+  }, [clearStatus, preview]);
 
   // The clock is read on each tick, not counted by one long timer: timers stand still while a laptop sleeps.
   const [waitedLong, setWaitedLong] = useState(false);
@@ -1701,21 +1704,29 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   useEffect(() => {
     const paused = pausedRebuild.current;
     if (paused === null || running.current) return;
-    if (preview === null || preview.sectionId !== paused.sectionId) return;
-    if (matter === paused.runCopy || preview.basedOn === matter) return;
-    const ran = batchRef.current?.sent ?? new Set<ModelSectionId>();
-    const holdsRunWords = [...ran].every((id) => {
-      const mine = wordsNowOf(paused.runCopy, id);
-      const shown = wordsNowOf(matter, id);
-      return mine === null ? shown === null : shown !== null && shown.rev === mine.rev && shown.text === mine.text;
-    });
-    if (!holdsRunWords) return;
+    // Nothing to make again: the run no longer waits, the preview shown is not the one the pause opened (closed,
+    // or another preview), or it is already made from the screen's own matter.
+    if (batchRef.current?.phase !== 'paused' || preview === null || preview.sectionId !== paused.sectionId
+      || preview.basedOn !== paused.runCopy || matter === paused.runCopy) {
+      pausedRebuild.current = null;
+      return;
+    }
+    // Made again only from a screen copy that holds the run's matter word for word in every part the run's copy has:
+    // any difference there (a fact, a party, a section typed meanwhile) leaves the preview out of date, as any preview
+    // is. A part only the screen's copy has (the court the workspace fills in from the settings) is what a fresh
+    // preview would carry too.
+    const screen = matter as unknown as Readonly<Record<string, unknown>>;
+    const run = paused.runCopy as unknown as Readonly<Record<string, unknown>>;
+    const holdsRun = Object.keys(run).every((key) => JSON.stringify(screen[key]) === JSON.stringify(run[key]));
+    if (!holdsRun) return;
     pausedRebuild.current = null;
     showPreview(paused.sectionId, null);
   }, [matter, preview, showPreview]);
 
   const cancelDraftAll = useCallback((): void => {
     batchStop.current = true;
+    pausedFor.current = null;
+    pausedRebuild.current = null;
     if (!running.current) {
       batchRef.current = null;
       setDraftAll(IDLE_DRAFT_ALL);

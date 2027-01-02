@@ -1333,6 +1333,47 @@ describe.each([
     expect(sentCalls(t)[1]![0].sectionId).toBe('grounds');
   });
 
+  it('ends the preview when a fact changes after the screen took the very matter the run wrote', async () => {
+    const t = await pausedAtGrounds();
+    t.withMatter(t.current());
+    const changed = { ...t.current(), facts: t.current().facts.map((fact) => ({ ...fact, text: `${fact.text} Changed.` })) };
+    t.withMatter(changed);
+    await new Promise((resolve) => { setTimeout(resolve, 50); });
+    expect(t.result.current.previewOutOfDate).toBe(true);
+    await act(async () => { await t.result.current.confirmSend(); });
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+  });
+
+  it('never makes the preview again from a screen copy that lacks the run words', async () => {
+    const t = await pausedAtGrounds();
+    const older = { ...t.current(), sections: { ...t.current().sections, facts: undefined } } as unknown as MatterBodyV1;
+    t.withMatter(older);
+    await new Promise((resolve) => { setTimeout(resolve, 50); });
+    expect(t.result.current.previewOutOfDate).toBe(true);
+  });
+
+  it('does not ask again about the word the advocate sent as it stood', async () => {
+    const t = await pausedAtGrounds();
+    t.withMatter(screenCopy(t.current()));
+    await waitFor(() => expect(t.result.current.previewOutOfDate).toBe(false));
+    let sending!: Promise<void>;
+    await act(async () => { sending = t.result.current.confirmSend(); });
+    await act(async () => { t.pending[1]!.resolve(t.answerFor('grounds', `Grounds words naming ${firstName} again.`)); await sending; });
+    await waitFor(() => expect(t.runSectionFn).toHaveBeenCalledTimes(3));
+    expect(sentCalls(t)[2]![0].sectionId).toBe('prayer');
+  });
+
+  it('a cancelled run never brings back the paused preview', async () => {
+    const t = await pausedAtGrounds();
+    act(() => { draftAllActions.cancel(); });
+    t.withMatter(screenCopy(t.current()));
+    await new Promise((resolve) => { setTimeout(resolve, 50); });
+    expect(t.result.current.previewOutOfDate).toBe(true);
+    await act(async () => { await t.result.current.confirmSend(); });
+    expect(getDraftAll().phase).toBe('idle');
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+  });
+
   it('ends the preview as today when a fact changes meanwhile: Confirm sends nothing and the run does not go on', async () => {
     const t = await pausedAtGrounds();
     t.withMatter(screenCopy(t.current()));
