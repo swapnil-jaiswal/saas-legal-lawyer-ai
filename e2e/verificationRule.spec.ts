@@ -125,7 +125,8 @@ for (const lang of ['en', 'hi'] as const) {
       await verification.getByRole('button', { name: new RegExp(en('stagesix_paper.draft_section')) }).click();
       await expect(verification).toContainText(CLAUSE);
       expect(modelCalls(world, 'draft_section')).toBe(before);
-      await setBasis(verification, en);
+      // The clause states no fact of its own: its card asks no basis.
+      await expect(verification.getByRole('combobox', { name: en('polish_paper.basis_of_verification') })).toHaveCount(0);
 
       if (lang === 'hi') await switchToHindiScreens(page, title);
       const tr = langOf(lang);
@@ -150,6 +151,7 @@ for (const lang of ['en', 'hi'] as const) {
       await verificationCard.getByRole('button', { name: new RegExp(tr('stagesix_paper.draft_section')) }).click();
       await expect(verificationCard).not.toContainText(tr('sections.stale_verification_source'));
       await expect(verificationCard).toContainText(CLAUSE);
+      await expect(verificationCard.getByRole('combobox', { name: tr('polish_paper.basis_of_verification') })).toHaveCount(0);
       const approve = verificationCard.getByRole('button', { name: tr('sections.approve'), exact: true });
       if (await approve.count() > 0) await approve.click();
 
@@ -174,6 +176,8 @@ for (const lang of ['en', 'hi'] as const) {
       expect(xml).not.toBeNull();
       const text = wordText(xml!);
       expect(text).toContain('paragraph 1 of the facts and paragraph 1 of the affidavit');
+      // The verification's sentence stands in the file once.
+      expect(text.split('do hereby verify').length - 1, 'the verification sentence is printed once').toBe(1);
     });
   }
 }
