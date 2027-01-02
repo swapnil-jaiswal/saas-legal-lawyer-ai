@@ -56,6 +56,9 @@ const confirmFacts = async (page: Page, world: World): Promise<void> => {
   }
 };
 
+// The verification-by-rule switch (VITE_VERIFICATION_RULE) writes a petition's verification without the AI.
+const BY_RULE = process.env.VITE_VERIFICATION_RULE === 'on';
+
 for (const width of [390, 1280] as const) {
   for (const type of TYPES) {
     test(`the next line names the true next step through a whole ${type.name} at ${width}px`, async ({ page }) => {
@@ -173,6 +176,15 @@ for (const width of [390, 1280] as const) {
           const start = page.getByRole('button', { name: `Draft this section ${name}`, exact: true });
           await expect(start).toBeVisible();
           await start.click();
+          if (BY_RULE && name === 'Verification') {
+            // With verification by rule the clause is written on the card at once: no preview opens and nothing is sent.
+            await expect(draftPanel.getByRole('region', { name: 'Verification' })
+              .getByText(/^I, the deponent above named, do hereby verify/)).toBeVisible();
+            await expect(page.getByRole('region', { name: 'What will be sent' })).toHaveCount(0);
+            expect(modelCalls(world, 'draft_section'), 'a verification by rule sends nothing').toBe(before);
+            await moved();
+            continue;
+          }
           await expect(page.getByRole('region', { name: 'What will be sent' })).toBeVisible();
           await page.getByRole('button', { name: 'Confirm and send' }).first().click();
           await expect.poll(() => modelCalls(world, 'draft_section')).toBe(before + 1);
