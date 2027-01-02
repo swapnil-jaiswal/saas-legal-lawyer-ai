@@ -265,13 +265,17 @@ describe('exportGate', () => {
     expect(g.canExport).toBe(false)
   })
 
-  it.each(['No', 'None', 'नहीं'])('stops when filed is stored, no case is recorded and the Brief answer is %s', (typed) => {
+  it.each(['No', 'None', 'नहीं'])('stops when filed is stored and the Brief answer is %s, with or without a recorded case', (typed) => {
     const filed = { ...matter(requiredSections()), paperLayout: 2, caseDetails: { earlierPetition: 'filed' as const },
       interview: [{ key: 'earlier_proceedings' as const, answer: typed, notApplicable: false, answeredAt: AT }] }
     const of = (m: MatterBodyV1) => exportGate(input({ matter: m })).items.find((one) => (one.id as string) === 'earlier_petition')
     expect(of(filed)).toMatchObject({ status: 'block', detail: ['conflict_filed_no'] })
-    // Either correction releases it: the case is recorded, or the choice becomes none filed.
-    expect(of({ ...filed, earlierProceedingRefs: ['Invented case one'] })?.status).toBe('pass')
+    // Recording the case alone leaves the typed no standing against it: the no would vanish without a word.
+    const recorded = { ...filed, earlierProceedingRefs: ['Invented case one'] }
+    expect(of(recorded)).toMatchObject({ status: 'block', detail: ['conflict_filed_no'] })
+    // Either correction releases it: the answer is cleared or names the case, or the choice becomes none filed.
+    expect(of({ ...recorded, interview: [] })?.status).toBe('pass')
+    expect(of({ ...recorded, interview: [{ ...filed.interview[0]!, answer: 'Invented case one was dismissed' }] })?.status).toBe('pass')
     expect(of({ ...filed, caseDetails: { earlierPetition: 'none_filed' } })?.status).toBe('pass')
     // An old draft keeps the list of checks it had.
     const { paperLayout: _layout, ...old } = filed

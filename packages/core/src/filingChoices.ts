@@ -231,6 +231,8 @@ export const earlierPetitionStatement = (m: MatterBodyV1): EarlierPetitionStatem
     : earlierPetitionChoiceFromInterview(m.interview) === 'none_filed';
   // With filed chosen, an answer that states nothing is no record of a case either.
   const saysNothing = choice === 'filed' && earlierPetitionAnswersStateNothing(m.interview);
+  // A plain no beside filed is the contradiction also where a case is recorded: the no would vanish without a word.
+  if (isNewPaperLayout(m) && choice === 'filed' && plainNoAnswer) return 'conflict';
   const recorded = refsRecorded || (isNewPaperLayout(m) ? answered && !plainNoAnswer && !saysNothing : answered);
   return (choice === 'filed') === recorded ? choice : 'conflict';
 };

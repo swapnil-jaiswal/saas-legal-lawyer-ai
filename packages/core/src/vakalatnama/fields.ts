@@ -164,7 +164,10 @@ export const understoodAgeOf = (p: Party, today: Date | string = new Date().toIS
   const born = ageWordsOnly(text) ? dateOfBirthOf(latin, day) : null
   if (born !== null) {
     const years = completedYears(born, day)
-    return isAfter(born, day) || years > GREATEST_AGE ? null : years
+    // The birthday itself is the last day of the greatest age; a day later the date is no certain one any more.
+    const pastGreatest = years > GREATEST_AGE
+      || (years === GREATEST_AGE && (born.month !== day.getMonth() + 1 || born.day !== day.getDate()))
+    return isAfter(born, day) || pastGreatest ? null : years
   }
   const m = /^(?:(?:aged|about)\s+)?(\d+)(?:\s*(?:years?|yrs?|वर्ष|साल))?\.?$/iu.exec(text)
   if (m === null) return null

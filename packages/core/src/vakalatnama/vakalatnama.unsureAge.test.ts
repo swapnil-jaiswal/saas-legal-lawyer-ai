@@ -9,7 +9,7 @@ import type { DocBlock } from '../document'
 import type { MatterBodyV1, Party } from '../matter'
 import type { VakalatnamaFields } from './contract'
 import { buildVakalatnama } from './build'
-import { readVakalatnamaFields, vakalatnamaGaps } from './fields'
+import { readVakalatnamaFields, understoodAgeOf, vakalatnamaGaps } from './fields'
 
 const template = structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
 const NAME = 'Invented Client'
@@ -68,5 +68,20 @@ describe('minor in brackets beside the name, the age box empty', () => {
   })
   it('an old draft keeps its reading of the name', () => {
     expect(read(matter('old', 'en', { name: MARKED[0] as string }))).toMatchObject({ personal: true })
+  })
+})
+
+describe('a date of birth at the greatest age', () => {
+  const age = (written: string) => understoodAgeOf({ id: 'p1', role: 'petitioner', order: 1, name: NAME, aliases: [], description: '', age: written }, '2026-12-23')
+  it('the 120th birthday itself is the last day that reads as an age', () => {
+    expect(['24/12/1906', '23/12/1906', '22/12/1906', '01/12/1906', '01/01/1906', '23/12/1905'].map(age)).toEqual([119, 120, null, null, null, null])
+  })
+  it('a day past it prints the blank in new and old drafts', () => {
+    for (const layout of ['new', 'old'] as const) {
+      for (const lang of LANGS) {
+        expect(read(matter(layout, lang, { age: '22/12/1906' }))).toMatchObject({ personal: false, blank: true })
+        expect(read(matter(layout, lang, { age: '23/12/1906' }))).toMatchObject({ personal: true, blank: false })
+      }
+    }
   })
 })

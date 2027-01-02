@@ -232,10 +232,10 @@ describe('earlierPetitionChoice: a written answer on a new draft', () => {
     const plainWithRecord = matter({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' },
       earlierProceedingRefs: ['Invented W.P. No. 12 of 2024'], interview: written('No') })
     expect(earlierPetitionNoneConflictDetail(plainWithRecord)).toBe('conflict_none_record')
-    // The other way round: filed is stored and the answer is a bare no; a recorded case leaves nothing to stop.
+    // The other way round: filed is stored and the answer is a bare no, with or without a recorded case.
     const filedNo = matter({ paperLayout: 2, caseDetails: { earlierPetition: 'filed' }, interview: written('No') })
     expect(earlierPetitionNoneConflictDetail(filedNo)).toBe('conflict_filed_no')
-    expect(earlierPetitionNoneConflictDetail({ ...filedNo, earlierProceedingRefs: ['Invented W.P. No. 12 of 2024'] })).toBeNull()
+    expect(earlierPetitionNoneConflictDetail({ ...filedNo, earlierProceedingRefs: ['Invented W.P. No. 12 of 2024'] })).toBe('conflict_filed_no')
     expect(earlierPetitionNoneConflictDetail({ ...filedNo, paperLayout: 1 })).toBeNull()
     // No stop: nothing to name.
     expect(earlierPetitionNoneConflictDetail(matter({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' },

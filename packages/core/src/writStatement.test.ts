@@ -1197,6 +1197,32 @@ describe('short written answers on earlier petitions, new draft', () => {
       expect(lines).toEqual([])
     }
   })
+  it.each(PLAIN)('filed chosen and a case recorded, %j: the download stops on the contradiction', (text) => {
+    for (const { item, lines } of of({ caseDetails: { earlierPetition: 'filed' }, interview: [answer(text)],
+      earlierProceedingRefs: ['Invented case one'] })) {
+      expect(item).toMatchObject({ status: 'block', detail: ['conflict_filed_no'] })
+      expect(lines).toEqual([])
+    }
+  })
+  it('filed chosen and a case recorded: a fuller answer or none still passes and prints the case', () => {
+    for (const interview of [[], ...SENTENCE.map((text) => [answer(text)])]) {
+      for (const { item, lines } of of({ caseDetails: { earlierPetition: 'filed' }, interview, earlierProceedingRefs: ['Invented case one'] })) {
+        expect(item?.status).toBe('pass')
+        expect(lines.join(' ')).toContain('Invented case one')
+      }
+    }
+  })
+  it.each(PLAIN)('no choice and a case recorded, %j: the case prints and the question is open', (text) => {
+    for (const { item, lines } of of({ interview: [answer(text)], earlierProceedingRefs: ['Invented case one'] })) {
+      expect(lines.join(' ')).toContain('Invented case one')
+      expect(item?.status).not.toBe('pass')
+    }
+  })
+  it('an old draft with filed, a case and a plain no stays as it was', () => {
+    const m = matter({ caseDetails: { earlierPetition: 'filed' }, interview: [answer('No')], earlierProceedingRefs: ['Invented case one'] })
+    expect(earlierOf(m, first).lines.join(' | ')).toContain('Invented case one')
+    expect(earlierOf(m, first).lines.join(' | ')).toContain('No')
+  })
   it.each(NOTHING)('no choice and no case, %j: nothing prints, the download stops', (text) => {
     for (const { item, lines } of of({ interview: [answer(text)] })) {
       expect(item?.status).toBe('block')
