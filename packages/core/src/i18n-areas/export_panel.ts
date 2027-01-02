@@ -152,6 +152,11 @@ export const exportPanelWords: UiCatalogue = {
     en: 'Sections still resting on replaced words',
     hi: 'जो खंड अभी बदले शब्दों पर टिके हैं',
   },
+  // translator: check
+  'export_panel.gate.dates_in_table_only': {
+    en: 'A date in the table of particulars is not in the paragraphs. Check that the paragraphs give no other date for it.',
+    hi: 'विवरण तालिका की एक तारीख अनुच्छेदों में नहीं है। देख लें कि अनुच्छेदों में उसकी जगह कोई दूसरी तारीख न हो।',
+  },
   'export_panel.places.dates_not_printed': { en: 'Dates that are not in the text', hi: 'जो तारीखें पाठ में नहीं हैं' },
   'export_panel.places.sworn_basis': {
     en: 'Sections to open and choose a basis in',

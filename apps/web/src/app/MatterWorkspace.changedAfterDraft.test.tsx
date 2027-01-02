@@ -24,8 +24,8 @@ const body = (): MatterBodyV1 => ({ ...emptyMatter(), paperLayout: 2, docTypeId:
 }) as unknown as MatterBodyV1;
 
 const settle = async (ms = 60): Promise<void> => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
-const open = async (): Promise<void> => {
-  const store = fakeStore([record({ id: 'd1', title: 'Invented draft', docType: 'substitution_application' } as never, body())]);
+const open = async (held: MatterBodyV1 = body()): Promise<void> => {
+  const store = fakeStore([record({ id: 'd1', title: 'Invented draft', docType: held.docTypeId } as never, held)]);
   let n = 0;
   render(<MatterWorkspace draftId="d1" store={store.store} deviceId={DEVICE} templates={[DEFAULT_TEMPLATE]}
     relayBaseUrl="https://relay.example.com" getIdToken={() => 'invented'} accountKey="s"
@@ -64,5 +64,38 @@ describe('a change after the drafting', () => {
     await go(/^Draft this section/);
     expect(screen.getByRole('group', { name: /Draft it again\?/ })).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/Nothing has changed/);
+  });
+  it('sections typed by hand: the dates check names the corrected date and says that the table holds it', async () => {
+    const held = body();
+    for (const section of Object.values(held.sections)) {
+      for (const revision of section?.revisions ?? []) {
+        revision.model = null;
+        revision.promptVersion = null;
+      }
+    }
+    await open(held);
+    await go(/question/i);
+    fireEvent.change(screen.getByDisplayValue('2026-02-03'), { target: { value: '2026-02-13' } });
+    await settle(900);
+    fireEvent.click(screen.getByRole('tab', { name: /^Check/ }));
+    await settle(900);
+    const panel = document.getElementById('panel-check')?.textContent ?? '';
+    expect(panel).toContain('A date in the table of particulars is not in the paragraphs.');
+    expect(panel).not.toContain('so the file does not show it');
+  });
+  it('another paper: a date edit between an answer and its undoing leaves the older mark, as before', async () => {
+    const held = { ...body(), docTypeId: 'condonation_application', docAnswers: {}, dateValues: { order_date: '2026-02-03' } } as unknown as MatterBodyV1;
+    for (const section of Object.values(held.sections)) if (section !== undefined) section.status = 'approved';
+    await open(held);
+    await go(/question/i);
+    const box = (): HTMLElement => screen.getByLabelText(/^Filed under \(/);
+    fireEvent.change(box(), { target: { value: 'Invented words' } });
+    await settle(900);
+    fireEvent.change(screen.getByDisplayValue('2026-02-03'), { target: { value: '2026-02-13' } });
+    await settle(900);
+    fireEvent.change(box(), { target: { value: '' } });
+    await settle(900);
+    await toDraft();
+    expect(document.body.textContent).toContain('an answer changed');
   });
 });

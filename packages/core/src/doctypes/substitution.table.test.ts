@@ -300,3 +300,29 @@ describe('the substitution table: inputs and exact output', () => {
     expect(rows({ ...ALL, setting_aside_abatement: true })).toEqual(twice)
   })
 })
+
+describe('a date the table prints and the paragraphs do not', () => {
+  const withText = (text: string, over: Partial<MatterBodyV1>): MatterBodyV1 => {
+    const m = filled(over)
+    for (const section of definition().sections) m.sections[section.key as SectionId] = sec(section.key as SectionId, [para(`${section.key}-p1`, text)])
+    return m
+  }
+  const dates = (m: MatterBodyV1) => gate(m).items.find((one) => one.id === 'dates_not_printed')
+  const OLD_DATE = 'The party died on 3 February 2026.'
+  it('warns and says that the table holds it, in a new draft', () => {
+    expect(dates(withText(OLD_DATE, { paperLayout: 2, dateValues: { death_date: '2026-02-13' } })))
+      .toEqual({ id: 'dates_not_printed', status: 'warn', detail: ['Date of death'], inTable: true })
+    expect(dates(withText(OLD_DATE, { paperLayout: 2, dateValues: { death_date: '2026-02-03', knowledge_date: '2026-03-15' } })))
+      .toEqual({ id: 'dates_not_printed', status: 'warn', detail: ['Date of knowledge'], inTable: true })
+  })
+  it('passes when the paragraphs hold the date, and never stops the file', () => {
+    expect(dates(withText(OLD_DATE, { paperLayout: 2, dateValues: { death_date: '2026-02-03' } })))
+      .toEqual({ id: 'dates_not_printed', status: 'pass', detail: [] })
+    expect(gate(withText(OLD_DATE, { paperLayout: 2, dateValues: { death_date: '2026-02-13' } })).blockedBy)
+      .not.toContain('dates_not_printed')
+  })
+  it('keeps the live row in an old draft, which prints no table', () => {
+    expect(dates(withText(OLD_DATE, { paperLayout: undefined, dateValues: { death_date: '2026-02-13' } })))
+      .toEqual({ id: 'dates_not_printed', status: 'warn', detail: ['Date of death'] })
+  })
+})

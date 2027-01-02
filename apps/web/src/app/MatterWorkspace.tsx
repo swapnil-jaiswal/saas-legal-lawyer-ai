@@ -2593,8 +2593,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const chequeBoxOn = definition?.id === 'notice_ni_138' && readChequeDatesSetting().enabled;
 
   // A date the paper's own table prints marks the sections drafted with the older one, in the very edit that holds it.
-  const onDateValue = (key: string, value: string): void => editAnswer((current) => (
-    { ...current, dateValues: { ...(current.dateValues ?? {}), [key]: value } }));
+  // Every other date is saved as an edit that is no answer.
+  const onDateValue = (key: string, value: string): void => {
+    const inTable = isNewPaperLayout(matter)
+      && (definition?.answersTable?.rows ?? []).some((row) => row.kind === 'date' && row.field === key);
+    if (!inTable) { edit({ ...matter, dateValues: { ...(matter.dateValues ?? {}), [key]: value } }); return; }
+    editAnswer((current) => ({ ...current, dateValues: { ...(current.dateValues ?? {}), [key]: value } }));
+  };
   const onUseDateOffer = (key: string): void => {
     const offer = dateOffers[key];
     if (offer !== undefined) onDateValue(key, offer.date);
