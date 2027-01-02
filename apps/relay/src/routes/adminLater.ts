@@ -30,9 +30,15 @@ import type { Env } from '../env'
 import { parseModelConfig } from '../config'
 import { largestCallMicroUsdOf } from '../largestCall'
 import type { PromptOutputLimit } from '../largestCall'
+import { withModelsRecord } from '../modelsRecord'
+import { readModelsRecordFrom } from '../ledgerDo'
+import { readRecord } from './laidModels'
+import { adminModelsOf } from '../adminModels'
+import type { AdminModelsPrompt } from '../adminModels'
+import type { FnSpendRow } from '../ledgerFunctionSpend'
+import type { AdminLaterAct, AdminLaterLedger, AdminLaterRead, ModelsRead } from '../signaturesAdminLater'
 import { parseModelsConfig } from '../modelsConfig'
 import type { AdminRefused, AdminRouteDeps, AdminSessionClaim, AdvocateRef } from '../signaturesAdmin'
-import type { AdminLaterAct, AdminLaterLedger, AdminLaterRead } from '../signaturesAdminLater'
 import {
   MESSAGES, REFUSAL, advocateRef, bodyHashOf, emailOf, hasExactKeys, idOf, isRecord, limitsAt, mirrorPinOnce,
 } from './admin'
@@ -61,6 +67,7 @@ export type LaterBody =
   | { path: 'pause-all'; paused: boolean; idempotencyId: string }
   | { path: 'set-note'; email: string; text: string; idempotencyId: string }
   | { path: 'spend' }
+  | { path: 'models' }
   | { path: 'set-reference-papers'; email: string; on: boolean; idempotencyId: string }
 
 /** The checked body of each ADMIN_CAPS_PATHS path (core limits.ts parsers), or null (400 bad_request). */
@@ -211,6 +218,32 @@ async function promptOutputLimitsOf(prompts: KVNamespace | undefined): Promise<P
   return limits
 }
 
+/** The live prompt records under `prompt:` for the models admin read: each name and its stored JSON text (null when
+ *  the get failed or gave no text). No binding: none. A failed list throws (the route treats it as no records). */
+async function promptRecordsOf(prompts: KVNamespace | undefined): Promise<AdminModelsPrompt[]> {
+  if (prompts === undefined) return []
+  const records: AdminModelsPrompt[] = []
+  let cursor: string | undefined
+  for (;;) {
+    const page = cursor === undefined
+      ? await prompts.list({ prefix: 'prompt:' })
+      : await prompts.list({ prefix: 'prompt:', cursor })
+    for (const key of page.keys) {
+      let raw: string | null
+      try {
+        const value = await prompts.get(key.name, 'text')
+        raw = typeof value === 'string' ? value : null
+      } catch {
+        raw = null
+      }
+      records.push({ name: key.name.slice('prompt:'.length), raw })
+    }
+    if (page.list_complete) break
+    cursor = page.cursor
+  }
+  return records
+}
+
 /** The largest reserve of one model call from this request's configuration, or null when a setting it needs is
  *  missing or damaged (prices, ceilings, output limits, measured-request bound). Never throws. */
 async function largestCallOf(env: Env): Promise<number | null> {
@@ -220,15 +253,27 @@ async function largestCallOf(env: Env): Promise<number | null> {
   } catch {
     prices = null
   }
-  const promptLimits = await promptOutputLimitsOf(env.ARZI_PROMPTS)
+  const legacyConfig = parseModelConfig(env.MODEL_CONFIG_JSON)
+  const baseModels = parseModelsConfig(env.MODELS_JSON)
+  // The stored record text is read beside the prompt limits with the same neutral line as the routes.
+  const [promptLimits, raw] = await Promise.all([
+    promptOutputLimitsOf(env.ARZI_PROMPTS),
+    readRecord({ getModelsRecord: () => readModelsRecordFrom(env.USAGE_LEDGER) }),
+  ])
   // An incomplete prompt read leaves the highest output limit unknown, so claim no figure rather than a low one.
   if (promptLimits === null) return null
-  return largestCallMicroUsdOf({
-    prices,
-    config: parseModelConfig(env.MODEL_CONFIG_JSON),
-    models: parseModelsConfig(env.MODELS_JSON),
-    promptLimits,
-  })
+  const laid = withModelsRecord(baseModels, prices, raw, legacyConfig)
+  if (baseModels !== null) {
+    return largestCallMicroUsdOf({ prices: laid.prices, config: null, models: laid.models, promptLimits })
+  }
+  const base = largestCallMicroUsdOf({ prices, config: legacyConfig, models: null, promptLimits })
+  // With a good record beside the legacy settings, covered tasks run on the record's models and prices (and the
+  // dearest group price that applies), the others on the legacy path: both are bounded and the higher is kept.
+  if (laid.models === null) return base
+  const withRecord = largestCallMicroUsdOf({ prices: laid.prices, config: legacyConfig, models: laid.models, promptLimits })
+  if (base === null) return withRecord
+  if (withRecord === null) return base
+  return Math.max(base, withRecord)
 }
 
 /** The override object as stored: only the four per-account fields, each a non-negative safe integer. */
@@ -318,6 +363,9 @@ export function parseLaterBody(path: AdminLaterPath | AdminCapsPath, body: unkno
     // PLAN3 3a: the Spending read. An empty body, like errors.
     case 'spend':
       return Object.keys(body).length === 0 ? { path: 'spend' } : null
+    // Piece M1: the models read. An empty body, like errors and spend.
+    case 'models':
+      return Object.keys(body).length === 0 ? { path: 'models' } : null
     // docs/REFERENCE_PAPERS.md, part S. Exact keys; on a boolean; the account is checked in the handler (a 400
     // bad_request for an address with no bound account, as for set-override).
     case 'set-reference-papers': {
@@ -419,6 +467,49 @@ export async function handleAdminLater(
     } catch {
       return fail('upstream_unavailable', MESSAGES.upstream)
     }
+  }
+
+  if (parsed.path === 'models') {
+    const month = monthKey(new Date(nowMs))
+    let rows: FnSpendRow[] | null
+    let modelsRecord: string | null
+    try {
+      const answer = await ledger.read(session, nowMs, { view: 'models', month })
+      if (!answer.ok) return refused(answer.reason)
+      await mirrorPinOnce(answer as unknown as { pinnedNow?: boolean }, deps.kv, session)
+      const value = answer.value as ModelsRead
+      rows = value.rows
+      // The stored record text comes with the models read; an older ledger without the field gets the same
+      // readRecord as the routes (one neutral line when the read fails). A failed read is the settings file.
+      modelsRecord = value.modelsRecord === undefined
+        ? await readRecord({ getModelsRecord: () => readModelsRecordFrom(env.USAGE_LEDGER) })
+        : value.modelsRecord
+    } catch {
+      return fail('upstream_unavailable', MESSAGES.upstream)
+    }
+    let prompts: AdminModelsPrompt[]
+    try {
+      prompts = await promptRecordsOf(env.ARZI_PROMPTS)
+    } catch {
+      prompts = []
+    }
+    let prices: ReturnType<typeof parsePrices> | null
+    try {
+      prices = parsePrices(env.PRICES_JSON ?? '')
+    } catch {
+      prices = null
+    }
+    const answer = adminModelsOf({
+      month,
+      prompts,
+      models: parseModelsConfig(env.MODELS_JSON),
+      config: parseModelConfig(env.MODEL_CONFIG_JSON),
+      prices,
+      keys: { ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY, OPENAI_API_KEY: env.OPENAI_API_KEY },
+      rows,
+      modelsRecord,
+    })
+    return deps.respond(200, answer)
   }
 
   let act: AdminLaterAct

@@ -89,4 +89,13 @@ describe('callProvider', () => {
     expect(f).not.toHaveBeenCalled()
     expect(o).toMatchObject({ ok: false, billing: 'none' })
   })
+
+  it('A3: the thinking level of an anthropic target reaches the request body', async () => {
+    const f = recorder(anthropicReply)
+    const target: ModelTarget = { ...anthropicTarget, options: { provider: 'anthropic', version: 'v-test',
+      outputMode: 'json_schema', messagesUrl: PROVIDER_ENDPOINTS.anthropic, thinkingLevel: 'high' } }
+    await callProvider(target, call, f as unknown as typeof fetch)
+    expect(JSON.parse(String(f.mock.calls[0]?.[1]?.body))).toMatchObject({
+      output_config: { effort: 'high', format: { type: 'json_schema' } } })
+  })
 })

@@ -524,4 +524,24 @@ export const doctypeWords: UiCatalogue = {
   // The one annexure an appeal suggests for its impugned decree or order.
   'doctype.annexure.impugned_decree': { en: 'Impugned decree', hi: 'आक्षेपित डिक्री' },
   'doctype.annexure.impugned_order': { en: 'Impugned order', hi: 'आक्षेपित आदेश' },
+  'doctype.question.deceased_side': {
+    en: "Which side was the deceased party on: the applicant's or the opposite party's?",
+    hi: 'मृतक पक्षकार किस पक्ष का था: आवेदक का या प्रत्यर्थी का?',
+  },
+  'doctype.question.right_to_sue_survives': {
+    en: 'Does the right to sue survive?',
+    hi: 'क्या वाद का अधिकार बचता है?',
+  },
+  'doctype.question.abatement_reason': {
+    en: 'What is the reason for the delay?',
+    hi: 'विलंब का कारण क्या है?',
+  },
+  'doctype.guidance.substitution_application.filed_under': {
+    en: 'Order XXII, Rule 3 if a plaintiff or petitioner died, Rule 4 if a defendant or respondent died; add Rule 9 to set aside the abatement and Rule 11 in an appeal',
+    hi: 'आदेश 22, नियम 3 यदि वादी या आवेदक की मृत्यु हुई हो, नियम 4 यदि प्रतिवादी या प्रत्यर्थी की मृत्यु हुई हो; अभिहिति को अपास्त करने के लिए नियम 9 और अपील में नियम 11 जोड़ें',
+  },
+  'doctype.guidance.substitution_application.legal_representatives': {
+    en: "Each one's name, relation to the deceased, age and address",
+    hi: 'प्रत्येक का नाम, मृतक से संबंध, आयु और पता',
+  },
 }

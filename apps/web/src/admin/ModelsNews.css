@@ -1,0 +1,47 @@
+/*
+ * The AI models news part: a Check now button, the status line, the offered versions and the warnings.
+ * Long model names wrap; nothing here is wider than its section, so neither 375 px nor 1280 px scrolls sideways.
+ */
+
+.admin-models-news {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.admin-models-news__bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.admin-models-news__status,
+.admin-models-news__list {
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+.admin-models-news__list {
+  list-style: none;
+}
+
+.admin-models-news__line {
+  margin: 0;
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.admin-models-news__offered .admin-models-news__line {
+  font-weight: 600;
+}
+
+.admin-models-news__failed {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

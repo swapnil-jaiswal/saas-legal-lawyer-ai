@@ -4,7 +4,9 @@
 //
 // Every name, date and fact is invented; only the world outside the browser is faked (fixtures/flow.ts).
 import { expect, test, type Page } from '@playwright/test';
-import { BARE_FACTS, fakeWorld, NAME_A, NAME_B, openStep, openTab, signIn, showDrafts, type World } from './fixtures/flow';
+import { translate } from '../packages/core/src/i18n';
+import { BARE_FACTS, fakeWorld, NAME_A, NAME_B, openSettings, openStep, openTab, signIn, showDrafts,
+  type World } from './fixtures/flow';
 
 type Role = 'Petitioner' | 'Respondent' | 'Sender' | 'Addressee' | 'Applicant' | 'Opposite party';
 
@@ -53,6 +55,9 @@ const confirmFacts = async (page: Page, world: World): Promise<void> => {
     await facts.getByRole('button', { name: 'Confirm' }).first().click();
   }
 };
+
+// The verification-by-rule switch (VITE_VERIFICATION_RULE) writes a petition's verification without the AI.
+const BY_RULE = process.env.VITE_VERIFICATION_RULE === 'on';
 
 for (const width of [390, 1280] as const) {
   for (const type of TYPES) {
@@ -171,6 +176,15 @@ for (const width of [390, 1280] as const) {
           const start = page.getByRole('button', { name: `Draft this section ${name}`, exact: true });
           await expect(start).toBeVisible();
           await start.click();
+          if (BY_RULE && name === 'Verification') {
+            // With verification by rule the clause is written on the card at once: no preview opens and nothing is sent.
+            await expect(draftPanel.getByRole('region', { name: 'Verification' })
+              .getByText(/^I, the deponent above named, do hereby verify/)).toBeVisible();
+            await expect(page.getByRole('region', { name: 'What will be sent' })).toHaveCount(0);
+            expect(modelCalls(world, 'draft_section'), 'a verification by rule sends nothing').toBe(before);
+            await moved();
+            continue;
+          }
           await expect(page.getByRole('region', { name: 'What will be sent' })).toBeVisible();
           await page.getByRole('button', { name: 'Confirm and send' }).first().click();
           await expect.poll(() => modelCalls(world, 'draft_section')).toBe(before + 1);
@@ -201,6 +215,105 @@ for (const width of [390, 1280] as const) {
       }
       await expect(page.locator('.next-line')).toHaveAttribute('data-next-place', 'download');
       await expect(page.locator('.next-line__text')).toContainText(downloadText);
+    });
+  }
+}
+
+// ---- before the first send, with a fact brought back and none confirmed yet --------------------------------
+
+const CONFIRM_LINE = {
+  en: { line: 'Confirm at least one fact in the "Check facts and dates" step.', button: 'Check facts and dates' },
+  hi: { line: 'कम से कम एक तथ्य की पुष्टि "तथ्य और तारीखें जाँचें" चरण में करें।', button: 'तथ्य और तारीखें जाँचें' },
+} as const;
+
+const switchDraftToHindi = async (page: Page, title: string): Promise<void> => {
+  await openSettings(page);
+  await page.getByRole('radiogroup').first().getByRole('radio', { name: 'हिन्दी' }).check();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'hi');
+  const menu = page.getByRole('button', { name: translate('hi', 'frame.layout.menu') });
+  if (await menu.isVisible()) await menu.click();
+  await page.getByRole('navigation', { name: translate('hi', 'workspace.nav.main') })
+    .getByRole('button', { name: translate('hi', 'nav.drafts'), exact: true }).click();
+  await page.getByRole('button', { name: title }).click();
+  await expect(page.getByRole('tab', { name: translate('hi', 'workspace.tab.entry'), exact: true }))
+    .toHaveAttribute('aria-selected', 'true');
+};
+
+const focusInside = (page: Page, id: string): Promise<boolean> =>
+  page.evaluate<boolean>(`((id) => {
+    const root = document.getElementById(id);
+    const active = document.activeElement;
+    return root !== null && active !== null && (active === root || root.contains(active));
+  })(${JSON.stringify(id)})`);
+
+const focusOnRoleButton = (page: Page, role: string): Promise<boolean> =>
+  page.evaluate<boolean>(`((role) => {
+    const button = document.querySelector('[data-party-role="' + role + '"]');
+    return button !== null && document.activeElement === button;
+  })(${JSON.stringify(role)})`);
+
+for (const width of [390, 1280] as const) {
+  for (const lang of ['en', 'hi'] as const) {
+    test(`before the first send the line asks for a confirmed fact at ${width}px in ${lang}`, async ({ page }) => {
+      test.setTimeout(150_000);
+      await page.setViewportSize({ width, height: 844 });
+      const world = await fakeWorld(page);
+      await page.goto('/');
+      await signIn(page);
+      const title = `Invented next fact line ${width} ${lang}`;
+      await openDraftOfType(page, title, TYPES[0]!);
+
+      await openStep(page, 'The order and the facts');
+      await page.getByLabel('Bare facts').fill(BARE_FACTS);
+      await expectOneNext(page, 'parties', 'Add both sides first, so that their names are hidden before anything is sent.',
+        'Add parties');
+      await page.locator('.next-line__go').click();
+      await expect(page.getByRole('heading', { name: /Parties/ }).first()).toBeVisible();
+      for (const [name, role] of [[NAME_A, 'Petitioner'], [NAME_B, 'Respondent']] as const) {
+        await page.getByRole('group', { name: `Role of ${name}` }).getByRole('button', { name: role, exact: true }).click();
+      }
+      await expectOneNext(page, 'send', 'Check exactly what the AI will receive, including any names still visible.',
+        'Check what will be sent');
+      await page.locator('.next-line__go').click();
+      const sheet = page.getByRole('dialog');
+      await expect(sheet.getByRole('heading', { name: 'This is what will be sent' })).toBeVisible();
+      await sheet.getByRole('button', { name: 'Confirm and send' }).first().click();
+      await expect(sheet).toBeHidden();
+      await expect.poll(() => modelCalls(world, 'extract')).toBe(1);
+
+      if (lang === 'hi') await switchDraftToHindi(page, title);
+      await expectOneNext(page, 'facts', CONFIRM_LINE[lang].line, CONFIRM_LINE[lang].button);
+      await page.locator('.next-line__go').click();
+      const factsName = lang === 'en' ? 'Check facts and dates' : translate('hi', 'polish_entry.step.facts');
+      await expect(page.getByRole('heading', { name: new RegExp(`^\\s*${factsName}`) }).first()).toBeVisible();
+      await expect.poll(() => focusInside(page, 'step-facts')).toBe(true);
+    });
+
+    test(`the Parties next-line button moves the focus to its target at ${width}px in ${lang}`, async ({ page }) => {
+      test.setTimeout(150_000);
+      await page.setViewportSize({ width, height: 844 });
+      await fakeWorld(page);
+      await page.goto('/');
+      await signIn(page);
+      const title = `Invented next parties focus ${width} ${lang}`;
+      await openDraftOfType(page, title, TYPES[0]!);
+
+      await openStep(page, 'The order and the facts');
+      await page.getByLabel('Bare facts').fill(BARE_FACTS);
+      await expectOneNext(page, 'parties', 'Add both sides first, so that their names are hidden before anything is sent.',
+        'Add parties');
+      await page.locator('.next-line__go').click();
+      await expect(page.getByRole('heading', { name: /Parties/ }).first()).toBeVisible();
+      await page.getByRole('group', { name: `Role of ${NAME_A}` }).getByRole('button', { name: 'Petitioner', exact: true }).click();
+      await expect(page.locator('.next-line')).toHaveAttribute('data-next-place', 'parties');
+
+      if (lang === 'hi') {
+        await switchDraftToHindi(page, title);
+      } else {
+        await expectOneNext(page, 'parties', 'Only one side added. The cause title needs both.', 'Add Respondent');
+      }
+      await page.locator('.next-line__go').click();
+      await expect.poll(() => focusOnRoleButton(page, 'respondent')).toBe(true);
     });
   }
 }

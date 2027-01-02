@@ -32,6 +32,7 @@ import {
   spendOnSettle,
   spendSplitKey,
 } from './ledgerSpendBy'
+import { fnSpendKey, fnSpendOnSettle } from './ledgerFunctionSpend'
 
 /**
  * The pure half of the usage ledger: which keys an op reads, and the result and writes that follow from those
@@ -593,6 +594,12 @@ function settle(values: ReadonlyMap<string, unknown>, op: Extract<LedgerOp, { op
       () => capsOnSettle(values, capsRefOf(stored), actual, failed, nowMs)))
     mergeCounting(writes, () => spendOnSettle(values, stored.account, stored.month, paper, stored.microUsd, actual, nowMs,
       stored.period !== undefined))
+    // Piece M1: the settled call (failed or not) is counted by the function and model the caller names. Without
+    // both names nothing is written; a fault here never stops or changes the settle.
+    if (op.fn !== undefined && op.model !== undefined) {
+      mergeCounting(writes, () => fnSpendOnSettle(values, stored.month,
+        { fn: op.fn, model: op.model, ...(op.answeredModel === undefined ? {} : { answeredModel: op.answeredModel }) }, actual))
+    }
     // L2: a failed call is not a day of use (the document path's rule); its money is still counted above.
     if (!failed) {
       mergeCounting(writes, () => markDayUsed(values, stored.account, stored.month,
@@ -753,6 +760,8 @@ export const ledgerKeys: LedgerKeys = (op) => {
           ...(reservation.period === undefined ? [] : [periodHistKey(reservation.account, reservation.period)]),
           spendByKey(reservation.month, reservation.account), spendSplitKey(reservation.month),
           ...(op.op === 'settle' ? [daysUsedKey(reservation.month, reservation.account)] : []),
+          // Piece M1: read only when the settle names its function and model, as only then it is written.
+          ...(op.op === 'settle' && op.fn !== undefined && op.model !== undefined ? [fnSpendKey(reservation.month)] : []),
           // PLAN3 3b (C10): the cap keys of a reservation that names its paper (3 more: settle 11, release 10).
           ...(typeof reservation.paperId === 'string' ? capsKeys(reservation.account, reservation.paperId) : [])]),
       ]

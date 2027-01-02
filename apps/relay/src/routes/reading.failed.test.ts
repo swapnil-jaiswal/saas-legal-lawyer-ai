@@ -69,7 +69,7 @@ describe('POST /v1/reading settles a failed call with the word failed', () => {
     const r = await run(s)
     expect(r.status).toBe(200)
     expect(s.docLedger.settleDoc).toHaveBeenCalledTimes(1)
-    expect(s.docLedger.settleDoc).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 1234)
+    expect(s.docLedger.settleDoc).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 1234, undefined, { fn: 'reading.summary', model: 'model-d' })
   })
 
   it('a billed failure settles its real cost with the word failed for summary, review and follow-up', async () => {
@@ -80,7 +80,7 @@ describe('POST /v1/reading settles a failed call with the word failed', () => {
       const r = await run(s, body(extra))
       expect(r.status).toBe(502)
       expect(s.docLedger.settleDoc).toHaveBeenCalledTimes(1)
-      expect(s.docLedger.settleDoc).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 1234, 'failed')
+      expect(s.docLedger.settleDoc).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 1234, 'failed', { fn: extra.task === 'reading_review' ? 'reading.review' : extra.task === 'reading_followup' ? 'reading.followup' : 'reading.summary', model: 'model-d' })
       expect(s.docLedger.releaseDoc).not.toHaveBeenCalled()
     }
   })
@@ -89,7 +89,7 @@ describe('POST /v1/reading settles a failed call with the word failed', () => {
     const s = setup({ ok: false, kind: 'timeout', status: null, retryable: true, billing: 'unknown' })
     const r = await run(s)
     expect(r.status).toBe(504)
-    expect(s.docLedger.settleDoc).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 5000, 'failed')
+    expect(s.docLedger.settleDoc).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 5000, 'failed', { fn: 'reading.summary', model: 'model-d' })
     expect(s.docLedger.releaseDoc).not.toHaveBeenCalled()
   })
 
@@ -109,7 +109,7 @@ describe('POST /v1/reading settles a failed call with the word failed', () => {
       truncated: true })
     expect(s.docLedger.settleDoc).toHaveBeenCalledTimes(1)
     // GX2: a cut answer is still handed to the advocate, so its unit, read and follow-up count like a success.
-    expect(s.docLedger.settleDoc).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 1234)
+    expect(s.docLedger.settleDoc).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 1234, undefined, { fn: 'reading.summary', model: 'model-d' })
   })
 
   it('a cut answer with unreadable JSON is still answered as cut off and bills its real tokens', async () => {
@@ -119,7 +119,7 @@ describe('POST /v1/reading settles a failed call with the word failed', () => {
     expect(r.status).toBe(200)
     expect(r.json).toMatchObject({ task: 'reading_summary', requestId: 'r1', output: null, truncated: true })
     expect(s.docLedger.settleDoc).toHaveBeenCalledTimes(1)
-    expect(s.docLedger.settleDoc).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 1234, 'failed')
+    expect(s.docLedger.settleDoc).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 1234, 'failed', { fn: 'reading.summary', model: 'model-d' })
     expect(s.docLedger.releaseDoc).not.toHaveBeenCalled()
   })
 
@@ -131,7 +131,7 @@ describe('POST /v1/reading settles a failed call with the word failed', () => {
     expect(r.status).toBe(502)
     expect(r.json).toMatchObject({ error: { code: 'upstream_error' } })
     expect(s.docLedger.settleDoc).toHaveBeenCalledTimes(1)
-    expect(s.docLedger.settleDoc).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 1234, 'failed')
+    expect(s.docLedger.settleDoc).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 1234, 'failed', { fn: 'reading.followup', model: 'model-d' })
     expect(s.docLedger.releaseDoc).not.toHaveBeenCalled()
   })
 
@@ -142,7 +142,7 @@ describe('POST /v1/reading settles a failed call with the word failed', () => {
     expect(r.status).toBe(200)
     expect(r.json).toMatchObject({ task: 'reading_summary', requestId: 'r1', output: null, truncated: true })
     expect(s.docLedger.settleDoc).toHaveBeenCalledTimes(1)
-    expect(s.docLedger.settleDoc).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 1234, 'failed')
+    expect(s.docLedger.settleDoc).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 1234, 'failed', { fn: 'reading.summary', model: 'model-d' })
     expect(s.docLedger.releaseDoc).not.toHaveBeenCalled()
   })
 
@@ -150,7 +150,7 @@ describe('POST /v1/reading settles a failed call with the word failed', () => {
     const s = setup(success(false))
     const r = await run(s, body({ task: 'reading_followup', question: 'Was the notice admitted?' }))
     expect(r.status).toBe(200)
-    expect(s.docLedger.settleDoc).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 1234)
+    expect(s.docLedger.settleDoc).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 1234, undefined, { fn: 'reading.followup', model: 'model-d' })
   })
 })
 

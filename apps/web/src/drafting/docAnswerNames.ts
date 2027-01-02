@@ -557,17 +557,9 @@ const EXCLUDED_KEYS: ReadonlySet<string> = new Set([
 const PUBLIC_TEXT_KEY = 'authorities';
 
 // The request rows the app itself wrote, kept by identity and frozen: a copy or an edited row is typed text.
-const APP_WRITTEN_ROWS = new WeakSet<object>();
-
-/** Notes a request row as written by the app, where the builder adds it, and freezes it. */
-export const noteAppWrittenRow = <T extends { question: string; answer: string }>(row: T): T => {
-  APP_WRITTEN_ROWS.add(Object.freeze(row));
-  return row;
-};
-
-/** True only for the very row object the builder noted. The name scan and the last step before sending both ask here. */
-export const isAppWrittenRow = (value: unknown): value is { readonly question: string; readonly answer: string } =>
-  typeof value === 'object' && value !== null && APP_WRITTEN_ROWS.has(value);
+// The WeakSet lives beside the builder in core (docRequest.ts), so the rows it notes are the ones this file skips.
+import { isAppWrittenRow } from '@arzi/core/docRequest';
+export { isAppWrittenRow };
 
 const collectStrings = (value: unknown, key: string | null, out: string[], skipAppRows = false): void => {
   if (typeof value === 'string') {

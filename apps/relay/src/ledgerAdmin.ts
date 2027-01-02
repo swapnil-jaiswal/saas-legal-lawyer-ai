@@ -57,10 +57,12 @@ import type {
 const DAY_MS = 24 * 60 * 60 * 1000
 const KINDS: readonly BonusKind[] = ['drafts', 'summaryReview', 'ikMicroUsd', 'dictationSeconds']
 const SERVICES: readonly AdminService[] = ['drafting', 'ik', 'dictation']
-const ACTIONS: readonly AuditAction[] = ['give-bonus', 'pause', 'allow-add', 'allow-remove', 'set-override', 'announce',
-  'set-limit', 'pause-all', 'set-note',
+type ModelSwitchAuditAction = 'record-model-test' | 'switch-model-group' | 'back-model-group'
+const ACTIONS: readonly (AuditAction | ModelSwitchAuditAction)[] = ['give-bonus', 'pause', 'allow-add', 'allow-remove',
+  'set-override', 'announce', 'set-limit', 'pause-all', 'set-note',
   'renew-period', 'set-advocate-plan', 'close-request', 'reset-counter',
-  'papers-on', 'papers-off'] // PLAN3 3b/3c (limits.ts); S-2 reference papers
+  'papers-on', 'papers-off', 'set-model-group',
+  'record-model-test', 'switch-model-group', 'back-model-group'] // PLAN3; S-2; M2b; M4b test and switch rows
 const OUTCOMES: readonly AuditOutcome[] = ['applied', 'started', 'ok', 'kv_failed']
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -73,7 +75,7 @@ const isOneOf = <T extends string>(list: readonly T[], value: unknown): value is
 
 /** The acts whose done records ledgerAdminLater.ts writes; a record naming one of them is never a v1 record. */
 const LATER_DONE_OPS: readonly string[] = ['setOverride', 'announce', 'setSharedLimit', 'pauseAll', 'setNote',
-  'renewPeriod', 'setAdvocatePlan', 'closeRequest', 'resetCounter', 'setPapers']
+  'renewPeriod', 'setAdvocatePlan', 'closeRequest', 'resetCounter', 'setPapers', 'setModelGroup']
 
 /** True when a stored `adminDone:<idempotencyId>` belongs to the later family (an act name of that family, or its
  *  string/object before/after shape). Fix round AF-3 (Opus L3 / DeepSeek LOW 2). */
@@ -165,7 +167,7 @@ function readAuditRow(raw: unknown, key: string): AuditRow | null {
   if (kind !== null && !isKind(kind)) throw unreadable(key)
   if (amount !== null && !isAmount(amount)) throw unreadable(key)
   if (paused !== null && typeof paused !== 'boolean') throw unreadable(key)
-  return { id, atMs, by, action, outcome, email, service, kind, amount, paused }
+  return { id, atMs, by, action: action as AuditAction, outcome, email, service, kind, amount, paused }
 }
 
 /** Every audit row the op was given, newest first (by seq); row null is an unknown action, skipped when shown. */

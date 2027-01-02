@@ -352,11 +352,11 @@ export const affidavitVerificationClauseOf = (sections: readonly VerificationCla
     const from = run.first.labelOf(run.first.p, run.first.position)
     if (from === null) return null
     if (run.first === run.last) {
-      return hindi ? fixed('verification.paragraphs_one', { from }) + run.first.qualifier : `paragraph ${from}${run.first.qualifier}`
+      return hindi ? run.first.qualifier + fixed('verification.paragraphs_one', { from }) : `paragraph ${from}${run.first.qualifier}`
     }
     const to = run.last.labelOf(run.last.p, run.last.position)
     if (to === null) return null
-    return hindi ? fixed('verification.paragraphs_range', { from, to }) + run.first.qualifier : `paragraphs ${from} to ${to}${run.first.qualifier}`
+    return hindi ? run.first.qualifier + fixed('verification.paragraphs_range', { from, to }) : `paragraphs ${from} to ${to}${run.first.qualifier}`
   }
   const join = (parts: readonly string[]): string => {
     if (parts.length <= 1) return parts.join('')

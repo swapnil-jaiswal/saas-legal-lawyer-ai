@@ -92,6 +92,10 @@ export const HINDI_FIXED_LINES: readonly HindiFixedLine[] = [
   // translator: check
   { en: 'verification.paragraphs_range', hi: 'प्रस्तर {{from}} से {{to}} के कथन',
     note: 'several paragraphs, a range; old form: अनुच्छेद {{from}} से {{to}} की विषय-वस्तु' },
+  // translator: check. The section a petition's verification by rule names before the paragraph number.
+  { en: 'verification.of_the_facts', hi: 'तथ्यों के' },
+  // translator: check
+  { en: 'verification.of_the_affidavit', hi: 'शपथपत्र के' },
   // translator: check
   { en: 'are true to my personal knowledge', hi: 'मेरे निजी ज्ञान में सत्य हैं' },
   // translator: check

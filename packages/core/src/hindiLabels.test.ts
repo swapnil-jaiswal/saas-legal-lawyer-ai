@@ -294,7 +294,7 @@ describe('Hindi buildDocument', () => {
     condonation_application: ['विलंब की क्षमा', 'आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
     early_hearing_application: ['शीघ्र सुनवाई आवेदन', 'आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
     amendment_application: ['संशोधन आवेदन', 'आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
-    substitution_application: ['प्रतिस्थापन और अभिहिति को अपास्त करने का आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
+    substitution_application: ['प्रतिस्थापन और अभिहिति को अपास्त करने का आवेदन', 'आवेदन', 'समर्थन में शपथपत्र', 'सत्यापन'],
     interim_relief_application: ['अंतरिम राहत आवेदन', 'आवेदन', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
     other_party_application: ['Application for impleadment', 'आवेदन', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
     interim_order_application: ['Application to vacate the interim order', 'आवेदन', 'प्रार्थना', 'समर्थन में शपथपत्र', 'सत्यापन'],
@@ -418,11 +418,11 @@ describe('Hindi buildDocument', () => {
       condonation_application: 'a6b4a38518a4c3b7ee670ef2c6c14b006f758e2e176c3ba36a68584e387be3f5',
       early_hearing_application: '9ba2bd9c4f310f9ccd726654a4c00df1b1eb3ddb890ca1e042673cf17350134a',
       amendment_application: 'c29816f464764dc45e3225f176fa70cf085b2d9ff9bf5e6172113d72549a4749',
-      substitution_application: 'fe1e710ecd7aaa19ac797d30d2be8d0c1280641a85765c2dbdf8ac99162d28cb',
+      substitution_application: 'e90e55bd2bc6a5146b250173afadb656771330c293d61cd9dd858eb2f727ae07',
       interim_relief_application: 'c6b57d14fb6e47ff11ebf34ccef2834d59fb92cc6f67a95399a6ccaec56c13da',
       other_party_application: 'f180ef307ef8fe3052ceddc2ea721fba6743b874d3ab37f4a29785afdd3661bc',
       interim_order_application: '47eed9588b62a1967fd601ed2e6fa3eaeeab1015aa91d576d0ef52f5d313148c',
-      criminal_application: '8f2251fc432607ec6fde6316a737034259e8005643d4836cca99cb719b8c583f',
+      criminal_application: 'ded048ddcc56ac7b2ebd8df3438888a9f451bd40e2cb2afad8ce08ba226691b5',
       // Retaken after the bench-line rule for a new draft (5cbcefb0, aad33e01): a district-court paper prints no
       // bench line, as the English draft of the injunction application.
       // Retaken at the join: the paragraph numbering full stop from the next line (definition numbering) now prints

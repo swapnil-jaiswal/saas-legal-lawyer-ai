@@ -36,7 +36,22 @@ export const AUDIT = (rootExpr: string): string => `(() => {
     const clipped = ['hidden', 'clip'].includes(cs.overflowX) || ['hidden', 'clip'].includes(cs.overflowY);
     if (clipped && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)) out.push('cut off: ' + nameOf(el));
   }
-  const boxes = controls.map((el) => [boxOf(el), boxOf(el).getBoundingClientRect()]);
+  // Only the part of a box that its own scrolling areas let through counts: a button scrolled out of its list lies
+  // over nothing. A box with no part in sight is left out.
+  const seenRect = (el) => {
+    const r = el.getBoundingClientRect();
+    const seen = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    for (let up = el.parentElement; up !== null; up = up.parentElement) {
+      const cs = getComputedStyle(up);
+      if (up === document.documentElement || up === document.body) break;
+      if (cs.overflowX === 'visible' && cs.overflowY === 'visible') continue;
+      const c = up.getBoundingClientRect();
+      seen.left = Math.max(seen.left, c.left); seen.right = Math.min(seen.right, c.right);
+      seen.top = Math.max(seen.top, c.top); seen.bottom = Math.min(seen.bottom, c.bottom);
+    }
+    return seen;
+  };
+  const boxes = controls.map((el) => [boxOf(el), seenRect(boxOf(el))]).filter(([, r]) => r.right > r.left && r.bottom > r.top);
   for (let i = 0; i < boxes.length; i += 1) {
     for (let j = i + 1; j < boxes.length; j += 1) {
       const [a, ra] = boxes[i];

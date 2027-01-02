@@ -17,18 +17,27 @@
 // `advocateNote:<email>`      string that passed noteText; missing = none  (ledgerAdminNote.ts; a remove deletes it)
 // A stored value of the wrong shape makes a claim or an admin op throw and write nothing (as ledgerBonus.ts); the
 // tally op instead overwrites an unreadable counter with a fresh one (a lost count never blocks a request).
-import type { Limits, MonthKey } from '@arzi/core/types'
+import type { Limits, MonthKey, Prices } from '@arzi/core/types'
 import type { ErrorCode } from '@arzi/core/api'
 import type {
   AdminSpendResponse, DraftPeriodSetting, PeriodPlan, PeriodView,
 } from '@arzi/core/period'
-import type { MoreRequestsResponse, PeriodHistoryResponse, PlanChange, ResetCounter } from '@arzi/core/limits'
+import type {
+  ModelSwitchLevel, ModelSwitchPrices, MoreRequestsResponse, PeriodHistoryResponse, PlanChange,
+  ResetCounter,
+} from '@arzi/core/limits'
+import type { ModelTestPass } from './modelSwitchRules'
 import type { DictationLimits } from '@arzi/core/apiDictation'
 import type { AdminRefusalsResponse, AdvocateNote, ErrorDay, LimitOverride, PapersSwitch, RefusalCode, RefusalDay } from '@arzi/core/apiAdminLater'
 import type { SharedLimitName, SharedLimitState, StoredSharedLimits } from '@arzi/core/apiAdminLimits'
 import type { AccountId } from './signatures'
 import type { AdminLimits, AdminRefused, AdminSessionClaim, AdvocateRef, Bonus, KvStep } from './signaturesAdmin'
 import type { AdminActResponse, PauseFlags } from '@arzi/core/apiAdmin'
+import type { FnSpendRow } from './ledgerFunctionSpend'
+import type { ModelConfig } from './signatures'
+import type { ModelsConfig, ModelTaskName, ModelUse } from './signaturesProvider'
+import type { RecordGroupName, RecordLevel, RecordVersion } from './modelsRecord'
+import type { ModelsListStep, ModelsListStepResult } from './ledgerModelsList'
 
 // ---- ledgerOverride.ts (AL-1) -----------------------------------------------------------------------------------
 
@@ -101,6 +110,27 @@ export type AdminLaterRead =
   | { view: 'periodHistory'; email: string; account: AccountId }
   /** PLAN3 3c more-requests read: the open requests, oldest first, with the advocate's email (not the account). */
   | { view: 'moreRequests'; advocates: AdvocateRef[] }
+  /** Piece M1 models read: one month's fnSpend counter rows (ledgerFunctionSpend.ts). rows null: no counter yet or
+   *  the stored counter is damaged (never a throw; the answer then shows calls null everywhere). */
+  | { view: 'models'; month: MonthKey }
+  /** Piece M3b: the AI versions check's own stored result (ledgerModelsList.ts). reserve says whether a call may
+   *  be made now and records the try in the same step; store writes the outcome of that call. */
+  | { view: 'modelsList'; step: ModelsListStep }
+/** The value of the 'models' read: the counter's rows (null when missing or damaged) and, in the same call, the
+ *  raw stored models record text (null when none or damaged) for the routes later. */
+export interface ModelsRead { rows: FnSpendRow[] | null; modelsRecord?: string | null
+  /** M4b: the stored test passes, today's test spend (micro-USD) and the stored version list, in the same call. */
+  testPasses?: ModelTestPass[]; testSpendMicroUsd?: number; listEntries?: import('./upstream/modelsList').ModelEntry[] | null }
+
+/** set-model-group (piece M2b, ledgerModelsRecord.ts): the next choice of one group. null: the group goes back to
+ *  the settings file. The version entry's model name is its id in the record's versions. */
+export interface ModelGroupNext { version: RecordVersion; level: RecordLevel }
+/** The settings file as the route parsed it, laid under the next record before it is stored. */
+export interface ModelGroupSettings { models: ModelsConfig | null; legacy: ModelConfig | null; prices: Prices | null }
+/** One live prompt record of the group, only the fields resolveModel reads. */
+export interface ModelGroupPrompt { task: ModelTaskName; tier: ModelUse; maxOutputTokens: number }
+/** The choice of one group as the answer and the done record carry it: version null = the settings file. */
+export interface ModelGroupChoiceState { version: string | null; level: RecordLevel }
 export type AdminLaterAct =
   | ({ act: 'setOverride'; advocate: AdvocateRef & { account: AccountId }; override: LimitOverride } & AdminLimits)
   /** until: the end instant of the announcement (epoch ms, 23:59:59.999 IST of an allowed day); absent: until removed. */
@@ -125,13 +155,57 @@ export type AdminLaterAct =
   | { act: 'resetCounter'; email: string; account: AccountId; counter: ResetCounter }
   /** set-reference-papers (ledgerAdminPapers.ts): the reference papers switch of one advocate. */
   | { act: 'setPapers'; email: string; account: AccountId; on: boolean }
+  /** set-model-group (piece M2b, ledgerModelsRecord.ts): store one group's next choice (null: back to the settings
+   *  file) in `admin:modelsRecord` when the stored rev is the expected `rev` and resolveModel accepts the next record
+   *  for every given live prompt record of the group. Refused changed / not_usable. */
+  | { act: 'setModelGroup'; group: RecordGroupName; next: ModelGroupNext | null; rev: number;
+    settings: ModelGroupSettings; prompts: ModelGroupPrompt[] }
+  /** record-model-test (piece M4a, ledgerModelsRecord.ts): keeps one test pass in `admin:modelsTests`, newest first,
+   *  at most MODEL_TEST_MAX_PASSES. The pass's shape is checked here (bad_request). */
+  | { act: 'recordModelTest'; pass: ModelTestPass }
+  /** M4b: adds one test's real cost to its UTC day's spend (micro-USD); counted under Arzi's own, never an advocate. */
+  | { act: 'recordModelTestSpend'; day: string; microUsd: number; dayMaxMicroUsd: number }
+  /** switch-model-group (piece M4a, ledgerModelsRecord.ts): the rules of modelSwitchRules.checkModelSwitch, then the
+   *  same write as setModelGroup in the same step (one write: record text, audit row with the reason, done record).
+   *  presentPrices and promptMarks come from the route: the price list in use and the fingerprints of the live prompt
+   *  records of the group (null when any live prompt record could not be read). version is the wanted model's entry. */
+  | { act: 'switchModelGroup'; group: RecordGroupName; model: string; level: ModelSwitchLevel;
+    prices: ModelSwitchPrices; priceSeen?: true; reason: string; version: RecordVersion; rev: number;
+    settings: ModelGroupSettings; prompts: ModelGroupPrompt[]; presentPrices: ModelSwitchPrices | null;
+    promptMarks: string[] | null }
+  /** back-model-group (piece M4a, ledgerModelsRecord.ts): restores the group's previous choice (or the settings
+   *  file), no test and no reason; the present choice becomes previous. The stored version list is read from
+   *  `admin:modelsList` in the same ledger step. */
+  | { act: 'backModelGroup'; group: RecordGroupName; rev: number; settings: ModelGroupSettings;
+    prompts: ModelGroupPrompt[] }
 /** Audit rows for the new acts use AuditRow with action 'set-override' (email set, amount null), 'announce'
  *  (email, service, kind and paused null: the text itself is not copied into the audit; amount holds the end instant
  *  when an end date was set, else null) or 'set-limit' (email, kind and paused null; service = the limit name;
  *  amount = the new effective value). */
+// NOTE (M4a): the switch acts refuse with ModelSwitchRefusal names (needs_test, needs_reason, ...) that AdminRefused
+// (signaturesAdmin.ts, not owned by M4a) does not name yet; the value is carried in the same { ok: false, reason } shape.
 export type AdminLaterAuditAction = 'set-override' | 'announce' | 'set-limit' | 'pause-all' | 'set-note'
   | 'renew-period' | 'set-advocate-plan' | 'close-request' | 'reset-counter' | 'papers-on' | 'papers-off'
+  | 'set-model-group' | 'record-model-test' | 'switch-model-group' | 'back-model-group'
 
+/** ledgerModelsRecord.ts (M2b): the checks and the writes of the setModelGroup act; same rules as ApplySetSharedLimit. */
+export type ApplySetModelGroup = (values: ReadonlyMap<string, unknown>,
+  act: Extract<AdminLaterAct, { act: 'setModelGroup' }>, op: Extract<AdminLaterOp, { op: 'adminLaterAct' }>,
+  writes: Map<string, unknown>) => { result: AdminLaterResults['adminLaterAct']; writes: Map<string, unknown> }
+
+/** The value of the recordModelTest act and its done record: when the newest kept pass was made and how many are kept. */
+export interface ModelTestStoredState { atMs: number; kept: number }
+/** ledgerModelsRecord.ts (M4a): the three acts beside setModelGroup; same rules as ApplySetModelGroup. Refusals of the
+ *  switch (ModelSwitchRefusal, packages/core/src/limits.ts) are returned in the same { ok: false, reason } shape. */
+export type ApplyRecordModelTest = (values: ReadonlyMap<string, unknown>,
+  act: Extract<AdminLaterAct, { act: 'recordModelTest' }>, op: Extract<AdminLaterOp, { op: 'adminLaterAct' }>,
+  writes: Map<string, unknown>) => { result: AdminLaterResults['adminLaterAct']; writes: Map<string, unknown> }
+export type ApplySwitchModelGroup = (values: ReadonlyMap<string, unknown>,
+  act: Extract<AdminLaterAct, { act: 'switchModelGroup' }>, op: Extract<AdminLaterOp, { op: 'adminLaterAct' }>,
+  writes: Map<string, unknown>) => { result: AdminLaterResults['adminLaterAct']; writes: Map<string, unknown> }
+export type ApplyBackModelGroup = (values: ReadonlyMap<string, unknown>,
+  act: Extract<AdminLaterAct, { act: 'backModelGroup' }>, op: Extract<AdminLaterOp, { op: 'adminLaterAct' }>,
+  writes: Map<string, unknown>) => { result: AdminLaterResults['adminLaterAct']; writes: Map<string, unknown> }
 /** ledgerAdminLimits.ts (S4): the value checks and the writes of the setSharedLimit act. `writes` already holds the
  *  gate's and the rate check's writes; a refusal returns an empty writes map (nothing stored, not even a rate count). */
 export type ApplySetSharedLimit = (values: ReadonlyMap<string, unknown>,
@@ -187,11 +261,13 @@ export interface AdminLaterResults {
   /** pinnedNow (fix round AF-3, DeepSeek LOW 1): true only on the ok answer of the call where the DO itself wrote
    *  adminOwner:<email> (same rule as v1's stampPinned); absent on every other answer. */
   adminLaterRead: { ok: true; value: AdminRefusalsResponse | { days: ErrorDay[] } | AdminSpendResponse
-    | PeriodHistoryResponse | MoreRequestsResponse; pinnedNow?: boolean } | AdminRefused
+    | PeriodHistoryResponse | MoreRequestsResponse | ModelsRead | ModelsListStepResult; pinnedNow?: boolean } | AdminRefused
   /** value: for set-limit, the SharedLimitState objects { value, stored } (never a bare number, risk R1). */
   adminLaterAct: {
     ok: true; value: AdminActResponse<LimitOverride | string | SharedLimitState | PauseFlags | AdvocateNote
-      | PeriodView | Partial<PeriodPlan> | PapersSwitch | number | null>; kvStep: KvStep; pinnedNow?: boolean
+      | PeriodView | Partial<PeriodPlan> | PapersSwitch | number | ModelGroupChoiceState | ModelTestStoredState
+      | null>; kvStep: KvStep;
+    pinnedNow?: boolean
   } | AdminRefused
   noteOutcome: null
   /** override: the account's stored override ({} for none), read in the same call (fix round AF-3, Opus M1). shared:

@@ -43,7 +43,8 @@ import { markNotTallied } from '../admin/tally'
 import { BUSY_STATUSES, SETTINGS_STATUSES } from './model'
 import { resolveModel } from '../modelsConfig'
 import { notConfiguredMessage } from '../signaturesProvider'
-import type { ModelsConfig, ProviderId, ProviderOutcome, ProviderRouteDeps } from '../signaturesProvider'
+import type { ProviderId, ProviderOutcome, ProviderRouteDeps } from '../signaturesProvider'
+import { layModels, readRecord } from './laidModels'
 
 /** The tool schema of every reading task is this piece's own, in upstream/readingSchema.ts (readingTool).
  *  Like ModelRouteDeps, with the document ledger beside the usage ledger (deps.ledger is used for getUsage only). */
@@ -305,9 +306,7 @@ const legacySettings = (config: ModelConfig | null, prices: Prices | null, apiKe
     ? null
     : { config, prices, apiKey }
 
-/** The one path a request takes: MODELS_JSON's per-use choice, or the MODEL_CONFIG_JSON path kept as it is. */
-type CallChoice = { kind: 'models'; models: ModelsConfig } | { kind: 'legacy'; settings: LegacyCallSettings }
-
+/** The one path a request takes: the models path on the laid settings, or the MODEL_CONFIG_JSON path kept as it is. */
 export const handleReading: HandleReading = async (req, env, deps) => {
   if (req.method !== 'POST') return fail(deps, 'method_not_allowed', MESSAGES.methodNotAllowed)
 
@@ -341,15 +340,16 @@ export const handleReading: HandleReading = async (req, env, deps) => {
 
   // Which path this request is on: MODELS_JSON's per-use configuration, or today's MODEL_CONFIG_JSON. The old path's
   // configuration is read here, before the prompts, exactly where it has always been read; on the MODELS_JSON path
-  // neither MODEL_CONFIG_JSON nor deps.config takes any part in the request (decision 2).
+  // neither MODEL_CONFIG_JSON nor deps.config takes any part in the request (decision 2). M2c: the stored record is
+  // laid over the settings; only a covered task on the legacy path takes the models path.
   const models = deps.models ?? null
   const legacy = models === null ? legacySettings(deps.config, deps.prices, env.ANTHROPIC_API_KEY) : null
-  const chosen: CallChoice | null = models !== null
-    ? { kind: 'models', models }
-    : legacy !== null ? { kind: 'legacy', settings: legacy } : null
-  if (chosen === null) {
+  if (models === null && legacy === null) {
     return fail(deps, 'not_configured', MESSAGES.notConfigured)
   }
+  // The stored model settings record is read once after the sign-in, started beside the prompt reads so it adds no
+  // waiting of its own. A failed read is the settings file (and one neutral line).
+  const recordRead = readRecord(deps.ledger)
 
   // The common record, the task's reading record and, for Hindi, the language record: a missing one is answered
   // before anything is claimed or sent, so an unconfigured relay costs the advocate no unit.
@@ -357,17 +357,18 @@ export const handleReading: HandleReading = async (req, env, deps) => {
   const needsLanguage = request.language === 'hi'
   let common: PromptRecord | null
   let prompt: PromptRecord | null
-  let language: PromptRecord | null = null
+  let language: PromptRecord | null
   try {
-    common = await deps.prompts.get('system.common')
-    prompt = await deps.prompts.get(promptName as PromptName)
-    if (needsLanguage) language = await deps.prompts.get('system.language.hi')
+    ;[common, prompt, language] = await Promise.all([deps.prompts.get('system.common'),
+      deps.prompts.get(promptName as PromptName), needsLanguage ? deps.prompts.get('system.language.hi') : null])
   } catch {
     return fail(deps, 'not_configured', MESSAGES.notConfigured)
   }
   if (common === null || prompt === null || (needsLanguage && language === null)) {
     return fail(deps, 'not_configured', NO_READING_PROMPT_MESSAGE)
   }
+  const laid = layModels(models, deps.prices, deps.config, await recordRead)
+  const onModelsPath = laid.usesModels(request.task)
 
   // What the one call is, and how it goes out. Both paths fill these; the claimDoc, the settlement, the waitUntil and
   // the answer below are ONE block shared by both, so the money is handled the same way whatever chose the model.
@@ -379,15 +380,16 @@ export const handleReading: HandleReading = async (req, env, deps) => {
   let provider: ProviderId | undefined
   let send: (sentCall: AnthropicCall) => Promise<ProviderOutcome>
 
-  if (chosen.kind === 'models') {
+  if (onModelsPath) {
     // The one choice of this wire task, checked whole before anything is claimed or sent (decision 3). A refusal names
     // the first setting that is missing or invalid, never a value, and answers 503 before any claim or call.
+    if (laid.models === null) return fail(deps, 'not_configured', MESSAGES.notConfigured)
     const resolved = resolveModel({
-      models: chosen.models,
+      models: laid.models,
       task: request.task,
       tier: prompt.tier,
       promptMaxOutputTokens: prompt.maxOutputTokens,
-      prices: deps.prices,
+      prices: laid.prices,
       keys: { ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY, OPENAI_API_KEY: env.OPENAI_API_KEY },
     })
     if (!resolved.ok) return fail(deps, 'not_configured', notConfiguredMessage(resolved.setting))
@@ -405,7 +407,8 @@ export const handleReading: HandleReading = async (req, env, deps) => {
   } else {
     // Today's path, unchanged: MODEL_CONFIG_JSON names the model, PRICES_JSON its price, the config its input ceiling,
     // the prompt record its output limit, and deps.callAnthropic makes the one call.
-    const { config, prices, apiKey } = chosen.settings
+    if (legacy === null) return fail(deps, 'not_configured', MESSAGES.notConfigured)
+    const { config, prices, apiKey } = legacy
     model = prompt.tier === 'drafting' ? config.drafting : config.light
     const chosenPrice = prices.models[model]
     const ceiling = config.maxInputTokens[model]
@@ -503,6 +506,7 @@ export const handleReading: HandleReading = async (req, env, deps) => {
   // A call that failed carries the one word that gives its place back; a good answer and a cut one carry nothing,
   // because a cut answer is still handed to the advocate and so counts like a success.
   let settledFailed = false
+  let answeredModel: string | undefined
   const settle = (actualMicroUsd: number, failed?: 'failed'): Promise<void> => {
     if (failed !== undefined) settledFailed = true
     // M3: a settle above the reservation is the one signal the owner gets that a cap was passed by a provider
@@ -513,9 +517,10 @@ export const handleReading: HandleReading = async (req, env, deps) => {
       // eslint-disable-next-line no-console -- the one line the owner can read on a settle above the reserve
       console.error(JSON.stringify(over))
     }
+    const counting = { fn: promptName, model, ...(answeredModel === undefined ? {} : { answeredModel }) }
     return awaitable(() => failed === undefined
-      ? docLedger.settleDoc(reservation, actualMicroUsd)
-      : docLedger.settleDoc(reservation, actualMicroUsd, failed))
+      ? docLedger.settleDoc(reservation, actualMicroUsd, undefined, counting)
+      : docLedger.settleDoc(reservation, actualMicroUsd, failed, counting))
   }
   const release = (): Promise<void> => awaitable(() => docLedger.releaseDoc(reservation))
 
@@ -546,6 +551,7 @@ export const handleReading: HandleReading = async (req, env, deps) => {
       // The adapter swallows its own failures; one that escapes is a disconnect, so billing is unknown.
       outcome = { ok: false, kind: 'network', status: null, retryable: true, billing: 'unknown' }
     }
+    answeredModel = outcome.answeredModel
     if (outcome.ok) {
       // A nonempty list in which every point is unusable (for example a page of zero) is not a success: the real
       // tokens are booked, the place is handled as a failed call, and the advocate is told it did not work. A cut

@@ -8,7 +8,7 @@ import { paragraphsEditedByAdvocate } from '@arzi/core/paragraphEdit';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import type { AuthorityEntry } from '@arzi/core/citations';
 import { UI_CATALOGUE } from '@arzi/core/i18n';
-import { sectionAsksBasis, sectionRequiresFacts } from '@arzi/core/buildDocument';
+import { sectionAsksBasisIn, sectionRequiresFacts } from '@arzi/core/buildDocument';
 import { SectionParagraphEditor, paragraphOfBoxKey } from './ParagraphEditor';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
@@ -213,12 +213,15 @@ export const SectionCard = ({
   }, [error]);
   const reviseRef = useRef<HTMLButtonElement | null>(null);
   const keepWordsRef = useRef<HTMLButtonElement | null>(null);
+  const cancelDraftAgainRef = useRef<HTMLButtonElement | null>(null);
   const askedFrom = useRef<'generate' | 'revise' | null>(null);
   const t = useT();
   const judgments = usePetitionJudgments();
   // A question the card asks before a new draft by the model replaces the advocate's own words. Nothing is sent
   // and nothing is replaced until it is answered.
   const [askReplace, setAskReplace] = useState<'generate' | 'revise' | null>(null);
+  // A question the card asks before drafting a section again when nothing has changed since its AI draft.
+  const [draftAgainAsk, setDraftAgainAsk] = useState(false);
   // The question takes the keyboard to its safe answer, loses nothing, and on Escape or Keep gives the focus back
   // to the button that asked.
   useEffect(() => {
@@ -226,11 +229,24 @@ export const SectionCard = ({
     askedFrom.current = askReplace;
     keepWordsRef.current?.focus();
   }, [askReplace]);
+  // The draft-again question takes the keyboard to its Cancel and leaves nothing sent until it is answered.
+  useEffect(() => {
+    if (draftAgainAsk) cancelDraftAgainRef.current?.focus();
+  }, [draftAgainAsk]);
   const stayInCard = (): void => {
     const asked = askedFrom.current;
     askedFrom.current = null;
     setAskReplace(null);
     (asked === 'revise' ? reviseRef.current : generateRef.current)?.focus();
+  };
+  const closeDraftAgain = (): void => {
+    setDraftAgainAsk(false);
+    generateRef.current?.focus();
+  };
+  const acceptDraftAgain = (): void => {
+    setDraftAgainAsk(false);
+    generateRef.current?.focus();
+    onGenerate();
   };
   // A passage revise that the workspace must guard (reference papers, unsaved paragraph words) is handed here, so it
   // goes through the same onRevise path as the card's own button.
@@ -254,7 +270,10 @@ export const SectionCard = ({
   const stale = draft !== undefined && draft.status === 'stale';
   // A section built by code (cause title, list of dates) is never drafted by the model.
   const canGenerate = spec.source === 'model';
-  const asksBasis = sectionAsksBasis(spec.document, spec.id);
+  // The petition's verification written by rule asks no basis; changed by hand, it asks again, with its reason.
+  const asksBasis = sectionAsksBasisIn({ [spec.id]: draft }, spec.document, spec.id);
+  const ruleClauseEdited = asksBasis && spec.document === 'petition' && spec.id === 'verification'
+    && (revisionInForce(draft)?.promptVersion ?? '').startsWith('rule-verification:');
   const instructionIsBlank = instruction.trim().length === 0;
   // A section the definition marks as needing a fact cannot be drafted while the matter holds no confirmed fact.
   const needsFact = canGenerate && sectionRequiresFacts(spec.document, spec.id) && hasConfirmedFact === false;
@@ -276,6 +295,35 @@ export const SectionCard = ({
     : beforeCurrent.paragraphs.length - current.paragraphs.length;
   // The words in force are the advocate's own: a model draft would replace them, so it asks first.
   const mine: boolean = current !== null && paragraphsEditedByAdvocate(current.paragraphs);
+  // The own-words ask belongs to the advocate's own words: when they are gone (an Undo of the last edit, a draft
+  // that replaces them), the ask goes too, so no question stays behind without its group on the card.
+  useEffect(() => {
+    if (!mine && askReplace !== null) {
+      askedFrom.current = null;
+      setAskReplace(null);
+    }
+  }, [mine, askReplace]);
+  // The draft-again question: an AI revision in force, not stale and no stale reason, the advocate's own words
+  // absent, and the instruction box empty. The own-words question keeps priority over it.
+  const canAskDraftAgain = canGenerate && !mine && instructionIsBlank
+    && current !== null && current.model !== null
+    && draft !== undefined && draft.status !== 'stale' && draft.staleBecause === null;
+  useEffect(() => {
+    if (draftAgainAsk && !canAskDraftAgain) {
+      setDraftAgainAsk(false);
+      // The button that asked is still on the card: the focus goes back to it, unless the advocate is typing in
+      // the instruction box, which keeps the keyboard.
+      if (document.activeElement !== instructionRef.current) generateRef.current?.focus();
+    }
+  }, [draftAgainAsk, canAskDraftAgain]);
+  // One path for every draft again press on this card: the own-words ask first, then the nothing-changed ask,
+  // then the draft itself. While the nothing-changed ask stands nothing else asks or sends.
+  const draftNow = (): void => {
+    if (mine) { setAskReplace('generate'); return; }
+    if (draftAgainAsk) return;
+    if (canAskDraftAgain) { setDraftAgainAsk(true); return; }
+    onGenerate();
+  };
   const withoutBasis = asksBasis && current !== null
     ? current.paragraphs.filter((p) => p.basis === null && p.text.trim() !== '').length : 0;
 
@@ -402,11 +450,10 @@ export const SectionCard = ({
               <div key={index} style={{ margin: '0 0 6px' }}>
               <p role="note" className="callout callout--warn" style={{ margin: '0 0 6px', fontSize: '0.875rem' }}>
                 {notice.text}
-                {notice.draftAgain === true ? (
+                {notice.draftAgain === true && !draftAgainAsk ? (
                   <>
                     {' '}
-                    <button type="button" disabled={busy || needsFact}
-                      onClick={() => (mine ? setAskReplace('generate') : onGenerate())}>
+                    <button type="button" disabled={busy || needsFact} onClick={draftNow}>
                       {t('sections.draft_again')}
                     </button>
                   </>
@@ -493,6 +540,9 @@ export const SectionCard = ({
                       )}
                       {asksBasis ? (
                         <div style={{ ...fieldStyle, marginTop: 6 }}>
+                          {ruleClauseEdited && paragraph.editedBy === 'advocate' ? (
+                            <p style={labelStyle}>{t('polish_paper.basis_rule_edited')}</p>
+                          ) : null}
                           <label style={labelStyle} htmlFor={`${fieldId}-basis-${paragraph.id}`}>
                             {t('polish_paper.basis_of_verification')}
                           </label>
@@ -545,7 +595,7 @@ export const SectionCard = ({
         <div style={buttonRowStyle}>
           <button type="button" ref={generateRef} className={primary === 'generate' && !lineIsMain ? 'btn-primary' : undefined}
             style={iconButtonStyle} aria-labelledby={`${fieldId}-draft ${fieldId}-title`}
-            onClick={() => (mine ? setAskReplace('generate') : onGenerate())} disabled={busy || needsFact}>
+            onClick={draftNow} disabled={busy || needsFact}>
             <Icon name="file-text" size={18} />
             <span id={`${fieldId}-draft`}>{t('stagesix_paper.draft_section')}</span>
           </button>
@@ -705,6 +755,28 @@ export const SectionCard = ({
               {t('paragraph_edit.ask_go')}
             </button>
             <button type="button" ref={keepWordsRef} onClick={stayInCard}>{t('paragraph_edit.ask_stay')}</button>
+          </div>
+        </div>
+      ) : null}
+      {canGenerate && draftAgainAsk ? (
+        <div role="group" aria-label={t('stagesix_paper.draft_again_ask')} className="callout callout--warn"
+          style={{ ...fieldStyle, marginTop: 12 }}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              event.stopPropagation();
+              closeDraftAgain();
+            }
+          }}>
+          <p style={{ ...labelStyle, fontWeight: 600 }}>{t('stagesix_paper.draft_again_ask')}</p>
+          <div style={buttonRowStyle}>
+            <button type="button" disabled={busy} onClick={acceptDraftAgain}>
+              {t('stagesix_paper.draft_again_go')}
+            </button>
+            <button type="button" ref={cancelDraftAgainRef} onClick={closeDraftAgain}>
+              {t('paragraph_edit.cancel')}
+            </button>
           </div>
         </div>
       ) : null}

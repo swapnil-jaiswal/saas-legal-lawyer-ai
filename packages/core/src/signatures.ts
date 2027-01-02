@@ -102,7 +102,7 @@ export type GroundExtractionFn = (out: M.ExtractOutput, maskedInput: string, now
 export type ParsePricesFn = (raw: string) => T.Prices;                     // throws Error('invalid prices: <field>')
 // A configured, provider-enforced input ceiling (including system, schema and overhead), not a bytes heuristic.
 // Bound a single uncached call with enforced output cap. Round up; throw if no safe bound is known.
-export type EstimateMaxCostFn = (i: { maxInputTokens: number; maxOutputTokens: number; price: T.ModelPrice }) => number;
+export type EstimateMaxCostFn = (i: { maxInputTokens: number; maxOutputTokens: number; price: T.ModelPrice; cacheWrite?: '5m' | '1h' }) => number;
 export type IkCostFn = (op: A.IkOperation, p: T.IkPrices) => number; // upper bound including conversion
 // checks.ts (P3-CORE-CHECKS)
 export type IdentityFromMetaFn = (claimed: Pick<C.Authority, 'title' | 'citation' | 'court' | 'date'>,

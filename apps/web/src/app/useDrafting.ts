@@ -27,35 +27,28 @@ import type { DocDraftRequest, DocReviseRequest } from '@arzi/core/apiNext';
 import { V1_DOC_TYPES } from '@arzi/core/apiNext';
 import type { DocTypeDefinition, DocTypeId, SectionKey } from '@arzi/core/doctype';
 import type { CasePerson } from '@arzi/core/caseTypes';
-import { definitionFor, sectionRequiresFacts, verificationClauseByRule, verificationRulePromptVersion } from '@arzi/core/buildDocument';
+import { definitionFor, sectionRequiresFacts, verificationClauseByRule, verificationRuleNeedsReview,
+  verificationRulePromptVersion } from '@arzi/core/buildDocument';
 import { isNewPaperLayout } from '@arzi/core/paperLayout';
 import { readVerificationRuleSetting } from '../features/sections/verificationRuleSetting';
-import { docAnswerLines } from '@arzi/core/docAnswers';
-import { NOTICE_SECTION_NOTE } from '@arzi/core/doctypes/notices';
-import { noticeRequestParties, noticeSideWordAnswer, noticeSideWordsFor } from '@arzi/core/noticeSideWords';
-import { paperSideWordAnswer, paperSidesFor } from '@arzi/core/paperSideWords';
 import { readHindiLinesSetting } from './hindiLinesSetting';
-import { advocateRowsFor, rowWordsOwnedByApp } from '@arzi/core/appRowTitles';
-import { noteAppWrittenRow, outgoingNamesNotInRegister, requestFreeTexts, withOutgoingHidden, withRequestHidden } from '../drafting/docAnswerNames';
+import { buildDocRequest as buildDocRequestCore } from '@arzi/core/docRequest';
+import { outgoingNamesNotInRegister, requestFreeTexts, withOutgoingHidden, withRequestHidden } from '../drafting/docAnswerNames';
 import { findPossibleNamesIn } from '@arzi/core/possibleNames';
 import { guardLinkedRequest, withLeaveSkip } from '../drafting/caseGuardRequest';
 import { NAMES_FIRST } from '../drafting/runExtract';
 import { DRAFTED_MEANWHILE_REASON } from '../features/sections/staleReason';
 import type { NameGate } from './useNameQuestions';
 import { withDateFacts } from '@arzi/core/dateFacts';
-import { appendRevision, revisionInForce, toPromptMatter } from '@arzi/core/sections';
+import { appendRevision, revisionInForce } from '@arzi/core/sections';
 import { paragraphsEditedByAdvocate } from '@arzi/core/paragraphEdit';
-import { applySectionChangeVersion, usesSectionChanges } from './sectionChangesSwitch';
+import { applySectionChangeVersion } from './sectionChangesSwitch';
 import { draftAllOrder } from './draftAllOrder';
 import { IDLE_DRAFT_ALL, registerDraftAll, setDraftAll } from './draftAllStore';
 import type { DraftAllItem, DraftAllPhase, DraftAllView } from './draftAllStore';
 import { paragraphLabels } from '@arzi/core/paragraphLabels';
 import { paragraphPrints } from '@arzi/core/paragraphPrints';
-import { docLabels } from '@arzi/core/contextLabels';
 import { indiaDay } from '@arzi/core/indiaTime';
-import { contextLang, resolveContextText } from '@arzi/core/contextRefs';
-import { draftNumerals } from '@arzi/core/draftLanguage';
-import { basisOf } from '@arzi/core/oneBasis';
 import { useT, useUiLang } from '../i18n/language';
 import { previewMask, visibleNameParts } from '@arzi/core/masking';
 import { textOfBody } from '../drafting/bodyText';
@@ -545,17 +538,7 @@ const omittedReasons = (m: MatterBodyV1, text: DraftingOptions['passageText'],
   return out.length === 0 ? null : out;
 };
 
-/** One section of a document type after version 1, as a request carries it: its own key and its paragraphs. */
-type DocSection = DocDraftRequest['context'][number];
 type PassageText = (authorityId: string, passageId: string) => string | null;
-
-/** The current revision of one section, as the request carries it, or null while it has no text to carry. */
-const promptSectionOf = (m: MatterBodyV1, key: SectionKey): DocSection | null => {
-  const revision = revisionInForce(m.sections[key]);
-  if (revision === null) return null;
-  return { sectionId: key, paragraphs: revision.paragraphs.map((p) =>
-    ({ id: p.id, text: p.text, factIds: [...p.factIds], basis: basisOf(m, p) })) };
-};
 
 /** Fetched passage text is the only authority text that travels, exactly as the version 1 builder decides it. */
 const authoritiesFor = (m: MatterBodyV1, passageText: PassageText): PromptAuthority[] =>
@@ -568,91 +551,13 @@ const authoritiesFor = (m: MatterBodyV1, passageText: PassageText): PromptAuthor
   });
 
 /**
- * The request of one section of a document type after version 1 (apiNext.ts): the type's own id, the section's own
- * key, the sections its definition allows as context and the same prompt matter and fetched authorities the version 1
- * builder sends. No request of a version 1 type goes through here, so a version 1 body stays byte for byte as it was.
- * A sworn section of such a type keeps the version 1 rule: it is never built without a basis for every paragraph.
+ * The request of one section of a document type after version 1, built by the core builder in docRequest.ts (so a
+ * script outside the browser builds the same request). This wrapper only reads the Hindi-lines setting.
  */
 export const buildDocRequest = (i: { matter: MatterBodyV1; matterId: string; docType: DocTypeId;
   sectionId: SectionKey; instruction: string | null; requestId: string; passageText: PassageText; today?: string;
-}): DocDraftRequest | DocReviseRequest => {
-  const definition: DocTypeDefinition | null = definitionFor(i.docType);
-  if (definition === null) throw new Error(`unknown document type: ${i.docType}`);
-  const section = definition.sections.find((entry) => entry.key === i.sectionId);
-  if (section === undefined) throw new Error(`unknown section: ${i.sectionId}`);
-  const context = section.contextFrom.flatMap((key) => {
-    const carried = promptSectionOf(i.matter, key);
-    return carried === null ? [] : [carried];
-  });
-  const current = promptSectionOf(i.matter, i.sectionId);
-  const adopted = section.key === 'verification'
-    // The context paragraphs already carry the basis basisOf resolved for them; null there is no basis and must not
-    // inherit the draft-wide choice a second time.
-    ? context.flatMap((c) => c.paragraphs.filter((p) => p.basis === null && paragraphPrints(p))
-      .map((p) => `${c.sectionId}/${p.id}`))
-    : [];
-  const own = section.sworn
-    ? (current?.paragraphs ?? []).filter((p) => p.factIds.length === 0 && p.basis === null && paragraphPrints(p))
-      .map((p) => `${i.sectionId}/${p.id}`)
-    : [];
-  if (adopted.length + own.length > 0) {
-    throw new Error(`a sworn section needs a basis for every paragraph: ${[...adopted, ...own].join(', ')}`);
-  }
-  const prompt = toPromptMatter(withDateFacts(i.matter, definition));
-  // A notice leaves the sender and reaches the addressee: its request names the parties sender and addressee and
-  // carries the one fixed line that says how the notice names the two sides. The advocate's own words and every
-  // document's text go to the model exactly as they stand. A paper whose title prints its own side words adds one
-  // fixed row below; every paper without its own side words keeps the version 1 request bytes.
-  const notice = definition.family === 'notice';
-  const words = notice ? noticeSideWordsFor(i.matter, definition.id) : null;
-  const matterPrompt = words === null ? prompt
-    : { ...prompt, parties: noticeRequestParties(prompt.parties) as typeof prompt.parties };
-  // The document-type answers go in as question and answer lines, the same way the advocate's own answers do.
-  const newLayout = isNewPaperLayout(i.matter);
-  const appRow = <T extends { question: string; answer: string }>(row: T, owned = rowWordsOwnedByApp(row)): T =>
-    newLayout && owned ? noteAppWrittenRow(row) : row;
-  const printedRow = { question: newLayout ? 'What the app prints in this notice' : 'Note for this section',
-    answer: newLayout
-      ? 'The app itself prints the way of sending, the date, the addressee with the address, the salutation, '
-        + 'the opening sentence that says for whom this notice is sent, and the signature block. Do not write any of '
-        + 'these again in this section.'
-      : NOTICE_SECTION_NOTE };
-  const hindiLines = readHindiLinesSetting().enabled;
-  const paperSideRow = notice ? null : paperSideWordAnswer(definition, i.matter, { hindiLines });
-  // The plain words of the same sides go as matter.paperSides, in the title's language with the same Hindi-lines
-  // setting the printer gets. Only for a paper that carries the row above: where the title prints Petitioner and
-  // Respondent the request stays as it was, so the instructions name the sides alone. Never for an old draft.
-  const paperSides = paperSideRow === null ? null : paperSidesFor(definition, i.matter, { hindiLines });
-  const appRows: { question: string; answer: string }[] = [];
-  if (words !== null) appRows.push(appRow(noticeSideWordAnswer(words, definition.id, newLayout)));
-  if (paperSideRow !== null) appRows.push(appRow(paperSideRow));
-  if (notice) appRows.push(appRow(printedRow, true));
-  // An advocate row titled like one of the app's own rows goes out with the advocate prefix in a new draft only, and
-  // only when this very request inserts an app row of that title.
-  const advocateRows = advocateRowsFor(i.matter,
-    [...matterPrompt.answers, ...docAnswerLines(definition, i.matter.docAnswers, newLayout)],
-    appRows.map((row) => row.question));
-  const answers = [...advocateRows, ...appRows];
-  // A paragraph reference in the context text reads as the number the paper prints, never as the stored mark.
-  const labels = docLabels(i.matter, i.docType);
-  const lang = contextLang(i.matter);
-  const numerals = draftNumerals(i.matter);
-  const resolvedContext = context.map((c) => ({ ...c, paragraphs: c.paragraphs.map((p) => ({
-    ...p, text: resolveContextText(p.text, labels, lang, numerals),
-  })) }));
-  const base: DocDraftRequest = { task: 'draft_section', matterId: i.matterId, requestId: i.requestId,
-    docType: i.docType, sectionId: i.sectionId, context: resolvedContext,
-    matter: { ...matterPrompt, answers, ...(paperSides === null ? {} : { paperSides }) },
-    authorities: authoritiesFor(i.matter, i.passageText), today: i.today ?? indiaDay(Date.now()) }
-  // A Hindi draft asks for the text in Hindi; an English one carries no language field at all, so its body is as it was.
-  if (i.matter.draftLanguage === 'hi') base.language = 'hi';
-  // A revision needs both an instruction and a current draft to revise; otherwise this is a fresh draft.
-  if (i.instruction === null || current === null) return base;
-  // Piece C2: a NEW draft in a browser with the switch on asks for changed paragraphs by id (version 2). An old
-  // draft (no paperLayout 2), or a browser without the switch, sends the same bytes as before.
-  return { ...base, task: 'revise_section', current, instruction: i.instruction,
-    ...(usesSectionChanges(i.matter) ? { reviseVersion: 2 as const } : {}) };
-};
+}): DocDraftRequest | DocReviseRequest =>
+  buildDocRequestCore({ ...i, hindiLines: readHindiLinesSetting().enabled });
 
 export const useDrafting = (o: DraftingOptions): Drafting => {
   // Every answer this hook gives is a catalogue line, read in the interface language the workspace is showing.
@@ -914,7 +819,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     }
     const buildFrom = (m: MatterBodyV1): ReturnType<typeof verificationClauseByRule> => {
       const labels = paragraphLabels(m, 'petition', template?.numbering);
-      return verificationClauseByRule(m, definition, (_key, p) => labels.get(p.id) ?? null);
+      return verificationClauseByRule(m, definition, (_key, p) => labels.get(p.id) ?? null,
+        { language: m.draftLanguage === 'hi' ? 'hi' : 'en', hindiLines: readHindiLinesSetting().enabled });
     };
     const built = buildFrom(latest.current);
     if (built.missing.length > 0) {
@@ -935,8 +841,22 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       const clause = fresh.clause;
       const inForce = revisionInForce(current.sections[sectionId]);
       const printed = inForce === null ? [] : inForce.paragraphs.filter(paragraphPrints);
-      if (printed.length === 1 && printed[0]?.text === clause) return current;
-      return appendRevision(current, sectionId, [{ id: deps.newId(), text: clause, factIds: [], basis: null }],
+      const unchanged = printed.length === 1 && printed[0]?.text === clause;
+      // A clause the advocate edited by hand (marked as theirs, or a rule-stamped clause whose words are no longer
+      // the rule's while its source stands as it was) is never overwritten quietly. A clause of the rule whose source
+      // changed since is written anew: other words are then expected.
+      const ruleTagged = inForce?.promptVersion !== null && inForce?.promptVersion !== undefined
+        && inForce.promptVersion.startsWith('rule-verification:v1:');
+      const handEdited = inForce !== null && (paragraphsEditedByAdvocate(inForce.paragraphs)
+        || (ruleTagged && !unchanged && !verificationRuleNeedsReview(current, definition)));
+      if (handEdited) return current;
+      // Nothing to write while the words and the source state stand as the rule left them. A flagged or stale
+      // revision is written again as a new revision, even when its words are the same, so the review can close.
+      if (unchanged && !verificationRuleNeedsReview(current, definition)
+        && current.sections[sectionId]?.status !== 'stale') return current;
+      // A fresh revision of the same words keeps the basis the advocate chose for the clause.
+      return appendRevision(current, sectionId, [{ id: deps.newId(), text: clause, factIds: [],
+        basis: printed[0]?.basis ?? null }],
         { instruction: null, model: null, promptVersion: verificationRulePromptVersion(current, definition),
           at: deps.now() });
     };

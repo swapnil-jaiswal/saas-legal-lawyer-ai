@@ -531,3 +531,27 @@ describe.each(ENTRIES)('decision 6: a documented Anthropic refusal is not charge
     expect((await usage(w)).draftMatterIds).toEqual([])
   })
 })
+
+// A1: a reply that wrote to the cache in a kind the model's price does not carry. costMicroUsd throws, and the
+// route settles the whole reserve (never less than was billed). Placeholder model, prices and counts only.
+describe.each(ENTRIES)('A1: a cache write whose price is missing settles the whole reserve (%s)', (_name, call) => {
+  it('an unsplit cache write of 500 counts as 1h, its price is missing, and the whole reserve is settled', async () => {
+    silence()
+    const price = PRICES.models['model-l-test']
+    if (price === undefined) throw new Error('test prices')
+    const system = [PROMPT_TEXT.common, PROMPT_TEXT.extract].join('\n\n')
+    const maxInputTokens = reserveInputTokens({ systemBytes: utf8Bytes(system), userBytes: utf8Bytes(MASKED),
+      toolBytes: utf8Bytes(JSON.stringify(toolFor('extract', 'placeholder tool'))),
+      ceiling: MODEL_CONFIG.maxInputTokens['model-l-test'] ?? 10_000 })
+    const reserve = estimateMaxCost({ maxInputTokens, maxOutputTokens: 500, price })
+    const w = makeWorld({ model: () => jsonReply(200, { type: 'message', role: 'assistant',
+      content: [{ type: 'text', text: JSON.stringify(MODEL_OUTPUT) }], stop_reason: 'end_turn',
+      usage: { input_tokens: 100, output_tokens: 20, cache_creation_input_tokens: 500 } }) })
+    const res = await call(req('/v1/model', { token: await idToken(), body: extractBody() }), w)
+    expect(res.status).toBe(200)
+    expect(((await res.json()) as { output: unknown }).output).toEqual(MODEL_OUTPUT)
+    expect(count(w.ledgerNs.ops, 'settle')).toBe(1)
+    expect(count(w.ledgerNs.ops, 'release')).toBe(0)
+    expect(await spend(w)).toBe(reserve)
+  })
+})

@@ -33,6 +33,7 @@ import { monthKey } from '@arzi/core/quota'
 import { isAmount, unreadable } from './ledger'
 import { PAUSE_KEY, bonusKey, dictationBonusKey, readBonus } from './ledgerBonus'
 import { readSpend, spendReadKeys } from './ledgerAdminSpend'
+import { fnSpendKey, readFnSpend } from './ledgerFunctionSpend'
 import {
   DONE_BODY_HASH_UNKNOWN,
   adminAllowBusyKey,
@@ -48,6 +49,13 @@ import {
   AUDIT_SEQ,
 } from './ledgerAdminGate'
 import { applySetSharedLimit, appendLaterAudit, sharedLimitActKeys } from './ledgerAdminLimits'
+import {
+  MODELS_RECORD_KEY, MODELS_TESTS_KEY, MODELS_TEST_SPEND_KEY, applyBackModelGroup, applyRecordModelTest,
+  applyRecordModelTestSpend, applySetModelGroup, applySwitchModelGroup, modelSwitchActKeys, modelsRecordActKeys,
+  readModelTestSpend, readModelsRecord,
+} from './ledgerModelsRecord'
+import { MODELS_LIST_KEY, applyModelsListStep, readModelsListStored } from './ledgerModelsList'
+import { parseModelTestPassesText } from './modelSwitchRules'
 import { PAUSE_BEFORE_KEY, applyPauseAll } from './ledgerAdminPauseAll'
 import { applySetNote, noteKey } from './ledgerAdminNote'
 import { applySetPapers, papersActKeys, papersOnKey, readPapersOn } from './ledgerAdminPapers'
@@ -61,6 +69,7 @@ import { OVERRIDE_ACCOUNTS, checkOverride, overrideKey, readOverride, readOverri
 import { parseMoreReqRecord } from './ledgerMoreReq'
 import { SHARED_LIMITS_KEY, readSharedLimits } from './ledgerShared'
 import { applyTally, errorDayKeys, readErrorDays, readRefusalDays, refusalDayKeys, tallyKeys } from './admin/tally'
+import type { FnSpendRow } from './ledgerFunctionSpend'
 import type { AdminRefused, AdminSessionClaim, Bonus, KvStep } from './signaturesAdmin'
 import type {
   AdminLaterAct,
@@ -69,6 +78,9 @@ import type {
   AdminLaterResults,
   ApplyAdminLaterOp,
   CreateAdminLaterLedger,
+  ModelGroupChoiceState,
+  ModelTestStoredState,
+  ModelsRead,
   TallyEvent,
 } from './signaturesAdminLater'
 
@@ -119,16 +131,19 @@ function storedAnnouncement(values: ReadonlyMap<string, unknown>): { text: strin
 /** The acts whose done records carry `op`, so a record of the other family (v1) or of another later act is
  *  never read as this act's first answer (fix round AF-3, Opus L3 / DeepSeek LOW 2). */
 type LaterActName = 'setOverride' | 'announce' | 'setSharedLimit' | 'pauseAll' | 'setNote'
-  | 'renewPeriod' | 'setAdvocatePlan' | 'closeRequest' | 'resetCounter' | 'setPapers'
+  | 'recordModelTestSpend'
+  | 'renewPeriod' | 'setAdvocatePlan' | 'closeRequest' | 'resetCounter' | 'setPapers' | 'setModelGroup'
+  | 'recordModelTest' | 'switchModelGroup' | 'backModelGroup'
 const LATER_ACT_NAMES: readonly LaterActName[] = [
-  'setOverride', 'announce', 'setSharedLimit', 'pauseAll', 'setNote',
-  'renewPeriod', 'setAdvocatePlan', 'closeRequest', 'resetCounter', 'setPapers',
+  'setOverride', 'announce', 'setSharedLimit', 'pauseAll', 'setNote', 'recordModelTestSpend',
+  'renewPeriod', 'setAdvocatePlan', 'closeRequest', 'resetCounter', 'setPapers', 'setModelGroup',
+  'recordModelTest', 'switchModelGroup', 'backModelGroup',
 ]
 /** What `adminDone:<idempotencyId>` holds for these acts: same fields as v1's done record, plus the act name; the
  *  before/after are the stored override (object), the text (string), the shared limit state ({value, stored}) or the
  *  pause flags (object) or the empty note ({ text: '' }): the note's own text is never kept in a done record. */
 type LaterDoneValue = LimitOverride | string | SharedLimitState | PauseFlags | AdvocateNote
-  | PeriodView | Partial<PeriodPlan> | PapersSwitch | number | null
+  | PeriodView | Partial<PeriodPlan> | PapersSwitch | number | ModelGroupChoiceState | ModelTestStoredState | null
 interface LaterDone {
   op: LaterActName
   response: AdminActResponse<LaterDoneValue>
@@ -169,7 +184,7 @@ function findLaterDone(values: ReadonlyMap<string, unknown>, idempotencyId: stri
   let shapeOk: boolean
   if (op === 'announce') shapeOk = bothStrings
   else if (op === 'closeRequest') shapeOk = requestState(before) && requestState(after)
-  else if (op === 'resetCounter') shapeOk = isAmount(before) && isAmount(after)
+  else if (op === 'resetCounter' || op === 'recordModelTestSpend') shapeOk = isAmount(before) && isAmount(after)
   else if (op === 'renewPeriod') shapeOk = (before === null || isRecord(before)) && isRecord(after)
   else shapeOk = bothRecords
   if (!shapeOk) throw unreadable(key)
@@ -231,6 +246,32 @@ function applyLaterRead(values: ReadonlyMap<string, unknown>, op: Extract<AdminL
   if (read.view === 'periodHistory') {
     const value: PeriodHistoryResponse = {
       email: read.email, periods: readPeriodHistory([...values], read.account),
+    }
+    return stampPinned(
+      { result: { ok: true, value }, writes: new Map(gate.writes) },
+      gate.writes, op.session.email,
+    )
+  }
+  if (read.view === 'modelsList') {
+    // M3b: the AI versions check's own key; the reserve step decides and records the try in this one step.
+    const step = applyModelsListStep(values, read.step, op.nowMs)
+    const writes = new Map(gate.writes)
+    for (const [key, value] of step.writes) writes.set(key, value)
+    return stampPinned({ result: { ok: true, value: step.result }, writes }, gate.writes, op.session.email)
+  }
+  if (read.view === 'models') {
+    // One month's fnSpend counter through the ledger object, as spendSplit reaches the admin page. Missing: null.
+    // A damaged counter is not a throw for this read: rows null, and the answer shows calls null everywhere.
+    let rows: FnSpendRow[] | null
+    try { rows = readFnSpend(values, read.month) } catch { rows = null }
+    // The stored models record text comes in the same call (piece M2b), so the routes later need no second round trip.
+    // M4b: the whole test state comes in the same call: passes, today's test spend (UTC day) and the stored list.
+    const day = new Date(op.nowMs).toISOString().slice(0, 10)
+    const value: ModelsRead = {
+      rows, modelsRecord: readModelsRecord(values),
+      testPasses: parseModelTestPassesText(values.get(MODELS_TESTS_KEY)),
+      testSpendMicroUsd: readModelTestSpend(values, day),
+      listEntries: readModelsListStored(values).entries,
     }
     return stampPinned(
       { result: { ok: true, value }, writes: new Map(gate.writes) },
@@ -409,6 +450,21 @@ function applyLaterAct(values: ReadonlyMap<string, unknown>, op: Extract<AdminLa
   if (op.act.act === 'setPapers') {
     return stampPinned(applySetPapers(values, op.act, op, writes), gate.writes, op.session.email)
   }
+  if (op.act.act === 'setModelGroup') {
+    return stampPinned(applySetModelGroup(values, op.act, op, writes), gate.writes, op.session.email)
+  }
+  if (op.act.act === 'recordModelTest') {
+    return stampPinned(applyRecordModelTest(values, op.act, op, writes), gate.writes, op.session.email)
+  }
+  if (op.act.act === 'recordModelTestSpend') {
+    return stampPinned(applyRecordModelTestSpend(values, op.act, op, writes), gate.writes, op.session.email)
+  }
+  if (op.act.act === 'switchModelGroup') {
+    return stampPinned(applySwitchModelGroup(values, op.act, op, writes), gate.writes, op.session.email)
+  }
+  if (op.act.act === 'backModelGroup') {
+    return stampPinned(applyBackModelGroup(values, op.act, op, writes), gate.writes, op.session.email)
+  }
   if (op.act.act === 'renewPeriod') {
     const act = op.act
     const result = applyRenew(values, act.advocate.account, {
@@ -556,7 +612,11 @@ function firstPassSeq(first: ReadonlyMap<string, unknown>): number | null {
 export const adminLaterKeys: AdminLaterKeys = (op, first) => {
   if (op.op === 'adminLaterRead') {
     const keys = gateKeys(op.session, op.nowMs, 'read')
-    if (op.read.view === 'spend') {
+    if (op.read.view === 'models') {
+      keys.push(fnSpendKey(op.read.month), MODELS_RECORD_KEY, MODELS_TESTS_KEY, MODELS_TEST_SPEND_KEY, MODELS_LIST_KEY)
+    } else if (op.read.view === 'modelsList') {
+      keys.push(MODELS_LIST_KEY)
+    } else if (op.read.view === 'spend') {
       keys.push(...spendReadKeys({ month: op.read.month, advocates: op.read.advocates, nowMs: op.nowMs }))
     } else if (op.read.view === 'periodHistory') {
       keys.push(periodKey(op.read.account), advPlanKey(op.read.account))
@@ -605,6 +665,11 @@ export const adminLaterKeys: AdminLaterKeys = (op, first) => {
     }
     else if (act.act === 'resetCounter') keys.push(throttleKey(act.account))
     else if (act.act === 'setPapers') keys.push(...papersActKeys(act))
+    else if (act.act === 'setModelGroup') keys.push(...modelsRecordActKeys())
+    else if (act.act === 'recordModelTest' || act.act === 'switchModelGroup' || act.act === 'backModelGroup') {
+      keys.push(...modelSwitchActKeys())
+    }
+    else if (act.act === 'recordModelTestSpend') keys.push(MODELS_TEST_SPEND_KEY)
     else keys.push(ANNOUNCEMENT_KEY)
     // A second pass, once auditSeq is known: the row this act may write (to never overwrite a damaged row).
     if (first !== undefined) {

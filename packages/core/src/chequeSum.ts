@@ -134,7 +134,7 @@ export const chequeDemandCheck = (m: MatterBodyV1, given?: readonly string[]): C
   // The amount and every paragraph count exactly as they stand, so that no change keeps an earlier confirmation.
   const key = JSON.stringify([docAnswerOf(m.docAnswers, 'cheque_amount'), ...texts]);
   return {
-    cheque: plain ? (sum / 100).toLocaleString('en-IN', { minimumFractionDigits: sum % 100 === 0 ? 0 : 2 }) : sum === null ? amountText(typed) || typed : typed,
+    cheque: plain ? (sum / 100).toLocaleString('en-IN', { minimumFractionDigits: sum % 100 === 0 ? 0 : 2 }) : sum === null ? amountText(typed) || typed : typed.replace(/^(?:₹|Rs\.?|INR|रु\.?|रू\.?)\s*/iu, ''),
     rupees: plain ? Math.floor(sum / 100) : null,
     paise: plain ? sum % 100 : 0,
     other: otherSum(m, texts, plain ? sum : null),

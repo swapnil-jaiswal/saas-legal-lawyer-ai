@@ -356,7 +356,7 @@ export const PartyRegister = ({ parties, onChange, onSheetClose, paper, applicat
       {found.length === 0 ? null : (
         <fieldset style={foundNamesStyle}>
           <legend style={foundLegendStyle}>{t('facts.names_found')}</legend>
-          {found.map((name) => {
+          {found.map((name, nameIndex) => {
             const { choices } = roleChoicesFor(name, foundText ?? '', definition,
               (role) => roleLabelKeyFor(role, definition ?? paper, newNames));
             return (
@@ -366,6 +366,7 @@ export const PartyRegister = ({ parties, onChange, onSheetClose, paper, applicat
                   style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                   {choices.map((choice) => (
                     <button key={choice.role} type="button" className="btn-quiet" style={buttonStyle}
+                      id={`party-role-${nameIndex}-${choice.role}`} data-party-role={choice.role}
                       onClick={() => onAddNameRole?.(name, choice.role)}>
                       {t(choice.labelKey)}
                     </button>

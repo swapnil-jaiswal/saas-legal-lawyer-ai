@@ -15,6 +15,7 @@ import { INDIA_OFFSET_MS, indiaDayOf } from './indiaTime'
 export type AdminLaterPath = 'refusals' | 'errors' | 'set-override' | 'announce' | 'set-limit' | 'pause-all' | 'set-note'
   | 'spend' // PLAN3 3a: read, `{}` -> AdminSpendResponse (period.ts); wired by piece A7
   | 'set-reference-papers' // docs/REFERENCE_PAPERS.md, part S; 404 until S-3 adds it to LATER_PATHS
+  | 'models' // piece M1: read, `{}` -> AdminModelsResponse (relay apiAdmin route adminModels.ts)
 
 // ---- (3) persistent per-account limit overrides ----------------------------------------------------------------
 

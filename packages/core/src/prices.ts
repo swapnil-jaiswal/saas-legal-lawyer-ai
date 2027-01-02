@@ -54,6 +54,11 @@ export const parsePrices: ParsePricesFn = (raw) => {
       }
       price.cachedInputUsdPerMTok = cached
     }
+    // Cache-write prices are each their own kind's price, never filled in from another price, and either may be
+    // above the input price. Refused when bad, like any other price.
+    for (const field of ['cacheWrite5mUsdPerMTok', 'cacheWrite1hUsdPerMTok'] as const) {
+      if (entry[field] !== undefined) price[field] = readAmount(entry, field, `models.${name}.${field}`)
+    }
     models[name] = price
   }
 
@@ -75,8 +80,10 @@ export const parsePrices: ParsePricesFn = (raw) => {
  *
  * Cached input is charged only when the reply says how much of the input came from the cache AND the model's price
  * carries a cached-input price; the rest of the input is charged at the full input price. With no cached price every
- * input token is charged at the full price. Each part is rounded up once, so the total is never less than exact and at
- * most 2 micro-USD over it. Thinking tokens are inside outputTokens: nothing is added for them.
+ * read token is charged at the full price. A cache write is charged at its own kind's price (5m or 1h) and is never
+ * given another kind's price: a write kind with tokens and no price is a configuration fault and throws, so the route
+ * settles the whole reserve. Each part is rounded up once, so the total is never less than exact and at most 4
+ * micro-USD over it. Thinking tokens are inside outputTokens: nothing is added for them.
  */
 export const costMicroUsd: CostMicroUsdFn = (usage, price) => {
   const input = usage.inputTokens
@@ -84,19 +91,45 @@ export const costMicroUsd: CostMicroUsdFn = (usage, price) => {
   if (!Number.isSafeInteger(input) || input < 0) throw new Error('invalid cost input: inputTokens')
   if (!Number.isSafeInteger(output) || output < 0) throw new Error('invalid cost input: outputTokens')
   const cached = usage.cachedInputTokens
-  if (cached !== undefined && (!Number.isSafeInteger(cached) || cached < 0 || cached > input)) {
+  if (cached !== undefined && (!Number.isSafeInteger(cached) || cached < 0)) {
+    throw new Error('invalid cost input: cachedInputTokens')
+  }
+  const write5 = usage.cacheWrite5mInputTokens
+  if (write5 !== undefined && (!Number.isSafeInteger(write5) || write5 < 0)) {
+    throw new Error('invalid cost input: cacheWrite5mInputTokens')
+  }
+  const write1 = usage.cacheWrite1hInputTokens
+  if (write1 !== undefined && (!Number.isSafeInteger(write1) || write1 < 0)) {
+    throw new Error('invalid cost input: cacheWrite1hInputTokens')
+  }
+  const cachedCount = cached ?? 0
+  const write5Count = write5 ?? 0
+  const write1Count = write1 ?? 0
+  if (cachedCount + write5Count + write1Count > input) {
     throw new Error('invalid cost input: cachedInputTokens')
   }
   if (!isAmount(price.inputUsdPerMTok) || !isAmount(price.outputUsdPerMTok)) {
     throw new Error('invalid cost input: price')
   }
-  if (cached === undefined || cached === 0 || price.cachedInputUsdPerMTok === undefined) {
-    return exactCost(input, output, price)
-  }
   const cachedRate = price.cachedInputUsdPerMTok
-  if (!isAmount(cachedRate)) throw new Error('invalid cost input: price')
-  const cachedPart = exactCost(cached, 0, { inputUsdPerMTok: cachedRate, outputUsdPerMTok: 0 })
-  return exactCost(input - cached, output, price) + cachedPart
+  const write5Rate = price.cacheWrite5mUsdPerMTok
+  const write1Rate = price.cacheWrite1hUsdPerMTok
+  const cachedPriced = cachedCount > 0 && cachedRate !== undefined
+  if (cachedPriced && !isAmount(cachedRate)) throw new Error('invalid cost input: price')
+  if (write5Count > 0 && !isAmount(write5Rate)) throw new Error('invalid cost input: price')
+  if (write1Count > 0 && !isAmount(write1Rate)) throw new Error('invalid cost input: price')
+  const fullInput = input - write5Count - write1Count - (cachedPriced ? cachedCount : 0)
+  let total = exactCost(fullInput, output, price)
+  if (cachedPriced && cachedRate !== undefined) {
+    total += exactCost(cachedCount, 0, { inputUsdPerMTok: cachedRate, outputUsdPerMTok: 0 })
+  }
+  if (write5Count > 0 && write5Rate !== undefined) {
+    total += exactCost(write5Count, 0, { inputUsdPerMTok: write5Rate, outputUsdPerMTok: 0 })
+  }
+  if (write1Count > 0 && write1Rate !== undefined) {
+    total += exactCost(write1Count, 0, { inputUsdPerMTok: write1Rate, outputUsdPerMTok: 0 })
+  }
+  return total
 }
 
 /** Read as the decimals the config holds and rounded up once, so no fraction is lost to binary rounding. */
@@ -113,14 +146,22 @@ function exactCost(inputTokens: number, outputTokens: number, price: ModelPrice)
  * output cap times the output price. maxInputTokens is a ceiling the route enforces itself: a
  * larger request is refused before the claim.
  */
-export const estimateMaxCost: EstimateMaxCostFn = ({ maxInputTokens, maxOutputTokens, price }) => {
+export const estimateMaxCost: EstimateMaxCostFn = ({ maxInputTokens, maxOutputTokens, price, cacheWrite }) => {
   if (!isTokenCount(maxInputTokens)) throw new Error('invalid estimate: maxInputTokens')
   if (!isTokenCount(maxOutputTokens)) throw new Error('invalid estimate: maxOutputTokens')
   const inputRate = price?.inputUsdPerMTok
   const outputRate = price?.outputUsdPerMTok
   if (!isAmount(inputRate)) throw new Error('invalid estimate: inputUsdPerMTok')
   if (!isAmount(outputRate)) throw new Error('invalid estimate: outputUsdPerMTok')
-  return exactCost(maxInputTokens, maxOutputTokens, price)
+  if (cacheWrite === undefined) return exactCost(maxInputTokens, maxOutputTokens, price)
+  // A request may write its whole input to the cache: bound every input token at the dearer of the input price and
+  // that write kind's own price. A kind with no price is no bound and is refused.
+  if (cacheWrite !== '5m' && cacheWrite !== '1h') throw new Error('invalid estimate: cacheWrite')
+  const field = cacheWrite === '5m' ? 'cacheWrite5mUsdPerMTok' : 'cacheWrite1hUsdPerMTok'
+  const writeRate = price[field]
+  if (!isAmount(writeRate)) throw new Error(`invalid estimate: ${field}`)
+  const dearer = writeRate > inputRate ? writeRate : inputRate
+  return exactCost(maxInputTokens, maxOutputTokens, { inputUsdPerMTok: dearer, outputUsdPerMTok: outputRate })
 }
 
 const IK_PRICE_FIELD: Readonly<Record<IkOperation, keyof IkPrices>> = {

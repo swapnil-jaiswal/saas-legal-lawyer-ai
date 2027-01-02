@@ -187,8 +187,8 @@ describe('applicant and opposite party labels for the five general applications'
         hi: '73f618b2bd552b406edf102dbf1dded7e8d27db569856fe46b5272172df704bb',
       },
       criminal_application: {
-        en: 'f975ffb13c59b25a29ac61fbced75a581c224352a3bfa950fbf8a4d8511b8e8d',
-        hi: '66324ecb8c4ad913bd30a272fbcace13be0338dfd5b7772b667e5e33015b3e24',
+        en: 'aa34858450cf96469bc3b56371aecc3ccdfbb00d9605bbe5b052dd44fa98924d',
+        hi: 'c12f6f117f163edca34522caba0b48ecbdf3e76665eb64c68ec03eae5904da9f',
       },
     };
     for (const [id, expected] of Object.entries(BASELINE)) {

@@ -4,7 +4,9 @@
 // 1. One interface for a provider. The neutral call (model, system, user, output schema, output limit) goes in, the
 //    present neutral outcome (ok, usage, truncated, refusal, kind, status, billing) comes out. Anthropic is the first
 //    adapter and its request does not change by one byte; OpenAI's Responses API is the second.
-// 2. MODELS_JSON names, for each use, { provider, model, maxInputTokens, thinking, maxOutputTokens? }. When MODELS_JSON
+// 2. MODELS_JSON names, for each use, { provider, model, maxInputTokens, thinking, maxOutputTokens? }. An anthropic
+//    use may also set thinkingLevel (low, medium or high), sent as output_config.effort; any other word, or a level
+//    on an openai use, is refused by its own name. When MODELS_JSON
 //    is absent, MODEL_CONFIG_JSON works exactly as today (same order, same messages, deps.callAnthropic). The provider's
 //    address is fixed in code (PROVIDER_ENDPOINTS), never read from MODELS_JSON, so a key only goes to its own service.
 // 3. Keys are secrets only: ANTHROPIC_API_KEY, OPENAI_API_KEY. On the MODELS_JSON path a missing key, a model without
@@ -52,6 +54,10 @@ export const MODEL_TASK_NAMES: readonly ModelTaskName[] = ['extract', 'draft_sec
 /** The two uses a prompt record's tier names. */
 export type ModelUse = 'drafting' | 'light'
 
+/** The thinking levels MODELS_JSON may ask of an anthropic use. Anything else is refused under its own name. */
+export type ThinkingLevel = 'low' | 'medium' | 'high'
+export const THINKING_LEVELS: readonly ThinkingLevel[] = ['low', 'medium', 'high']
+
 /** Output limits. A thinking model needs room to think before it answers; OpenAI refuses fewer than 16. */
 export const THINKING_MIN_OUTPUT_TOKENS = 4_000
 export const MIN_OUTPUT_TOKENS = 16
@@ -63,6 +69,7 @@ export const MAX_OUTPUT_TOKENS = 128_000
  * thinking says whether the model spends output tokens on thinking (every OpenAI reasoning model does): it is
  * required because it decides whether a limit is high enough, so it is never guessed from the model's name.
  * reasoningEffort is passed to OpenAI as reasoning.effort only when set; it is refused for anthropic.
+ * thinkingLevel is passed to anthropic as output_config.effort only when set; it is refused for openai.
  */
 export interface ModelChoice {
   provider: ProviderId
@@ -71,6 +78,7 @@ export interface ModelChoice {
   thinking: boolean
   maxOutputTokens?: number
   reasoningEffort?: string
+  thinkingLevel?: ThinkingLevel
 }
 
 /** A use that could not be read: the name of the first bad setting, e.g. 'MODELS_JSON.tasks.extract.provider'. */
@@ -102,7 +110,8 @@ export type ParseModelsConfig = (raw: string | undefined) => ModelsConfig | null
 
 /** What a provider needs besides the call. */
 export type ProviderOptions =
-  | { provider: 'anthropic'; version: string; outputMode: ModelConfig['outputMode']; messagesUrl: string }
+  | { provider: 'anthropic'; version: string; outputMode: ModelConfig['outputMode']; messagesUrl: string;
+      thinkingLevel?: ThinkingLevel }
   | { provider: 'openai'; reasoningEffort: string | null }
 
 /** Everything one call needs, resolved before the claim. The key is here and goes nowhere but its own endpoint. */
