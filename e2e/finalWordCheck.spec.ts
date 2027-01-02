@@ -138,24 +138,24 @@ const shot = async (page: Page, name: string): Promise<void> => {
   if (SHOTS === '') return;
   // The draft's sticky header would be drawn over the tall panel while it is pictured: for the picture only it stays in
   // its place on the page, and it is put back right after.
-  const held = await page.evaluate(() => {
-    const out: number[] = [];
-    document.querySelectorAll('body *').forEach((el, at) => {
+  const held = await page.evaluate<number>(`(() => {
+    let count = 0;
+    for (const el of document.querySelectorAll('body *')) {
       const place = getComputedStyle(el).position;
       if ((place === 'sticky' || place === 'fixed') && el.closest('[data-testid="draft-tool"]') === null) {
-        (el as HTMLElement).dataset.shotPlace = (el as HTMLElement).style.position;
-        (el as HTMLElement).style.position = 'static';
-        out.push(at);
+        el.dataset.shotPlace = el.style.position;
+        el.style.position = 'static';
+        count += 1;
       }
-    });
-    return out.length;
-  });
+    }
+    return count;
+  })()`);
   await page.locator('[data-testid="draft-tool"]').screenshot({ path: `${SHOTS}/${name}.png` });
   if (held > 0) {
-    await page.evaluate(() => document.querySelectorAll<HTMLElement>('[data-shot-place]').forEach((el) => {
-      el.style.position = el.dataset.shotPlace ?? '';
+    await page.evaluate(`document.querySelectorAll('[data-shot-place]').forEach((el) => {
+      el.style.position = el.dataset.shotPlace;
       delete el.dataset.shotPlace;
-    }));
+    })`);
   }
 };
 
@@ -253,7 +253,7 @@ const editedFrom = async (zip: Uint8Array): Promise<Uint8Array> => {
         '<Relationship Id="rIdInventedComments" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/></Relationships>')) });
     } else if (name === '[Content_Types].xml') {
       entries.push({ name, data: encoder.encode(text.replace('</Types>',
-        '<Override PartName="/word/comments.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"/></Types>')) });
+        '<Override PartName="/word/comments.xml" ContentType="application/vnd.openxmlformats-wordprocessingml.comments+xml"/></Types>')) });
     } else {
       entries.push({ name, data });
     }

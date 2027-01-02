@@ -10,15 +10,18 @@ import { FullCheckResult } from './FullCheckResult';
 import './finalWord.css';
 
 /** The words of a file that was refused for its own reason; the old refusals keep their old words. */
-const REFUSAL_KEY: Readonly<Record<FileRefusal, string>> = {
-  too_large: 'final_word.too_large',
-  password: 'final_word.locked',
-  old_doc: 'final_word.old_doc',
-  pdf: 'final_word.full.pdf',
-  damaged: 'final_word.full.damaged',
-  no_document: 'final_word.full.no_document',
-  empty: 'final_word.full.empty',
-  not_read: 'final_word.not_read',
+const refusalKey = (refusal: FileRefusal): string => {
+  switch (refusal) {
+    case 'too_large': return 'final_word.too_large';
+    // A file locked with a password keeps the old words for a locked file.
+    case 'password': return 'final_word.locked';
+    case 'old_doc': return 'final_word.old_doc';
+    case 'pdf': return 'final_word.full.pdf';
+    case 'damaged': return 'final_word.full.damaged';
+    case 'no_document': return 'final_word.full.no_document';
+    case 'empty': return 'final_word.full.empty';
+    case 'not_read': return 'final_word.not_read';
+  }
 };
 
 /** The words of a draft its own Word file could not be made from. */
@@ -109,7 +112,7 @@ export const FinalWordPanel: FC<FullCheckPanelProps> = ({
       edited = { refusal: 'not_read' };
     }
     if (!fresh()) return;
-    if ('refusal' in edited) return answer(REFUSAL_KEY[edited.refusal]);
+    if ('refusal' in edited) return answer(refusalKey(edited.refusal));
 
     let draft: DraftPackage;
     try {
