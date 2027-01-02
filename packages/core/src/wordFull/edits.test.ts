@@ -36,14 +36,20 @@ describe('300 generated edits in every part, zero missed', () => {
 describe('the 60 fault papers of the earlier diff', () => {
   it('there are 60', () => expect(FAULT_CASES).toHaveLength(60))
 
-  it.each(FAULT_CASES.map((fault) => [fault.id, fault] as const))('%s: every changed line is shown', (_id, fault) => {
+  it.each(FAULT_CASES.map((fault) => [fault.id, fault] as const))('%s: every changed line is shown on its side', (_id, fault) => {
     const result = check(writeDoc(asDoc(fault.produced)), writeDoc(asDoc(fault.word)))
     expect(result.items.length).toBeGreaterThan(0)
+    // Every line of the file that the draft does not have, and every line of the draft that the file does not have,
+    // holds a difference of its own side. The fault's own line is one of them (a removed "not" is a draft line).
     const before = new Set(fault.produced.split('\n'))
-    const changed = fault.word.split('\n').filter((line) => line && !before.has(line))
-    const fileSide = result.items.map((item) => words(item.file))
-    for (const line of changed) expect(fileSide.some((piece) => piece.trim() !== '' && line.includes(piece.trim())), line).toBe(true)
-    expect(changed).toContain(fault.expectedLine)
+    const after = new Set(fault.word.split('\n'))
+    const added = fault.word.split('\n').filter((line) => line && !before.has(line))
+    const gone = fault.produced.split('\n').filter((line) => line && !after.has(line))
+    const fileSide = result.items.map((item) => words(item.file).trim()).filter((piece) => piece !== '')
+    const draftSide = result.items.map((item) => words(item.draft).trim()).filter((piece) => piece !== '')
+    for (const line of added) expect(fileSide.some((piece) => line.includes(piece)), line).toBe(true)
+    for (const line of gone) expect(draftSide.some((piece) => line.includes(piece)), line).toBe(true)
+    expect([...added, ...gone]).toContain(fault.expectedLine)
   })
 })
 
