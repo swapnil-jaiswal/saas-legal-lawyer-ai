@@ -282,11 +282,12 @@ describe('rows 18 to 20 and 24: letters, digits and marks as written', () => {
   })
 
   it('the same letter stored in two forms is equal, and each side keeps its own characters', () => {
-    const composed = doc(para('क़ानून'))          // one character for क़
-    const decomposed = doc(para('क़ानून'))       // क and the nukta
+    const composed = doc(para('\u0958ानून'))   // one character for the letter with nukta
+    const decomposed = doc(para('\u0915\u093cानून')) // the letter and the nukta
     const result = specs(composed, decomposed)
     expect(result.state).toBe('none')
-    expect(words(rebuildPieces(result).file[0]!.pieces)).toContain('क़')
+    expect(words(rebuildPieces(result).file[0]!.pieces)).toContain('\u0915\u093c')
+    expect(words(rebuildPieces(result).draft[0]!.pieces)).toContain('\u0958')
   })
 
   it('a zero-width joiner stays a shown difference', () => {
@@ -304,8 +305,8 @@ describe('row 21: formatting', () => {
 
 describe('small differences stay in their place', () => {
   it('a quote mark of another form is marked small and keeps its place in the same list', () => {
-    const a = doc(para('The "order" of 5 April.'), para('Second line.'), para('Third line.'))
-    const b = doc(para('The “order” of 5 April.'), para('Second line changed.'), para('Third line.'))
+    const a = doc(para('The order\'s date is 5 April.'), para('Second line.'), para('Third line.'))
+    const b = doc(para('The order’s date is 5 April.'), para('Second line changed.'), para('Third line.'))
     const result = specs(a, b)
     expect(result.items.map((item) => item.marks.includes('small'))).toEqual([true, false])
     expect(result.items.map((item) => item.index)).toEqual([0, 1])
