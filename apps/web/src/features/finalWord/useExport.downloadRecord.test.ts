@@ -42,4 +42,18 @@ describe('useExport download record', () => {
     const parts = new Map<string, Uint8Array>([['word/document.xml', documentXml]]);
     expect(await sinceDownload(downloadKey('draft-7', 'petition'), parts)).toEqual({ kind: 'same', at: NOW });
   });
+
+  it('keeps no record without the draft id, so two drafts of one title never share one', async () => {
+    const steps = stepsWith();
+    const { result } = renderHook(() => useExport({
+      matter: emptyMatter(), title: 'Invented writ', labels: new Map(),
+      documentId: 'petition', onDocument: () => undefined, paperSize: 'A4', onPaperSize: () => undefined,
+      citationGate: { allowed: true, blocking: [], unlisted: 0 }, importPending: false,
+      now: () => NOW, newId: () => 'n1', onBackup: () => undefined, steps,
+    }));
+    await act(async () => { result.current.onExport(); });
+    await waitFor(() => { expect(steps.save).toHaveBeenCalled(); });
+    const parts = new Map<string, Uint8Array>([['word/document.xml', documentXml]]);
+    expect(await sinceDownload(downloadKey('Invented writ', 'petition'), parts)).toEqual({ kind: 'no_record' });
+  });
 });

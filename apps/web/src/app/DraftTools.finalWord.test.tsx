@@ -83,13 +83,14 @@ const result = (items: WordItem[]): WordCompare => ({
 const outcome = (items: WordItem[]): FullCheckOutcome => ({ kind: 'result', result: result(items), ms: 2 });
 
 const view = (m: MatterBodyV1, over: { document?: 'petition' | 'stay'; draftInput?: null;
-  documentLabel?: string } = {}) => (
+  documentLabel?: string; draftId?: string } = {}) => (
   <UiLangProvider value="en">
     <DraftToolPanel t={t} tool="final_word" matter={m} title="Invented writ" court="Invented Court" nextDate={null}
       orderNote="" annexureLabelOf={(k) => `Annexure ${k}`}
       draftInput={() => (over.draftInput === null ? null : inputFor(m))} steps={steps()}
       {...(over.document === undefined ? {} : { document: over.document })}
       {...(over.documentLabel === undefined ? {} : { documentLabel: over.documentLabel })}
+      {...(over.draftId === undefined ? {} : { draftId: over.draftId })}
       savePdf={vi.fn()} onFieldValues={vi.fn()} onClose={vi.fn()} />
   </UiLangProvider>
 );
@@ -110,7 +111,7 @@ describe('the final Word check in the tools panel', () => {
     mocks.sinceDownload.mockResolvedValue({ kind: 'same', at: NOW });
     mocks.runFullCheck.mockResolvedValue(outcome([changedItem]));
     const m = matter('Rs. 5,000/-');
-    render(view(m, { document: 'stay', documentLabel: 'Stay application' }));
+    render(view(m, { document: 'stay', documentLabel: 'Stay application', draftId: 'draft-7' }));
     expect(screen.getByText(/set beside the draft document “Stay application”/)).toBeInTheDocument();
     const file = new File(['x'], 'edited.docx');
     choose(file);
@@ -121,7 +122,7 @@ describe('the final Word check in the tools panel', () => {
     expect(passedInput.build.matter).toBe(m);
     expect(passedInput.fileName).toBe('invented.docx');
     expect(passedSteps).toBeInstanceOf(Object);
-    expect(mocks.downloadKey).toHaveBeenCalledWith('Invented writ', 'stay');
+    expect(mocks.downloadKey).toHaveBeenCalledWith('draft-7', 'stay');
     expect(mocks.sinceDownload).toHaveBeenCalledWith('record-key', DRAFT_PARTS);
     expect(mocks.runFullCheck).toHaveBeenCalledTimes(1);
     expect(mocks.runFullCheck.mock.calls[0]![0]).toBe(DRAFT_PARTS);
@@ -135,10 +136,21 @@ describe('the final Word check in the tools panel', () => {
     mocks.sinceDownload.mockResolvedValue({ kind: 'same', at: NOW });
     mocks.runFullCheck.mockResolvedValue(outcome([]));
     const m = matter('Rs. 5,000/-');
-    render(view(m, { document: 'petition' }));
+    render(view(m, { document: 'petition', draftId: 'draft-7' }));
     choose();
     expect(await screen.findByText(/No differences/)).toBeInTheDocument();
-    expect(mocks.downloadKey).toHaveBeenCalledWith('Invented writ', 'petition');
+    expect(mocks.downloadKey).toHaveBeenCalledWith('draft-7', 'petition');
+  });
+
+  it('says it has no record, and reads none, when the draft id is not given: a title can name two drafts', async () => {
+    mocks.readEditedPackage.mockResolvedValue({ parts: FILE_PARTS });
+    mocks.readDraftPackage.mockResolvedValue({ parts: DRAFT_PARTS });
+    mocks.runFullCheck.mockResolvedValue(outcome([]));
+    render(view(matter('Rs. 5,000/-'), { document: 'petition' }));
+    choose();
+    expect(await screen.findByText(/has no record of a download since this page was opened/)).toBeInTheDocument();
+    expect(mocks.downloadKey).not.toHaveBeenCalled();
+    expect(mocks.sinceDownload).not.toHaveBeenCalled();
   });
 
   it('says the draft has no template without writing its file when draftInput is null', async () => {

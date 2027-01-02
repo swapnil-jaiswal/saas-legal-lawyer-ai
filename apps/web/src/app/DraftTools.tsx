@@ -141,6 +141,8 @@ export interface DraftToolPanelProps {
   tool: DraftTool;
   matter: MatterBodyV1;
   title: string;
+  /** The draft's own id, for the final Word check's download record. Without it the check says it has no record. */
+  draftId?: string;
   court: string;
   nextDate: IsoDate | null;
   orderNote: string;
@@ -213,9 +215,10 @@ export const DraftToolPanel: FC<DraftToolPanelProps> = (p) => {
           objectKey(input?.build.template),
           input?.build.paperSize ?? '',
         ].join('\u0000');
-        // The download record is kept for this page under the draft's title and this document's id, the same pair the
-        // export writes it under (useExport.ts): the tools panel is not given the draft's own id.
-        const recordKey = downloadKey(p.title, p.document ?? '');
+        // The download record is kept for this page under the draft's own id and this document's id, as the export
+        // writes it (useExport.ts). A title can name two drafts, so without the id the check says it has no record.
+        const draftId = p.draftId;
+        const recordKey = draftId === undefined ? null : downloadKey(draftId, p.document ?? '');
         return <FinalWordPanel
           readFile={readEditedPackage}
           readDraft={async () => {
@@ -223,7 +226,8 @@ export const DraftToolPanel: FC<DraftToolPanelProps> = (p) => {
             if (now === null) return { refusal: 'no_template' as const };
             return readDraftPackage(now, p.steps);
           }}
-          sinceDownload={(parts) => sinceDownload(recordKey, parts)}
+          sinceDownload={(parts) => (recordKey === null
+            ? Promise.resolve({ kind: 'no_record' as const }) : sinceDownload(recordKey, parts))}
           run={runFullCheck}
           comparedWith={p.documentLabel}
           draftKey={draftKey}

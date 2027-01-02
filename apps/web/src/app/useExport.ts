@@ -74,7 +74,7 @@ export interface ExportOptions {
   onBackup(): void;
   /** The export steps. The real ones by default; a test may stand in for them. */
   steps?: Parameters<RunExport>[1];
-  /** The draft's own id for the download record; the title stands in when the caller has no separate id. */
+  /** The draft's own id for the download record. Without it no record is kept: a title can name two drafts. */
   draftId?: string;
 }
 
@@ -161,7 +161,7 @@ export const useExport = (o: ExportOptions): ExportState => {
   const message = useMessage();
   const t = useT();
   const uiLang = useUiLang();
-  const draftId = o.draftId ?? title;
+  const draftId = o.draftId;
   const buildFailed = t('workspace.export.build_failed');
   const steps = useMemo(() => injected ?? createExportDeps(browserDownload), [injected]);
 
@@ -435,7 +435,7 @@ export const useExport = (o: ExportOptions): ExportState => {
     const downloadable: Parameters<RunExport>[1] = {
       ...steps,
       save: (file) => {
-        void noteDownload(downloadKey(draftId, documentId), file.bytes, at);
+        if (draftId !== undefined) void noteDownload(downloadKey(draftId, documentId), file.bytes, at);
         steps.save(file);
       },
     };

@@ -264,20 +264,20 @@ describe('FinalWordPanel result', () => {
     setup({ since: { kind: 'no_record' }, outcome: resultOutcome(compare([oneItem('old', 'new')])) });
     choose();
     expect(await screen.findByText(
-      'This draft was not downloaded in this browser since the page was opened, so the check cannot tell whether it changed since.',
+      "The app has no record of a download since this page was opened, so it can't tell whether the draft changed afterwards.",
     )).toBeInTheDocument();
     cleanup();
     setup({ since: { kind: 'same', at: '2030-12-12T10:00:00.000Z' }, outcome: resultOutcome(compare([oneItem('old', 'new')])) });
     choose();
     await screen.findByRole('list');
     expect(screen.queryByText(/after the download of/)).toBeNull();
-    expect(screen.queryByText(/was not downloaded in this browser/)).toBeNull();
+    expect(screen.queryByText(/has no record of a download since this page was opened/)).toBeNull();
   });
 
   it('says nothing was recorded when the download record cannot be asked', async () => {
     setup({ since: 'throw', outcome: resultOutcome(compare([oneItem('old', 'new')])) });
     choose();
-    expect(await screen.findByText(/was not downloaded in this browser/)).toBeInTheDocument();
+    expect(await screen.findByText(/has no record of a download since this page was opened/)).toBeInTheDocument();
   });
 
   it('shows a file that is not this paper as a banner and its button only, and the list after the button', async () => {

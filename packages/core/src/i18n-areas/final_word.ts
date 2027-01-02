@@ -189,7 +189,7 @@ export const finalWordWords: UiCatalogue = {
   // translator: check
   'final_word.full.changed_since': { en: 'The draft changed in the app after the download of {time}; those changes show as differences too.', hi: '{time} के डाउनलोड के बाद ऐप में ड्राफ़्ट बदला गया; वे बदलाव भी अंतर के रूप में दिखेंगे।' },
   // translator: check
-  'final_word.full.no_record': { en: 'This draft was not downloaded in this browser since the page was opened, so the check cannot tell whether it changed since.', hi: 'पेज खुलने के बाद यह ड्राफ़्ट इस ब्राउज़र में डाउनलोड नहीं हुआ, इसलिए नहीं बताया जा सकता कि उसके बाद यह बदला या नहीं।' },
+  'final_word.full.no_record': { en: "The app has no record of a download since this page was opened, so it can't tell whether the draft changed afterwards.", hi: 'इस पेज के खुलने के बाद से ऐप के पास किसी डाउनलोड का रिकॉर्ड नहीं है, इसलिए वह नहीं बता सकता कि ड्राफ़्ट बाद में बदला या नहीं।' },
   // translator: check
   'final_word.full.unlike': { en: "This file doesn't look like this draft's paper: only {n}% of the words match.", hi: 'यह फ़ाइल इस ड्राफ़्ट का पेपर नहीं लगती: केवल {n}% शब्द मिलते हैं।' },
   // translator: check
