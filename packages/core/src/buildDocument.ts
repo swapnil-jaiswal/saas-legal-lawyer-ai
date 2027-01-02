@@ -6,7 +6,7 @@
 import type { BuildCaseDocumentFn } from './signatures45';
 import type { DocBlock, DocCell, DocParagraph, DocRun, DocSection, DocTable, ExportWarning } from './document';
 import type { CourtTemplateV1, EmphasisUse, IndexColumnKey, TableColumnSpec } from './courtFormat';
-import type { ChronologyEntry, DocumentId, MatterBodyV1, Paragraph, SectionId, SectionRevision } from './matter';
+import type { ChronologyEntry, DocumentId, MatterBodyV1, Paragraph, SectionDraft, SectionId, SectionRevision } from './matter';
 import type { CitationConfirmation } from './citations';
 import type { CitationRender, IndexPlan, IndexRow, StandardPartId } from './export';
 import type { DocSectionDef, DocTypeDefinition, ResolvedSlot, SectionKey } from './doctype';
@@ -74,6 +74,24 @@ export const sectionAsksBasis = (document: DocumentId, sectionId: string): boole
   if (section.sworn) return true;
   return definition.sections.some((one) => one.source === 'model' && one.sworn && one.contextFrom.includes(sectionId));
 };
+
+// C1: the petition's verification written by rule states no fact of its own (it only names the paragraphs it swears
+// to and their bases), so it asks no basis: its revision in force carries the rule's prompt version and no paragraph
+// the advocate changed by hand. A clause changed by hand asks its basis as any sworn paragraph does; an undo of that
+// change makes it the rule's clause again.
+export const verificationWrittenByRule = (sections: { readonly [key: string]: SectionDraft | undefined },
+  document: DocumentId, sectionId: string): boolean => {
+  if (document !== 'petition' || sectionId !== 'verification') return false;
+  const current = revisionInForce(sections.verification);
+  return current !== null && (current.promptVersion ?? '').startsWith('rule-verification:')
+    && !current.paragraphs.some((paragraph) => paragraph.editedBy === 'advocate');
+};
+
+// Whether this section of this draft asks a basis: the document type's answer (sectionAsksBasis), less the
+// petition's verification written by rule.
+export const sectionAsksBasisIn = (sections: { readonly [key: string]: SectionDraft | undefined },
+  document: DocumentId, sectionId: string): boolean =>
+  sectionAsksBasis(document, sectionId) && !verificationWrittenByRule(sections, document, sectionId);
 
 // The sworn texts of this document type that read a section on oath, by title: the section itself when it is sworn,
 // else the sworn model sections that name it in contextFrom. The card names them in its hint.

@@ -4,7 +4,7 @@ import type { Basis, DocumentId, ModelSectionId, SectionSpec } from '@arzi/core/
 import { ONE_BASIS_SECTION, oneBasisOfSections } from '@arzi/core/oneBasis';
 import { UI_CATALOGUE } from '@arzi/core/i18n';
 import { revisionInForce } from '@arzi/core/sections';
-import { sectionAsksBasis } from '@arzi/core/buildDocument';
+import { sectionAsksBasisIn } from '@arzi/core/buildDocument';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import type { AuthorityEntry } from '@arzi/core/citations';
 import type { StayTitleOverride, StayTitlePlaceholder } from '@arzi/core/stayTitle';
@@ -216,7 +216,7 @@ export const SectionsScreen = ({
   const covered = oneBasis === null ? [] : (() => {
     const asking = new Map<string, SectionSpec>();
     for (const spec of shown) {
-      if (asking.has(spec.id) || !sectionAsksBasis(spec.document, spec.id)) continue;
+      if (asking.has(spec.id) || !sectionAsksBasisIn(sections, spec.document, spec.id)) continue;
       asking.set(spec.id, spec);
     }
     return [...asking.values()].flatMap((spec) => {
@@ -236,7 +236,7 @@ export const SectionsScreen = ({
   const selectable = (() => {
     const asking = new Map<string, SectionSpec>();
     for (const spec of shown) {
-      if (asking.has(spec.id) || !sectionAsksBasis(spec.document, spec.id)) continue;
+      if (asking.has(spec.id) || !sectionAsksBasisIn(sections, spec.document, spec.id)) continue;
       asking.set(spec.id, spec);
     }
     return [...asking.values()].flatMap((spec) => {
