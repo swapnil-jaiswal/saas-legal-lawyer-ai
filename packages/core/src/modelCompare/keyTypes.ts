@@ -150,8 +150,9 @@ export interface K4Count {
   /** Set when names are not listed by rule at all (a Hindi draft), so an empty list is not read as "no names". */
   namesToLookNote?: string
   /**
-   * Sentences tied to a key entry's event or role words that rules cannot judge without reading them (a denial, the
-   * words of two entries, or the right value beside another): for the second reading. Never counted; absent when none.
+   * The places of sentences tied to a key entry's event or role words that rules cannot judge without reading them (a
+   * denial, the words of two entries, or the right value beside another), as "facts sentence 6: f1, f3": for the second
+   * reading. Never the words of the draft, so a stored count holds no names. Never counted; absent when none.
    */
   pairsToLook?: string[]
 }
