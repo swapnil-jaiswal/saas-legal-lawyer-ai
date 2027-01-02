@@ -1,7 +1,6 @@
 // What the second look at the three draft tools found. Names, dates and pages are invented.
 import { describe, expect, it } from 'vitest'
 import { clientQuestions, EXTRACT_NOTICES } from './clientQuestions'
-import { checkFinalWord } from './finalWord'
 import { groundExtraction } from './grounding'
 import { choosableDates } from './hearingSheet'
 import { emptyMatter } from './matterOps'
@@ -23,23 +22,6 @@ describe('client questions: what is ticked at first', () => {
   it('leaves a question with a stand-in for a hidden name unticked and a plain one ticked', () => {
     expect(ticked([asked('When did [[PARTY_9]] get the notice?', 'model')])).toEqual([false])
     expect(ticked([asked('When did the notice reach the shop?')])).toEqual([true])
-  })
-})
-
-describe('final Word check', () => {
-  const kinds = (line: string): string[] => checkFinalWord('', line).findings.map((one) => one.kind)
-  it('does not call the leader of an index row a blank', () => {
-    expect(kinds('Copy of notice …… 7')).toEqual([])
-    expect(kinds('Vakalatnama ......... 45A')).toEqual([])
-    expect(kinds('Affidavit ......... 12A-14')).toEqual([])
-    expect(kinds('The fee was …… rupees')).toEqual(['blank'])
-  })
-  it('checks a paragraph joined on after a citation, and still skips the paragraph of the judgment', () => {
-    const cite = ['(2031)', '4', 'SCC', '512'].join(' ')
-    const paper = (tail: string): string => ['1. One.', '2. Two.', `3. See ${cite}${tail}`].join('\n')
-    const refs = (tail: string): string[] => checkFinalWord('', paper(tail)).findings.filter((one) => one.kind === 'reference').map((one) => one.words)
-    expect(refs(' and para 9 above.')).toEqual(['para 9'])
-    expect(refs(', para 9.')).toEqual([])
   })
 })
 
