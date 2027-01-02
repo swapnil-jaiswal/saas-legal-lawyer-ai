@@ -65,6 +65,9 @@ export interface Piece {
   /** Exactly the characters this piece stands for, as stored (entities decoded, never normalised). */
   text: string
   mark?: PieceMark
+  /** Set only by the comparison, never by the reader: this piece is the rest of the piece before it, cut where a
+   *  difference begins or ends. Rebuilding joins it back to the piece before it. */
+  joined?: true
 }
 
 /**
@@ -182,6 +185,8 @@ export interface WordItem {
   marks: ItemMark[]
   /** For a comment: the words of the edited file it is anchored to. */
   anchoredTo?: string
+  /** For field_changed: the field on each side, with its instruction as stored. */
+  fields?: { draft?: FieldInfo; file?: FieldInfo }
 }
 
 /** One stretch of a compared part: equal on both sides, or an item. Equal stretches keep both sides' pieces, since
