@@ -22,6 +22,11 @@ export const polishPaperWords: UiCatalogue = {
   'polish_paper.hide_earlier_versions': { en: 'Hide earlier versions', hi: 'पहले के संस्करण छिपाएँ' },
   'polish_paper.approve_named': { en: 'Approve {section}', hi: '{section} स्वीकृत करें' },
   'polish_paper.basis_of_verification': { en: 'Basis of verification', hi: 'सत्यापन का आधार' },
+  // translator: check
+  'polish_paper.basis_rule_edited': {
+    en: 'You changed this verification by hand, so choose its basis.',
+    hi: 'आपने यह सत्यापन स्वयं बदला है, इसलिए इसका आधार चुनें।',
+  },
   // Review 7: the list of dates says when rows wait for a check, the paper's way to a section names what it does, and
   // the basis field reads the same on card and paper.
   'polish_paper.dates_waiting': {

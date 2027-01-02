@@ -8,7 +8,7 @@ import { paragraphsEditedByAdvocate } from '@arzi/core/paragraphEdit';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import type { AuthorityEntry } from '@arzi/core/citations';
 import { UI_CATALOGUE } from '@arzi/core/i18n';
-import { sectionAsksBasis, sectionRequiresFacts } from '@arzi/core/buildDocument';
+import { sectionAsksBasisIn, sectionRequiresFacts } from '@arzi/core/buildDocument';
 import { SectionParagraphEditor, paragraphOfBoxKey } from './ParagraphEditor';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
@@ -270,7 +270,10 @@ export const SectionCard = ({
   const stale = draft !== undefined && draft.status === 'stale';
   // A section built by code (cause title, list of dates) is never drafted by the model.
   const canGenerate = spec.source === 'model';
-  const asksBasis = sectionAsksBasis(spec.document, spec.id);
+  // The petition's verification written by rule asks no basis; changed by hand, it asks again, with its reason.
+  const asksBasis = sectionAsksBasisIn({ [spec.id]: draft }, spec.document, spec.id);
+  const ruleClauseEdited = asksBasis && spec.document === 'petition' && spec.id === 'verification'
+    && (revisionInForce(draft)?.promptVersion ?? '').startsWith('rule-verification:');
   const instructionIsBlank = instruction.trim().length === 0;
   // A section the definition marks as needing a fact cannot be drafted while the matter holds no confirmed fact.
   const needsFact = canGenerate && sectionRequiresFacts(spec.document, spec.id) && hasConfirmedFact === false;
@@ -537,6 +540,9 @@ export const SectionCard = ({
                       )}
                       {asksBasis ? (
                         <div style={{ ...fieldStyle, marginTop: 6 }}>
+                          {ruleClauseEdited && paragraph.editedBy === 'advocate' ? (
+                            <p style={labelStyle}>{t('polish_paper.basis_rule_edited')}</p>
+                          ) : null}
                           <label style={labelStyle} htmlFor={`${fieldId}-basis-${paragraph.id}`}>
                             {t('polish_paper.basis_of_verification')}
                           </label>

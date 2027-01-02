@@ -38,7 +38,9 @@ import type { AnthropicCall, ClaimResult, HandleModel, ModelConfig, ModelRouteDe
   PromptRecord } from '../signatures'
 import { resolveModel } from '../modelsConfig'
 import { notConfiguredMessage } from '../signaturesProvider'
-import type { ModelsConfig, ProviderId, ProviderOutcome } from '../signaturesProvider'
+import type { ProviderId, ProviderOutcome } from '../signaturesProvider'
+import { layModels, readRecord } from './laidModels'
+import { modelPayload } from '../modelPayload'
 import { NO_DOC_PROMPT_MESSAGE } from '../signaturesNext'
 
 /** Fixed texts only: no part of a request or of an upstream answer ever reaches a reply. */
@@ -246,27 +248,6 @@ export function parseRequest(value: unknown): AnyModelRequest | null {
   }
 }
 
-/**
- * The user message is the data of the request and nothing more: the instructions are the prompt records in KV.
- * It carries the already masked text exactly as the browser sent it, with no field dropped and no field added.
- */
-function userText(request: AnyModelRequest): string {
-  // Today's date in India goes as its own field whenever the client sent it; an older client's body is unchanged.
-  const date = (request as { today?: string }).today
-  switch (request.task) {
-    case 'extract':
-      return date === undefined ? request.maskedText : JSON.stringify({ today: date, maskedText: request.maskedText })
-    case 'draft_section':
-      return JSON.stringify({ matter: request.matter, context: request.context, authorities: request.authorities,
-        ...(date === undefined ? {} : { today: date }) })
-    case 'revise_section':
-      return JSON.stringify({ matter: request.matter, context: request.context, authorities: request.authorities,
-        current: request.current, instruction: request.instruction, ...(date === undefined ? {} : { today: date }) })
-    case 'support_check':
-      return JSON.stringify({ proposition: request.proposition, passage: request.passage })
-  }
-}
-
 /** Today's calendar day in India (YYYY-MM-DD), the one field a drafting, revising or extracting request may carry. */
 const isIsoDay = (value: unknown): value is string => {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
@@ -308,9 +289,7 @@ const legacySettings = (config: ModelConfig | null, prices: Prices | null, apiKe
     ? null
     : { config, prices, apiKey }
 
-/** The one path a request takes: MODELS_JSON's per-use choice, or the MODEL_CONFIG_JSON path kept as it is. */
-type CallChoice = { kind: 'models'; models: ModelsConfig } | { kind: 'legacy'; settings: LegacyCallSettings }
-
+/** The one path a request takes: the models path on the laid settings, or the MODEL_CONFIG_JSON path kept as it is. */
 export const handleModel: HandleModel = async (req, env, deps) => {
   if (req.method !== 'POST') return fail(deps, 'method_not_allowed', MESSAGES.methodNotAllowed)
 
@@ -344,15 +323,16 @@ export const handleModel: HandleModel = async (req, env, deps) => {
 
   // Which path this request is on: MODELS_JSON's per-use configuration, or today's MODEL_CONFIG_JSON. The old path's
   // configuration is read here, before the prompts, exactly where it has always been read; on the MODELS_JSON path
-  // neither MODEL_CONFIG_JSON nor deps.config takes any part in the request (decision 2).
+  // neither MODEL_CONFIG_JSON nor deps.config takes any part in the request (decision 2). M2c: the stored record is
+  // laid over the settings; only a covered task on the legacy path takes the models path.
   const models = deps.models ?? null
   const legacy = models === null ? legacySettings(deps.config, deps.prices, env.ANTHROPIC_API_KEY) : null
-  const chosen: CallChoice | null = models !== null
-    ? { kind: 'models', models }
-    : legacy !== null ? { kind: 'legacy', settings: legacy } : null
-  if (chosen === null) {
+  if (models === null && legacy === null) {
     return fail(deps, 'not_configured', MESSAGES.notConfigured)
   }
+  // The stored model settings record is read once after the sign-in, started beside the prompt reads so it adds no
+  // waiting of its own. A failed read is the settings file (and one neutral line).
+  const recordRead = readRecord(ledger)
 
   // A document type after version 1 asks for its own prompt name; every other request keeps the version 1 name.
   // A prompt that is missing for such a type is answered with the plain NO_DOC_PROMPT_MESSAGE, which names neither
@@ -366,18 +346,19 @@ export const handleModel: HandleModel = async (req, env, deps) => {
   let fn: PromptName
   let common: PromptRecord | null
   let task: PromptRecord | null
-  let language: PromptRecord | null = null
+  let language: PromptRecord | null
   try {
     fn = isDocRequest(request) ? docPromptName(request) : deps.promptNameFor(request)
-    common = await deps.prompts.get('system.common')
-    task = await deps.prompts.get(fn)
-    if (needsLanguage) language = await deps.prompts.get(LANGUAGE_PROMPT)
+    ;[common, task, language] = await Promise.all([deps.prompts.get('system.common'), deps.prompts.get(fn),
+      needsLanguage ? deps.prompts.get(LANGUAGE_PROMPT) : null])
   } catch {
     return fail(deps, 'not_configured', MESSAGES.notConfigured)
   }
   if (common === null || task === null || (needsLanguage && language === null)) {
     return fail(deps, 'not_configured', missingPromptMessage)
   }
+  const laid = layModels(models, deps.prices, deps.config, await recordRead)
+  const onModelsPath = laid.usesModels(request.task)
 
   // What the one call is, and how it goes out. Both paths fill these; the claim, the settlement, the waitUntil and the
   // answer below are ONE block shared by both, so the money is handled the same way whatever chose the model.
@@ -389,15 +370,16 @@ export const handleModel: HandleModel = async (req, env, deps) => {
   let provider: ProviderId | undefined
   let send: (sentCall: AnthropicCall) => Promise<ProviderOutcome>
 
-  if (chosen.kind === 'models') {
+  if (onModelsPath) {
     // The one choice of THIS task, checked whole before anything is claimed or sent (decision 3). A refusal names the
     // first setting that is missing or invalid, never a value, and answers 503 before any claim or call.
+    if (laid.models === null) return fail(deps, 'not_configured', MESSAGES.notConfigured)
     const resolved = resolveModel({
-      models: chosen.models,
+      models: laid.models,
       task: request.task,
       tier: task.tier,
       promptMaxOutputTokens: task.maxOutputTokens,
-      prices: deps.prices,
+      prices: laid.prices,
       keys: { ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY, OPENAI_API_KEY: env.OPENAI_API_KEY },
     })
     if (!resolved.ok) return fail(deps, 'not_configured', notConfiguredMessage(resolved.setting))
@@ -415,7 +397,8 @@ export const handleModel: HandleModel = async (req, env, deps) => {
   } else {
     // Today's path, unchanged: MODEL_CONFIG_JSON names the model, PRICES_JSON its price, the config its input ceiling,
     // the prompt record its output limit, and deps.callAnthropic makes the one call.
-    const { config, prices, apiKey } = chosen.settings
+    if (legacy === null) return fail(deps, 'not_configured', MESSAGES.notConfigured)
+    const { config, prices, apiKey } = legacy
     model = task.tier === 'drafting' ? config.drafting : config.light
     const chosenPrice = prices.models[model]
     const ceiling = config.maxInputTokens[model]
@@ -438,12 +421,7 @@ export const handleModel: HandleModel = async (req, env, deps) => {
 
   const call: AnthropicCall = {
     model,
-    // The records in order, joined by a blank line: common, task, and the language record when one was asked for.
-    system: [common.text, task.text, ...(language === null ? [] : [language.text])].join('\n\n'),
-    user: userText(request),
-    tool: request.task === 'revise_section' && request.reviseVersion === 2
-      ? deps.toolFor(request.task, task.toolDescription, 2)
-      : deps.toolFor(request.task, task.toolDescription),
+    ...modelPayload(request, { common, task, language }, deps.toolFor),
     maxOutputTokens,
   }
   // A token is at least one byte, so the bytes are a true upper bound on the input that will be billed. Without this

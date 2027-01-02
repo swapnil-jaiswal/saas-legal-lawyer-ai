@@ -26,6 +26,7 @@ import { draftNumerals } from './draftLanguage'
 import { COURT_TEMPLATES, DEFAULT_TEMPLATE } from './template'
 import { basisOf } from './oneBasis'
 import { hindiFixedLine } from './hindiFixedLines'
+import { sectionAsksBasisIn } from './buildDocument'
 
 // matter.ts keeps at most 20 revisions per section.
 export const MAX_REVISIONS = 20
@@ -256,8 +257,13 @@ const assertSwornBases = (m: MatterBodyV1, sectionId: SectionId, context: Prompt
     // explicit not set is basis null here and never reads the draft-wide choice again.
     ? context.flatMap((c) => c.paragraphs.filter((p) => p.basis === null && paragraphPrints(p)).map((p) => `${c.sectionId}/${p.id}`))
     : []
-  const unsworn = (own?.paragraphs ?? []).filter((p) => p.factIds.length === 0 && basisOf(m, p) === null && paragraphPrints(p))
-    .map((p) => `${sectionId}/${p.id}`)
+  // The rule's own untouched clause asks no basis of its own on the card either (sectionAsksBasisIn), so it is left
+  // out here too; a clause changed by hand, or any other sworn paragraph, is still held as before.
+  const ruleOwnLeftOut = sectionId === 'verification'
+    && !sectionAsksBasisIn(m.sections, m.docTypeId ?? 'petition', sectionId)
+  const unsworn = ruleOwnLeftOut ? []
+    : (own?.paragraphs ?? []).filter((p) => p.factIds.length === 0 && basisOf(m, p) === null && paragraphPrints(p))
+      .map((p) => `${sectionId}/${p.id}`)
   const all = [...adopted, ...unsworn]
   if (all.length > 0) throw new Error(`a sworn section needs a basis for every paragraph: ${all.join(', ')}`)
 }
@@ -352,11 +358,11 @@ export const affidavitVerificationClauseOf = (sections: readonly VerificationCla
     const from = run.first.labelOf(run.first.p, run.first.position)
     if (from === null) return null
     if (run.first === run.last) {
-      return hindi ? fixed('verification.paragraphs_one', { from }) + run.first.qualifier : `paragraph ${from}${run.first.qualifier}`
+      return hindi ? run.first.qualifier + fixed('verification.paragraphs_one', { from }) : `paragraph ${from}${run.first.qualifier}`
     }
     const to = run.last.labelOf(run.last.p, run.last.position)
     if (to === null) return null
-    return hindi ? fixed('verification.paragraphs_range', { from, to }) + run.first.qualifier : `paragraphs ${from} to ${to}${run.first.qualifier}`
+    return hindi ? run.first.qualifier + fixed('verification.paragraphs_range', { from, to }) : `paragraphs ${from} to ${to}${run.first.qualifier}`
   }
   const join = (parts: readonly string[]): string => {
     if (parts.length <= 1) return parts.join('')

@@ -105,6 +105,11 @@ export const workspaceWords: UiCatalogue = {
     hi: '{section}, अनुच्छेद {n}',
   },
   // translator: check
+  'workspace.msg.verification_hand_kept': {
+    en: 'You changed this clause yourself, so it stays as it is. Check it against the paragraphs and correct it by hand.',
+    hi: 'आपने यह वाक्य स्वयं बदला है, इसलिए यह जैसा है वैसा ही रहेगा। इसे अनुच्छेदों से मिलाकर देखें और हाथ से सुधारें।', // to confirm
+  },
+  // translator: check
   'workspace.msg.verification_basis_missing': {
     en: '{paragraph} has no basis yet. Choose a basis for every paragraph of the facts and the affidavit, then try again.',
     hi: '{paragraph} का आधार अभी नहीं चुना गया है। तथ्यों और शपथपत्र के हर अनुच्छेद का आधार चुनें, फिर दोबारा कोशिश करें।', // to confirm

@@ -15,7 +15,7 @@ import { MARK_SPAN, markDigits, normaliseMarks } from './markText';
 import { leftoverPlaceholders, resolveExportRefs } from './exportRefs';
 import type { PlaceholderKind } from './exportRefs';
 import { definitionFor, noticeSubjectTextFor, printedSwornTexts, printsCauseTitle, printsListOfDates, requiredSectionsFor,
-  sectionAsksBasis, sectionHasText, swornVerificationScope, verificationPrints, verificationRefIdsFor, verificationRuleNeedsReview } from './buildDocument';
+  sectionAsksBasisIn, sectionHasText, swornVerificationScope, verificationPrints, verificationRefIdsFor, verificationRuleNeedsReview } from './buildDocument';
 import { resolveSlots } from './doctypeRegistry';
 import type { DocTypeDefinition } from './doctype';
 import { causeSideLabelsFor } from './causeLabels';
@@ -167,7 +167,7 @@ function swornWithoutBasis(m: MatterBodyV1, document: DocumentId): string[] {
   const context = new Set<SectionId>(printed.flatMap((section) => [...section.contextFrom]));
   const missing = (id: DocumentId, sections: readonly DocSectionDef[]): string[] => sections
     .filter((section) => (own.has(section.key) || context.has(section.key))
-      && sectionAsksBasis(id, section.key)
+      && sectionAsksBasisIn(m.sections, id, section.key)
       && (revisionInForce(m.sections[section.key])?.paragraphs.some((paragraph) => lacksBasis(m, paragraph)) ?? false))
     .map((section) => section.title);
   // The stay affidavit swears to the Facts of its petition. That section belongs to the parent document, whose card

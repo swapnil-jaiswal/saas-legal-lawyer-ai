@@ -302,7 +302,7 @@ describe('the sign-in itself', () => {
     const a = await ask(w, req({ token }))
     expect(a.status).toBe(200)
     expect(w.paid()).toBe(1)
-    expect(w.ledgerNs.ops).toEqual(['getUsage', 'claim', 'settle'])
+    expect(w.ledgerNs.ops).toEqual(['getUsage', 'getModelsRecord', 'claim', 'settle'])
   })
 
   it('no token, and an empty one, are 401 with no paid call', async () => {

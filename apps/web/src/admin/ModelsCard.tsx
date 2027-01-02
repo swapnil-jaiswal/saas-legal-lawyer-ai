@@ -1,22 +1,41 @@
 // Admin page: the AI models card. Presentational only and read-only: no button here changes anything. Every row
 // comes in through the parsed answer. A table on wide screens; at 360 px each row becomes a card as in LimitHits,
 // nothing scrolls sideways and long names wrap.
-import type { FC } from 'react';
+import type { FC, ReactNode } from 'react';
 import type { AdminModelsResponse } from '@arzi/core/limits';
-import { modelsRowsOf, otherModelsOf } from './modelsRows';
+import { modelsRowsOf, otherModelsOf, sourceLineOf, type ModelsRow } from './modelsRows';
+import type { ModelSwitchGroup, ModelSwitchLevel } from '../contractAdminLater';
 import './ModelsCard.css';
 
 export interface ModelsCardProps {
   answer: AdminModelsResponse;
+  /** M4c: the switch part for one row, or null when the build setting is off or the client lacks the calls. */
+  renderSwitch?: (row: ModelsRow, group: ModelSwitchGroup, level: ModelSwitchLevel) => ReactNode;
 }
+
+/** The switch group of a row, by its plain-words label (modelsRows' words, never the raw function name). */
+export const rowSwitchGroup = (label: string): ModelSwitchGroup => {
+  if (label === 'Find facts in papers') return 'facts';
+  if (label === 'Draft sections and other papers') return 'draft';
+  if (label === 'Change a section') return 'change';
+  if (label === 'Check a judgment supports the point') return 'support';
+  return 'read';
+};
+
+/** The level word of a row as the switch wire type writes it. */
+export const rowSwitchLevel = (level: string): ModelSwitchLevel => {
+  if (level === 'low' || level === 'medium' || level === 'high') return level;
+  return null;
+};
 
 /** The warning line for one answered name that differs from the version set here. */
 export const wrongVersionText = (name: string): string =>
   `The last answer came from ${name}, not from the version set here.`;
 
-export const ModelsCard: FC<ModelsCardProps> = ({ answer }) => {
+export const ModelsCard: FC<ModelsCardProps> = ({ answer, renderSwitch }) => {
   const rows = modelsRowsOf(answer);
   const others = otherModelsOf(answer);
+  const sourceLine = sourceLineOf(answer.source);
   return (
     <div className="admin-models">
       <table className="admin-models__table">
@@ -40,6 +59,9 @@ export const ModelsCard: FC<ModelsCardProps> = ({ answer }) => {
                 {row.warnings.map((name) => (
                   <span key={name} className="admin-models__warning">{wrongVersionText(name)}</span>
                 ))}
+                {renderSwitch !== undefined
+                  ? renderSwitch(row, rowSwitchGroup(row.label === '-' ? '' : row.label), rowSwitchLevel(row.level))
+                  : null}
               </th>
               <td data-label="Family">{row.family}</td>
               <td data-label="Version">{row.version}</td>
@@ -50,7 +72,9 @@ export const ModelsCard: FC<ModelsCardProps> = ({ answer }) => {
           ))}
         </tbody>
       </table>
-      <p className="admin-models__note">These settings come from the server&apos;s settings file.</p>
+      <p className={sourceLine.damaged ? 'admin-models__note admin-models__note--damaged' : 'admin-models__note'}>
+        {sourceLine.text}
+      </p>
       <p className="admin-models__month">Month: {answer.month}</p>
       {others.length > 0 ? (
         <div className="admin-models__others">

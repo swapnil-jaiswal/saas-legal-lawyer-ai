@@ -46,9 +46,16 @@ describe('parseAdminModelsResponse', () => {
       .toEqual({ ...ANSWER, rows: [], otherModels: [] });
   });
 
+  it('accepts an unknown source and keeps it readable', () => {
+    expect(parseAdminModelsResponse({ ...ANSWER, source: 'panel' }))
+      .toEqual({ ...ANSWER, source: 'panel' });
+    expect(parseAdminModelsResponse({ ...ANSWER, source: 'from_a_newer_server' }))
+      .toEqual({ ...ANSWER, source: 'from_a_newer_server' });
+  });
+
   it('refuses a damaged answer: a wrong shape at the top', () => {
     for (const bad of [
-      null, undefined, 1, 'x', true, [], {}, { ...ANSWER, source: 'settings' }, { ...ANSWER, source: null },
+      null, undefined, 1, 'x', true, [], {}, { ...ANSWER, source: null }, { ...ANSWER, source: '' },
       { ...ANSWER, month: 203001 }, { ...ANSWER, month: '' }, without('month'), without('source'),
       { ...ANSWER, rows: 'x' }, { ...ANSWER, rows: null }, { ...ANSWER, rows: {} }, without('rows'),
       { ...ANSWER, otherModels: 'x' }, { ...ANSWER, otherModels: null }, without('otherModels'),

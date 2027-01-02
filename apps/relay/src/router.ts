@@ -48,6 +48,8 @@ import { applyStoredShared } from './ledgerShared'
 import type { StoredSharedLimits } from '@arzi/core/apiAdminLimits'
 import type { LimitOverride } from '@arzi/core/apiAdminLater'
 import { handleAdminRoute, adminOperation } from './routes/admin'
+import { handleAdminModelsList } from './routes/adminModelsList'
+import { handleAdminModelsSwitch, modelsSwitchOn, modelsSwitchPath } from './routes/adminModelsSwitch'
 import { adminConfigured } from './admin/adminAuth'
 import { ADMIN_PREFIX } from '@arzi/core/apiAdmin'
 import { createAdminLaterLedger } from './ledgerAdminLater'
@@ -606,7 +608,11 @@ const route = async (req: Request, env: Env, deps: RouterDeps, state: RequestSta
     adminPath = null
   }
   const adminOp = adminPath === null ? null : adminOperation(adminPath)
-  if (adminOp !== null) {
+  // M3b: the AI versions check, its own admin route (same gate and admin on/off switch as the other admin paths).
+  const modelsListPath = adminPath === ADMIN_PREFIX + '/models-list'
+  // M4b: the three switch paths exist only with MODELS_SWITCH_ON; absent, they fall through like an unknown path.
+  const switchPath = adminPath !== null && modelsSwitchOn(env) ? modelsSwitchPath(adminPath) : null
+  if (adminOp !== null || modelsListPath || switchPath !== null) {
     // Fix AF1 (Opus L3): admin off is 404 for the preflight too, not only for the POST that follows it.
     // Fix AF4 (Opus N2, Fable M2): admin is on from the two secrets alone and this reads no KV, so a flood of
     // OPTIONS costs no KV operation.
@@ -617,7 +623,17 @@ const route = async (req: Request, env: Env, deps: RouterDeps, state: RequestSta
       return adminConfigured(env) ? preflight(cors) : errorResponse('not_found', MESSAGES.notFound, cors)
     }
     try {
-      return await handleAdminRoute(req, env, adminDeps(deps, env, cors, state), adminOp)
+      if (modelsListPath) {
+        return await handleAdminModelsList(req, env, {
+          ...adminDeps(deps, env, cors, state), fetchImpl: fetch,
+        } as unknown as Parameters<typeof handleAdminModelsList>[2])
+      }
+      if (switchPath !== null) {
+        return await handleAdminModelsSwitch(req, env, {
+          ...adminDeps(deps, env, cors, state), fetchImpl: fetch,
+        } as unknown as Parameters<typeof handleAdminModelsSwitch>[2], switchPath)
+      }
+      return await handleAdminRoute(req, env, adminDeps(deps, env, cors, state), adminOp as Parameters<typeof handleAdminRoute>[3])
     } catch {
       // Nothing of the admin route may answer with its own failure: fail closed, 404.
       return errorResponse('not_found', MESSAGES.notFound, cors)

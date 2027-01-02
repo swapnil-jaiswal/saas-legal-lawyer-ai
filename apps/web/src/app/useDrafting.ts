@@ -27,35 +27,28 @@ import type { DocDraftRequest, DocReviseRequest } from '@arzi/core/apiNext';
 import { V1_DOC_TYPES } from '@arzi/core/apiNext';
 import type { DocTypeDefinition, DocTypeId, SectionKey } from '@arzi/core/doctype';
 import type { CasePerson } from '@arzi/core/caseTypes';
-import { definitionFor, sectionRequiresFacts, verificationClauseByRule, verificationRulePromptVersion } from '@arzi/core/buildDocument';
+import { definitionFor, sectionRequiresFacts, verificationClauseByRule, verificationRuleNeedsReview,
+  verificationRulePromptVersion } from '@arzi/core/buildDocument';
 import { isNewPaperLayout } from '@arzi/core/paperLayout';
 import { readVerificationRuleSetting } from '../features/sections/verificationRuleSetting';
-import { docAnswerLines } from '@arzi/core/docAnswers';
-import { NOTICE_SECTION_NOTE } from '@arzi/core/doctypes/notices';
-import { noticeRequestParties, noticeSideWordAnswer, noticeSideWordsFor } from '@arzi/core/noticeSideWords';
-import { paperSideWordAnswer, paperSidesFor } from '@arzi/core/paperSideWords';
 import { readHindiLinesSetting } from './hindiLinesSetting';
-import { advocateRowsFor, rowWordsOwnedByApp } from '@arzi/core/appRowTitles';
-import { noteAppWrittenRow, outgoingNamesNotInRegister, requestFreeTexts, withOutgoingHidden, withRequestHidden } from '../drafting/docAnswerNames';
+import { buildDocRequest as buildDocRequestCore } from '@arzi/core/docRequest';
+import { outgoingNamesNotInRegister, requestFreeTexts, withOutgoingHidden, withRequestHidden } from '../drafting/docAnswerNames';
 import { findPossibleNamesIn } from '@arzi/core/possibleNames';
 import { guardLinkedRequest, withLeaveSkip } from '../drafting/caseGuardRequest';
 import { NAMES_FIRST } from '../drafting/runExtract';
 import { DRAFTED_MEANWHILE_REASON } from '../features/sections/staleReason';
 import type { NameGate } from './useNameQuestions';
 import { withDateFacts } from '@arzi/core/dateFacts';
-import { appendRevision, revisionInForce, toPromptMatter } from '@arzi/core/sections';
+import { appendRevision, revisionInForce } from '@arzi/core/sections';
 import { paragraphsEditedByAdvocate } from '@arzi/core/paragraphEdit';
-import { applySectionChangeVersion, usesSectionChanges } from './sectionChangesSwitch';
+import { applySectionChangeVersion } from './sectionChangesSwitch';
 import { draftAllOrder } from './draftAllOrder';
 import { IDLE_DRAFT_ALL, registerDraftAll, setDraftAll } from './draftAllStore';
 import type { DraftAllItem, DraftAllPhase, DraftAllView } from './draftAllStore';
 import { paragraphLabels } from '@arzi/core/paragraphLabels';
 import { paragraphPrints } from '@arzi/core/paragraphPrints';
-import { docLabels } from '@arzi/core/contextLabels';
 import { indiaDay } from '@arzi/core/indiaTime';
-import { contextLang, resolveContextText } from '@arzi/core/contextRefs';
-import { draftNumerals } from '@arzi/core/draftLanguage';
-import { basisOf } from '@arzi/core/oneBasis';
 import { useT, useUiLang } from '../i18n/language';
 import { previewMask, visibleNameParts } from '@arzi/core/masking';
 import { textOfBody } from '../drafting/bodyText';
@@ -106,6 +99,8 @@ const WAIT_FOR_SECTION = 'workspace.msg.wait_for_section';
 const WAIT_TO_SEND = 'workspace.msg.wait_to_send';
 // What came of a finished call, said in plain words: a reader who cannot see the panel that changed is told.
 const SECTION_DRAFTED = 'workspace.msg.section_drafted';
+// "Draft again" on a rule clause the advocate changed by hand keeps their words and says so, never "was drafted".
+const VERIFICATION_HAND_KEPT = 'workspace.msg.verification_hand_kept';
 const SECTION_DRAFTED_STALE = 'workspace.msg.section_drafted_stale';
 const SECTION_DRAFTED_CITATION_ONE = 'workspace.msg.section_drafted_citation_one';
 const SECTION_DRAFTED_CITATION_MANY = 'workspace.msg.section_drafted_citation_many';
@@ -545,17 +540,7 @@ const omittedReasons = (m: MatterBodyV1, text: DraftingOptions['passageText'],
   return out.length === 0 ? null : out;
 };
 
-/** One section of a document type after version 1, as a request carries it: its own key and its paragraphs. */
-type DocSection = DocDraftRequest['context'][number];
 type PassageText = (authorityId: string, passageId: string) => string | null;
-
-/** The current revision of one section, as the request carries it, or null while it has no text to carry. */
-const promptSectionOf = (m: MatterBodyV1, key: SectionKey): DocSection | null => {
-  const revision = revisionInForce(m.sections[key]);
-  if (revision === null) return null;
-  return { sectionId: key, paragraphs: revision.paragraphs.map((p) =>
-    ({ id: p.id, text: p.text, factIds: [...p.factIds], basis: basisOf(m, p) })) };
-};
 
 /** Fetched passage text is the only authority text that travels, exactly as the version 1 builder decides it. */
 const authoritiesFor = (m: MatterBodyV1, passageText: PassageText): PromptAuthority[] =>
@@ -568,91 +553,13 @@ const authoritiesFor = (m: MatterBodyV1, passageText: PassageText): PromptAuthor
   });
 
 /**
- * The request of one section of a document type after version 1 (apiNext.ts): the type's own id, the section's own
- * key, the sections its definition allows as context and the same prompt matter and fetched authorities the version 1
- * builder sends. No request of a version 1 type goes through here, so a version 1 body stays byte for byte as it was.
- * A sworn section of such a type keeps the version 1 rule: it is never built without a basis for every paragraph.
+ * The request of one section of a document type after version 1, built by the core builder in docRequest.ts (so a
+ * script outside the browser builds the same request). This wrapper only reads the Hindi-lines setting.
  */
 export const buildDocRequest = (i: { matter: MatterBodyV1; matterId: string; docType: DocTypeId;
   sectionId: SectionKey; instruction: string | null; requestId: string; passageText: PassageText; today?: string;
-}): DocDraftRequest | DocReviseRequest => {
-  const definition: DocTypeDefinition | null = definitionFor(i.docType);
-  if (definition === null) throw new Error(`unknown document type: ${i.docType}`);
-  const section = definition.sections.find((entry) => entry.key === i.sectionId);
-  if (section === undefined) throw new Error(`unknown section: ${i.sectionId}`);
-  const context = section.contextFrom.flatMap((key) => {
-    const carried = promptSectionOf(i.matter, key);
-    return carried === null ? [] : [carried];
-  });
-  const current = promptSectionOf(i.matter, i.sectionId);
-  const adopted = section.key === 'verification'
-    // The context paragraphs already carry the basis basisOf resolved for them; null there is no basis and must not
-    // inherit the draft-wide choice a second time.
-    ? context.flatMap((c) => c.paragraphs.filter((p) => p.basis === null && paragraphPrints(p))
-      .map((p) => `${c.sectionId}/${p.id}`))
-    : [];
-  const own = section.sworn
-    ? (current?.paragraphs ?? []).filter((p) => p.factIds.length === 0 && p.basis === null && paragraphPrints(p))
-      .map((p) => `${i.sectionId}/${p.id}`)
-    : [];
-  if (adopted.length + own.length > 0) {
-    throw new Error(`a sworn section needs a basis for every paragraph: ${[...adopted, ...own].join(', ')}`);
-  }
-  const prompt = toPromptMatter(withDateFacts(i.matter, definition));
-  // A notice leaves the sender and reaches the addressee: its request names the parties sender and addressee and
-  // carries the one fixed line that says how the notice names the two sides. The advocate's own words and every
-  // document's text go to the model exactly as they stand. A paper whose title prints its own side words adds one
-  // fixed row below; every paper without its own side words keeps the version 1 request bytes.
-  const notice = definition.family === 'notice';
-  const words = notice ? noticeSideWordsFor(i.matter, definition.id) : null;
-  const matterPrompt = words === null ? prompt
-    : { ...prompt, parties: noticeRequestParties(prompt.parties) as typeof prompt.parties };
-  // The document-type answers go in as question and answer lines, the same way the advocate's own answers do.
-  const newLayout = isNewPaperLayout(i.matter);
-  const appRow = <T extends { question: string; answer: string }>(row: T, owned = rowWordsOwnedByApp(row)): T =>
-    newLayout && owned ? noteAppWrittenRow(row) : row;
-  const printedRow = { question: newLayout ? 'What the app prints in this notice' : 'Note for this section',
-    answer: newLayout
-      ? 'The app itself prints the way of sending, the date, the addressee with the address, the salutation, '
-        + 'the opening sentence that says for whom this notice is sent, and the signature block. Do not write any of '
-        + 'these again in this section.'
-      : NOTICE_SECTION_NOTE };
-  const hindiLines = readHindiLinesSetting().enabled;
-  const paperSideRow = notice ? null : paperSideWordAnswer(definition, i.matter, { hindiLines });
-  // The plain words of the same sides go as matter.paperSides, in the title's language with the same Hindi-lines
-  // setting the printer gets. Only for a paper that carries the row above: where the title prints Petitioner and
-  // Respondent the request stays as it was, so the instructions name the sides alone. Never for an old draft.
-  const paperSides = paperSideRow === null ? null : paperSidesFor(definition, i.matter, { hindiLines });
-  const appRows: { question: string; answer: string }[] = [];
-  if (words !== null) appRows.push(appRow(noticeSideWordAnswer(words, definition.id, newLayout)));
-  if (paperSideRow !== null) appRows.push(appRow(paperSideRow));
-  if (notice) appRows.push(appRow(printedRow, true));
-  // An advocate row titled like one of the app's own rows goes out with the advocate prefix in a new draft only, and
-  // only when this very request inserts an app row of that title.
-  const advocateRows = advocateRowsFor(i.matter,
-    [...matterPrompt.answers, ...docAnswerLines(definition, i.matter.docAnswers, newLayout)],
-    appRows.map((row) => row.question));
-  const answers = [...advocateRows, ...appRows];
-  // A paragraph reference in the context text reads as the number the paper prints, never as the stored mark.
-  const labels = docLabels(i.matter, i.docType);
-  const lang = contextLang(i.matter);
-  const numerals = draftNumerals(i.matter);
-  const resolvedContext = context.map((c) => ({ ...c, paragraphs: c.paragraphs.map((p) => ({
-    ...p, text: resolveContextText(p.text, labels, lang, numerals),
-  })) }));
-  const base: DocDraftRequest = { task: 'draft_section', matterId: i.matterId, requestId: i.requestId,
-    docType: i.docType, sectionId: i.sectionId, context: resolvedContext,
-    matter: { ...matterPrompt, answers, ...(paperSides === null ? {} : { paperSides }) },
-    authorities: authoritiesFor(i.matter, i.passageText), today: i.today ?? indiaDay(Date.now()) }
-  // A Hindi draft asks for the text in Hindi; an English one carries no language field at all, so its body is as it was.
-  if (i.matter.draftLanguage === 'hi') base.language = 'hi';
-  // A revision needs both an instruction and a current draft to revise; otherwise this is a fresh draft.
-  if (i.instruction === null || current === null) return base;
-  // Piece C2: a NEW draft in a browser with the switch on asks for changed paragraphs by id (version 2). An old
-  // draft (no paperLayout 2), or a browser without the switch, sends the same bytes as before.
-  return { ...base, task: 'revise_section', current, instruction: i.instruction,
-    ...(usesSectionChanges(i.matter) ? { reviseVersion: 2 as const } : {}) };
-};
+}): DocDraftRequest | DocReviseRequest =>
+  buildDocRequestCore({ ...i, hindiLines: readHindiLinesSetting().enabled });
 
 export const useDrafting = (o: DraftingOptions): Drafting => {
   // Every answer this hook gives is a catalogue line, read in the interface language the workspace is showing.
@@ -914,7 +821,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     }
     const buildFrom = (m: MatterBodyV1): ReturnType<typeof verificationClauseByRule> => {
       const labels = paragraphLabels(m, 'petition', template?.numbering);
-      return verificationClauseByRule(m, definition, (_key, p) => labels.get(p.id) ?? null);
+      return verificationClauseByRule(m, definition, (_key, p) => labels.get(p.id) ?? null,
+        { language: m.draftLanguage === 'hi' ? 'hi' : 'en', hindiLines: readHindiLinesSetting().enabled });
     };
     const built = buildFrom(latest.current);
     if (built.missing.length > 0) {
@@ -928,6 +836,20 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       return;
     }
     const line = lineOf();
+    // A clause the advocate edited by hand (marked as theirs, or a rule-stamped clause whose words are no longer
+    // the rule's while its source stands as it was) is never overwritten quietly. A clause of the rule whose source
+    // changed since is written anew: other words are then expected.
+    const handEditedIn = (current: MatterBodyV1, clause: string): boolean => {
+      const inForce = revisionInForce(current.sections[sectionId]);
+      if (inForce === null) return false;
+      const printed = inForce.paragraphs.filter(paragraphPrints);
+      const unchanged = printed.length === 1 && printed[0]?.text === clause;
+      const ruleTagged = inForce.promptVersion !== null && inForce.promptVersion !== undefined
+        && inForce.promptVersion.startsWith('rule-verification:v1:');
+      return paragraphsEditedByAdvocate(inForce.paragraphs)
+        || (ruleTagged && !unchanged && !verificationRuleNeedsReview(current, definition));
+    };
+    let keptHand = built.clause !== null && handEditedIn(latest.current, built.clause);
     const change = (current: MatterBodyV1): MatterBodyV1 => {
       // Rebuilt against the matter actually being written, not the one read before the line was opened.
       const fresh = buildFrom(current);
@@ -935,8 +857,19 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       const clause = fresh.clause;
       const inForce = revisionInForce(current.sections[sectionId]);
       const printed = inForce === null ? [] : inForce.paragraphs.filter(paragraphPrints);
-      if (printed.length === 1 && printed[0]?.text === clause) return current;
-      return appendRevision(current, sectionId, [{ id: deps.newId(), text: clause, factIds: [], basis: null }],
+      const unchanged = printed.length === 1 && printed[0]?.text === clause;
+      if (handEditedIn(current, clause)) {
+        keptHand = true;
+        return current;
+      }
+      keptHand = false;
+      // Nothing to write while the words and the source state stand as the rule left them. A flagged or stale
+      // revision is written again as a new revision, even when its words are the same, so the review can close.
+      if (unchanged && !verificationRuleNeedsReview(current, definition)
+        && current.sections[sectionId]?.status !== 'stale') return current;
+      // A fresh revision of the same words keeps the basis the advocate chose for the clause.
+      return appendRevision(current, sectionId, [{ id: deps.newId(), text: clause, factIds: [],
+        basis: printed[0]?.basis ?? null }],
         { instruction: null, model: null, promptVersion: verificationRulePromptVersion(current, definition),
           at: deps.now() });
     };
@@ -952,7 +885,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     } else {
       publishSectionSuccess(matterId);
       setStatusSurface('sections');
-      setStatus(t(SECTION_DRAFTED));
+      setStatus(t(keptHand ? VERIFICATION_HAND_KEPT : SECTION_DRAFTED));
     }
   }, [clearStatus, deps, editLine, lineOf, matterId, t, template]);
 
@@ -1025,11 +958,17 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   }, [preview, showPreview, instructions]);
 
   const cancelPreview = useCallback((): void => {
+    // A closed preview of a paused run leaves the run paused: Go on carries it on, and nothing goes on by itself.
+    // Closing another section's preview leaves the paused section as it was.
+    if (preview === null || preview.sectionId === pausedFor.current) {
+      pausedFor.current = null;
+      pausedRebuild.current = null;
+    }
     setPreview(null);
     setPreviewStale(false);
     setError(null);
     clearStatus();
-  }, [clearStatus]);
+  }, [clearStatus, preview]);
 
   // The clock is read on each tick, not counted by one long timer: timers stand still while a laptop sleeps.
   const [waitedLong, setWaitedLong] = useState(false);
@@ -1292,7 +1231,18 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setError(t(PREVIEW_OUT_OF_DATE));
       return;
     }
-    await sendPreview(sending, false);
+    // The section a paused Draft all run opened: once the advocate's own send of it has landed, the run goes on.
+    // Cancel while it is on its way detaches it from the run: its answer is still saved, and the run does not go on.
+    const pausedRun = pausedFor.current === sending.sectionId && batchRef.current?.phase === 'paused'
+      ? batchRef.current : null;
+    const ownSend = pausedRun === null ? null : { batch: pausedRun, sectionId: sending.sectionId, cancelled: false };
+    ownSendRef.current = ownSend;
+    const outcome = await sendPreview(sending, false, ownSend !== null ? (next) => { latest.current = next; } : undefined);
+    if (ownSendRef.current === ownSend) ownSendRef.current = null;
+    if (ownSend !== null && outcome === 'ok' && !ownSend.cancelled && batchRef.current === pausedRun
+      && pausedFor.current === sending.sectionId) {
+      goOnAfterOwnSendRef.current(sending.sectionId, sending.request);
+    }
   }, [preview, previewStale, sendPreview, deps, core, instructionMoved, requestOf, chosenDocType, t, clearStatus,
     people, caseBlockedMessage, applyGuardedMatter, showPreview]);
   confirmSendRef.current = confirmSend;
@@ -1315,13 +1265,33 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     ticks: Map<ModelSectionId, string>;
     judgmentsAsked?: boolean;
     askJudgments?: boolean;
+    /** Possible names, lower case, the advocate already passed in a paused section's preview and sent as they stood:
+     *  the same word in a later section is no new question. */
+    passedNames?: ReadonlySet<string>;
   }
   const batchRef = useRef<BatchState | null>(null);
   const batchStop = useRef(false);
+  // The paused section's own send while it is on its way, and whether Cancel detached it from the run.
+  const ownSendRef = useRef<{ batch: BatchState; sectionId: ModelSectionId; cancelled: boolean } | null>(null);
   // True while this hook is mounted and its registration live: a closed draft's late answer never writes the panel.
   const live = useRef(true);
   // The revision and text of each context section as the run itself wrote it, so a later edit stops the next send.
   const runWrote = useRef<Map<ModelSectionId, { rev: number; text: string }> | null>(null);
+  // The document on the tab Draft all was pressed on: the plan takes that document's sections (the stay tab, the
+  // stay's own). Null plans from the draft's own type, as before.
+  const batchDocument = useRef<DocumentId | null>(null);
+  // The section whose preview a paused run opened: the advocate's own Confirm and send of it lets the run go on.
+  const pausedFor = useRef<ModelSectionId | null>(null);
+  // That preview was built from the matter the run last wrote, not yet the screen's own copy of it: made again once,
+  // from the screen's copy, when that copy holds the run's words (the effect after Go on below).
+  const pausedRebuild = useRef<{ sectionId: ModelSectionId; runCopy: MatterBodyV1 } | null>(null);
+  const goOnAfterOwnSendRef = useRef<(sectionId: ModelSectionId, request: unknown) => void>(() => undefined);
+  // A run paused by a question opens the section's own preview. Nothing is sent by it: only the advocate's Confirm.
+  const openPausedPreview = useCallback((sectionId: ModelSectionId): void => {
+    pausedFor.current = sectionId;
+    pausedRebuild.current = { sectionId, runCopy: latest.current };
+    showPreviewRef.current(sectionId, null);
+  }, []);
   const wordsNowOf = (m: MatterBodyV1, sectionId: ModelSectionId): { rev: number; text: string } | null => {
     const revision = revisionInForce(m.sections[sectionId]);
     if (revision === null) return null;
@@ -1436,7 +1406,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   }, [t, titleInLang]);
 
   const openBatchPreview = useCallback((restrict?: readonly ModelSectionId[]): void => {
-    if (running.current) {
+    // A cancelled paused send still on its way does not hold the plan of a new run.
+    if (running.current && !(ownSendRef.current?.cancelled === true && batchRef.current === null)) {
       setError(extractingRef.current ? t(WAIT_FOR_EXTRACTION) : t(WAIT_TO_SEND));
       return;
     }
@@ -1451,7 +1422,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     setError(null);
     const m = latest.current;
     const typeOfDraft = chosenDocType ?? m.docTypeId;
-    const definition = definitionFor(typeOfDraft ?? 'petition');
+    // The plan follows the tab Draft all was pressed on; each request is still built as the single sheet builds it.
+    const definition = definitionFor(batchDocument.current ?? typeOfDraft ?? 'petition');
     if (definition === null) return;
     // The record of each context section is taken here, from the matter the listed bodies are built from.
     const seeded = new Map<ModelSectionId, { rev: number; text: string }>();
@@ -1495,9 +1467,12 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       judgmentsAsked: batchRef.current?.judgmentsAsked });
   }, [buildBatchOne, chosenDocType, clearStatus, deps, noteOf, papersHold, publishBatch, t, titleInLang, warningsOf]);
 
-  const startDraftAll = useCallback((): void => {
+  const startDraftAll = useCallback((document?: DocumentId): void => {
     batchStop.current = false;
     runWrote.current = null;
+    batchDocument.current = document ?? null;
+    pausedFor.current = null;
+    pausedRebuild.current = null;
     if (batchRef.current !== null) batchRef.current = null;
     openBatchPreview();
   }, [openBatchPreview]);
@@ -1555,7 +1530,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       if (!built.ok) {
         if (built.kind === 'open' || built.kind === 'added') {
           stopWith(t('sections.draft_all.names'), true, 'paused');
-          showPreviewRef.current(sectionId, null);
+          openPausedPreview(sectionId);
         } else {
           setError(built.message);
           stopWith(built.message, true, 'stopped');
@@ -1568,20 +1543,20 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
         const had = new Set(possibleNamesOf(latest.current, runDefinition, null, listed.request)
           .map((one) => one.toLowerCase()));
         const fresh = possibleNamesOf(latest.current, runDefinition, null, built.preview.request)
-          .filter((one) => !had.has(one.toLowerCase()));
+          .filter((one) => !had.has(one.toLowerCase()) && b.passedNames?.has(one.toLowerCase()) !== true);
         if (fresh.length > 0) {
           running.current = false;
           setBusy(null);
           publishBatch({ ...b, phase: 'paused', current: null, done,
             message: t('sections.draft_all.possible_name', { names: fresh.join(', ') }), canGoOn: true,
             askJudgments: false });
-          showPreviewRef.current(sectionId, null);
+          openPausedPreview(sectionId);
           return;
         }
       }
       if (listed === undefined || !sameBatchBody(built.preview.json, listed.json)) {
         const typeNow = chosenDocType ?? latest.current.docTypeId;
-        const defNow = definitionFor(typeNow ?? 'petition');
+        const defNow = definitionFor(batchDocument.current ?? typeNow ?? 'petition');
         const contextKeys = defNow?.sections.find((one) => one.key === sectionId)?.contextFrom ?? [];
         // A context section is edited when its words now differ from what the run last recorded for it; no record
         // means it was empty at the preview, so words there now were typed since.
@@ -1609,7 +1584,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
             : warningsOf(latest.current, JSON.stringify({ context: added }));
           if (addedWarnings.some((one) => !emptyWarnings.includes(one))) {
             stopWith(t('sections.draft_all.check_note'), true, 'paused');
-            showPreviewRef.current(sectionId, null);
+            openPausedPreview(sectionId);
             return;
           }
           if (!newWarning && tickedListed) {
@@ -1627,13 +1602,13 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
             // A warning the listed request did not have: the check_note gate below pauses before sending.
           } else {
             stopWith(t('sections.draft_all.context_new'), true, 'paused');
-            showPreviewRef.current(sectionId, null);
+            openPausedPreview(sectionId);
             return;
           }
         } else {
           b.ticks = new Map();
           stopWith(t('sections.draft_all.changed'), true, 'paused');
-          showPreviewRef.current(sectionId, null);
+          openPausedPreview(sectionId);
           return;
         }
       }
@@ -1641,7 +1616,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
         && warningsOf(latest.current, built.preview.json).length > 0
         && b.ticks.get(sectionId) !== batchBodyKey(built.preview.json)) {
         stopWith(t('sections.draft_all.check_note'), true, 'paused');
-        showPreviewRef.current(sectionId, null);
+        openPausedPreview(sectionId);
         return;
       }
       sent.add(sectionId);
@@ -1663,7 +1638,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     running.current = false;
     publishBatch({ ...b, phase: 'done', current: null, done, message: t('sections.draft_all.done'), canGoOn: false,
       askJudgments: false });
-  }, [buildBatchOne, chosenDocType, deps, papersHold, passageText, possibleNamesOf, publishBatch,
+  }, [buildBatchOne, chosenDocType, deps, openPausedPreview, papersHold, passageText, possibleNamesOf, publishBatch,
     sendPreview, stopped, t, warningsOf]);
 
   const addJudgmentsDraftAll = useCallback((): void => {
@@ -1683,7 +1658,11 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
 
   const confirmDraftAll = useCallback((): void => {
     const b = batchRef.current;
-    if (b === null || b.phase !== 'preview' || running.current) return;
+    if (b === null || b.phase !== 'preview') return;
+    if (running.current) {
+      setError(extractingRef.current ? t(WAIT_FOR_EXTRACTION) : t(WAIT_TO_SEND));
+      return;
+    }
     if (b.items.some((item) => item.check && b.ticks.get(item.sectionId) !== batchBodyKey(item.json))) return;
     const held = papersHold();
     if (held !== null) { setError(held); return; }
@@ -1714,6 +1693,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   const goOnDraftAll = useCallback((): void => {
     const b = batchRef.current;
     if (b === null || running.current) return;
+    pausedFor.current = null;
+    pausedRebuild.current = null;
     const remaining = b.order.filter((id) => !b.sent.has(id) && !hasWordsNow(latest.current, id));
     if (remaining.length === 0) {
       publishBatch({ ...b, phase: 'done', message: t('sections.draft_all.done'), canGoOn: false });
@@ -1722,9 +1703,63 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     openBatchPreview(remaining);
   }, [openBatchPreview, publishBatch, t]);
 
+  // The advocate sent the paused section from its own preview: it counts as done in the run, its words are the run's
+  // own from now on, and the run goes on with the sections left. A later question pauses it again.
+  const goOnAfterOwnSend = useCallback((sectionId: ModelSectionId, request: unknown): void => {
+    pausedFor.current = null;
+    pausedRebuild.current = null;
+    const b = batchRef.current;
+    if (b === null || b.phase !== 'paused' || running.current || !live.current || stopped() || batchStop.current) return;
+    if (!hasWordsNow(latest.current, sectionId)) return;
+    b.sent.add(sectionId);
+    const wrote = wordsNowOf(latest.current, sectionId);
+    if (wrote !== null) {
+      if (runWrote.current === null) runWrote.current = new Map();
+      runWrote.current.set(sectionId, wrote);
+    }
+    const remaining = b.order.filter((id) => !b.sent.has(id) && !hasWordsNow(latest.current, id));
+    // The possible names the advocate saw in that preview and sent as they stood are answered for the rest of the run.
+    const runDefinition = definitionFor(chosenDocType ?? latest.current.docTypeId ?? 'petition');
+    const passedNames = new Set([...(b.passedNames ?? []),
+      ...possibleNamesOf(latest.current, runDefinition, null, request).map((one) => one.toLowerCase())]);
+    void runBatch({ ...b, done: b.done + 1, passedNames }, remaining);
+  }, [chosenDocType, possibleNamesOf, runBatch, stopped]);
+  goOnAfterOwnSendRef.current = goOnAfterOwnSend;
+
+  // The preview a paused run opened was built from the matter the run last wrote. When the screen hands back its own
+  // copy holding the same words of the sections the run sent, the preview is made once more from that copy, as a fresh
+  // preview would be, so it is not out of date. Only once: a later change (a fact, say) ends it as any preview ends.
+  useEffect(() => {
+    const paused = pausedRebuild.current;
+    if (paused === null || running.current) return;
+    // Nothing to make again: the run no longer waits, the preview shown is not the one the pause opened (closed,
+    // or another preview), or it is already made from the screen's own matter.
+    if (batchRef.current?.phase !== 'paused' || preview === null || preview.sectionId !== paused.sectionId
+      || preview.basedOn !== paused.runCopy || matter === paused.runCopy) {
+      pausedRebuild.current = null;
+      return;
+    }
+    // Made again only from a screen copy that holds the run's matter word for word in every part the run's copy has:
+    // any difference there (a fact, a party, a section typed meanwhile) leaves the preview out of date, as any preview
+    // is. A part only the screen's copy has (the court the workspace fills in from the settings) is what a fresh
+    // preview would carry too.
+    const screen = matter as unknown as Readonly<Record<string, unknown>>;
+    const run = paused.runCopy as unknown as Readonly<Record<string, unknown>>;
+    const holdsRun = Object.keys(run).every((key) => JSON.stringify(screen[key]) === JSON.stringify(run[key]));
+    if (!holdsRun) return;
+    pausedRebuild.current = null;
+    showPreview(paused.sectionId, null);
+  }, [matter, preview, showPreview]);
+
   const cancelDraftAll = useCallback((): void => {
     batchStop.current = true;
-    if (!running.current) {
+    if (ownSendRef.current !== null) ownSendRef.current.cancelled = true;
+    pausedFor.current = null;
+    pausedRebuild.current = null;
+    // Cancel during the pause closes the run and the panel, even while the paused section's own send is on its way.
+    // A cancelled send still on its way is detached from the plan opened after it, so Cancel closes that plan too.
+    const detachedSend = ownSendRef.current?.cancelled === true && ownSendRef.current.batch !== batchRef.current;
+    if (!running.current || batchRef.current?.phase === 'paused' || detachedSend) {
       batchRef.current = null;
       setDraftAll(IDLE_DRAFT_ALL);
     }
@@ -1747,7 +1782,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   useEffect(() => {
     live.current = true;
     const off = registerDraftAll({
-      start: () => draftAllControlRef.current.start(),
+      start: (document) => draftAllControlRef.current.start(document),
       stop: () => draftAllControlRef.current.stop(),
       goOn: () => draftAllControlRef.current.goOn(),
       cancel: () => draftAllControlRef.current.cancel(),

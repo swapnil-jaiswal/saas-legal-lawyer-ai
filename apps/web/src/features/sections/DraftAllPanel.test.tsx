@@ -33,6 +33,15 @@ describe('DraftAllPanel', () => {
     expect(screen.getByRole('button', { name: 'Confirm and send all' })).toBeInTheDocument();
   });
 
+  it.each(['en', 'hi'] as const)('says why nothing will be drafted instead of a count of 0 (%s)', (lang) => {
+    setDraftAll({ ...IDLE_DRAFT_ALL, phase: 'idle', total: 0, done: 0, items: [],
+      message: lang === 'hi' ? 'हर खंड में पहले से शब्द हैं।' : 'Every section already has words.' });
+    render(<UiLangProvider value={lang}><DraftAllPanel /></UiLangProvider>);
+    expect(screen.queryByText(/^0 /u)).not.toBeInTheDocument();
+    expect(screen.getByText(lang === 'hi' ? 'हर खंड में पहले से शब्द हैं।' : 'Every section already has words.'))
+      .toBeInTheDocument();
+  });
+
   it('says plainly that later sections also carry text drafted earlier and marked passages', () => {
     setDraftAll({ ...IDLE_DRAFT_ALL, phase: 'preview', total: 1, done: 0, items: [
       { sectionId: 'facts', title: 'Facts', json: '{"sectionId":"facts"}', note: null, check: false, warnings: [], ticked: false },

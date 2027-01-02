@@ -30,6 +30,9 @@ import type { Env } from '../env'
 import { parseModelConfig } from '../config'
 import { largestCallMicroUsdOf } from '../largestCall'
 import type { PromptOutputLimit } from '../largestCall'
+import { withModelsRecord } from '../modelsRecord'
+import { readModelsRecordFrom } from '../ledgerDo'
+import { readRecord } from './laidModels'
 import { adminModelsOf } from '../adminModels'
 import type { AdminModelsPrompt } from '../adminModels'
 import type { FnSpendRow } from '../ledgerFunctionSpend'
@@ -250,15 +253,27 @@ async function largestCallOf(env: Env): Promise<number | null> {
   } catch {
     prices = null
   }
-  const promptLimits = await promptOutputLimitsOf(env.ARZI_PROMPTS)
+  const legacyConfig = parseModelConfig(env.MODEL_CONFIG_JSON)
+  const baseModels = parseModelsConfig(env.MODELS_JSON)
+  // The stored record text is read beside the prompt limits with the same neutral line as the routes.
+  const [promptLimits, raw] = await Promise.all([
+    promptOutputLimitsOf(env.ARZI_PROMPTS),
+    readRecord({ getModelsRecord: () => readModelsRecordFrom(env.USAGE_LEDGER) }),
+  ])
   // An incomplete prompt read leaves the highest output limit unknown, so claim no figure rather than a low one.
   if (promptLimits === null) return null
-  return largestCallMicroUsdOf({
-    prices,
-    config: parseModelConfig(env.MODEL_CONFIG_JSON),
-    models: parseModelsConfig(env.MODELS_JSON),
-    promptLimits,
-  })
+  const laid = withModelsRecord(baseModels, prices, raw, legacyConfig)
+  if (baseModels !== null) {
+    return largestCallMicroUsdOf({ prices: laid.prices, config: null, models: laid.models, promptLimits })
+  }
+  const base = largestCallMicroUsdOf({ prices, config: legacyConfig, models: null, promptLimits })
+  // With a good record beside the legacy settings, covered tasks run on the record's models and prices (and the
+  // dearest group price that applies), the others on the legacy path: both are bounded and the higher is kept.
+  if (laid.models === null) return base
+  const withRecord = largestCallMicroUsdOf({ prices: laid.prices, config: legacyConfig, models: laid.models, promptLimits })
+  if (base === null) return withRecord
+  if (withRecord === null) return base
+  return Math.max(base, withRecord)
 }
 
 /** The override object as stored: only the four per-account fields, each a non-negative safe integer. */
@@ -457,11 +472,18 @@ export async function handleAdminLater(
   if (parsed.path === 'models') {
     const month = monthKey(new Date(nowMs))
     let rows: FnSpendRow[] | null
+    let modelsRecord: string | null
     try {
       const answer = await ledger.read(session, nowMs, { view: 'models', month })
       if (!answer.ok) return refused(answer.reason)
       await mirrorPinOnce(answer as unknown as { pinnedNow?: boolean }, deps.kv, session)
-      rows = (answer.value as ModelsRead).rows
+      const value = answer.value as ModelsRead
+      rows = value.rows
+      // The stored record text comes with the models read; an older ledger without the field gets the same
+      // readRecord as the routes (one neutral line when the read fails). A failed read is the settings file.
+      modelsRecord = value.modelsRecord === undefined
+        ? await readRecord({ getModelsRecord: () => readModelsRecordFrom(env.USAGE_LEDGER) })
+        : value.modelsRecord
     } catch {
       return fail('upstream_unavailable', MESSAGES.upstream)
     }
@@ -485,6 +507,7 @@ export async function handleAdminLater(
       prices,
       keys: { ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY, OPENAI_API_KEY: env.OPENAI_API_KEY },
       rows,
+      modelsRecord,
     })
     return deps.respond(200, answer)
   }

@@ -6,7 +6,7 @@
 import type { BuildCaseDocumentFn } from './signatures45';
 import type { DocBlock, DocCell, DocParagraph, DocRun, DocSection, DocTable, ExportWarning } from './document';
 import type { CourtTemplateV1, EmphasisUse, IndexColumnKey, TableColumnSpec } from './courtFormat';
-import type { ChronologyEntry, DocumentId, MatterBodyV1, Paragraph, SectionId, SectionRevision } from './matter';
+import type { ChronologyEntry, DocumentId, MatterBodyV1, Paragraph, SectionDraft, SectionId, SectionRevision } from './matter';
 import type { CitationConfirmation } from './citations';
 import type { CitationRender, IndexPlan, IndexRow, StandardPartId } from './export';
 import type { DocSectionDef, DocTypeDefinition, ResolvedSlot, SectionKey } from './doctype';
@@ -74,6 +74,24 @@ export const sectionAsksBasis = (document: DocumentId, sectionId: string): boole
   if (section.sworn) return true;
   return definition.sections.some((one) => one.source === 'model' && one.sworn && one.contextFrom.includes(sectionId));
 };
+
+// C1: the petition's verification written by rule states no fact of its own (it only names the paragraphs it swears
+// to and their bases), so it asks no basis: its revision in force carries the rule's prompt version and no paragraph
+// the advocate changed by hand. A clause changed by hand asks its basis as any sworn paragraph does; an undo of that
+// change makes it the rule's clause again.
+export const verificationWrittenByRule = (sections: { readonly [key: string]: SectionDraft | undefined },
+  document: DocumentId, sectionId: string): boolean => {
+  if (document !== 'petition' || sectionId !== 'verification') return false;
+  const current = revisionInForce(sections.verification);
+  return current !== null && (current.promptVersion ?? '').startsWith('rule-verification:')
+    && !current.paragraphs.some((paragraph) => paragraph.editedBy === 'advocate');
+};
+
+// Whether this section of this draft asks a basis: the document type's answer (sectionAsksBasis), less the
+// petition's verification written by rule.
+export const sectionAsksBasisIn = (sections: { readonly [key: string]: SectionDraft | undefined },
+  document: DocumentId, sectionId: string): boolean =>
+  sectionAsksBasis(document, sectionId) && !verificationWrittenByRule(sections, document, sectionId);
 
 // The sworn texts of this document type that read a section on oath, by title: the section itself when it is sworn,
 // else the sworn model sections that name it in contextFrom. The card names them in its hint.
@@ -197,6 +215,8 @@ export const closingVerificationClause = (m: MatterBodyV1, definition: DocTypeDe
 export interface VerificationRuleResult { clause: string | null; missing: string[] }
 
 export const verificationRuleScope = (definition: DocTypeDefinition): SectionKey[] => {
+  // Only the petition's verification is written by rule; every other paper keeps its own verification.
+  if (definition.id !== 'petition') return [];
   const verification = definition.sections.find((section) => section.key === 'verification');
   if (verification === undefined) return [];
   return verification.contextFrom.filter((key) => !BASIS_EXEMPT_SECTIONS.includes(key)
@@ -232,7 +252,9 @@ export const verificationRuleNeedsReview = (m: MatterBodyV1, definition: DocType
 };
 
 export const verificationClauseByRule = (m: MatterBodyV1, definition: DocTypeDefinition,
-  labelOf: (key: SectionKey, paragraph: Paragraph, position: number) => string | null): VerificationRuleResult => {
+  labelOf: (key: SectionKey, paragraph: Paragraph, position: number) => string | null,
+  options: { language?: 'en' | 'hi'; hindiLines?: boolean } = {}): VerificationRuleResult => {
+  const hindi = options.language === 'hi' && options.hindiLines === true;
   const scope = verificationRuleScope(definition);
   const missing: string[] = [];
   const parts: VerificationClausePart[] = [];
@@ -255,12 +277,16 @@ export const verificationClauseByRule = (m: MatterBodyV1, definition: DocTypeDef
       }
       seen.add(`${title}|${label}`);
     });
-    parts.push({ paragraphs: revision.paragraphs, oneBasis: m.oneBasis, group, qualifier: ` of the ${title.toLowerCase()}`,
+    // A Hindi clause names the section before the paragraph ("तथ्यों के प्रस्तर 1 के कथन"); English after it.
+    const qualifier = hindi
+      ? `${hindiFixedLine(`verification.of_the_${key}`, { language: 'hi', hindiLines: true })} `
+      : ` of the ${title.toLowerCase()}`;
+    parts.push({ paragraphs: revision.paragraphs, oneBasis: m.oneBasis, group, qualifier,
       labelOf: (paragraph, position) => labelOf(key, paragraph, position) });
   });
   if (missing.length > 0) return { clause: null, missing };
   if (!labelsOk || parts.length === 0) return { clause: null, missing: [] };
-  return { clause: affidavitVerificationClauseOf(parts), missing: [] };
+  return { clause: affidavitVerificationClauseOf(parts, options), missing: [] };
 };
 
 export const verificationPrints = (m: MatterBodyV1, definition: DocTypeDefinition,

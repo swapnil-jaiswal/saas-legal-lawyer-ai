@@ -12,9 +12,9 @@ import type {
   AdminSetLimitRequest, AdminSetLimitResponse, SharedLimitName,
 } from '@arzi/core/apiAdminLimits';
 import type {
-  AdminCloseRequest, AdminCloseResponse, AdminModelsResponse, AdminRenewRequest, AdminRenewResponse,
-  AdminResetCounterRequest, AdminResetCounterResponse, AdminSetPlanRequest, AdminSetPlanResponse, MoreRequestsResponse,
-  PeriodHistoryRequest, PeriodHistoryResponse,
+  AdminCloseRequest, AdminCloseResponse, AdminModelsListAnswer, AdminModelsListRequest, AdminModelsResponse,
+  AdminRenewRequest, AdminRenewResponse, AdminResetCounterRequest, AdminResetCounterResponse, AdminSetPlanRequest,
+  AdminSetPlanResponse, MoreRequestsResponse, PeriodHistoryRequest, PeriodHistoryResponse,
 } from '@arzi/core/limits';
 import type { AdminCall, AdminClientDeps } from './contractAdmin';
 
@@ -38,6 +38,10 @@ export interface AdminLaterClient {
   /** POST /v1/admin/models: the models read (piece M1). Optional as spend; a 404 answers gone without ending the
    *  admin's session, and the card does not show. */
   models?(): Promise<AdminCall<AdminModelsResponse>>;
+  /** POST /v1/admin/models-list: new and ending AI versions (piece M3c). Optional as models: a 404 answers gone
+   *  without ending the admin's session and the news part does not show. The answer is checked with the strict
+   *  limits.ts parser; an unreadable answer (an unknown warning kind, a wrong type) is a failed check. */
+  modelsList?(req: AdminModelsListRequest): Promise<AdminCall<AdminModelsListAnswer>>;
   /** PLAN3 3a: drafting periods, caps, history, requests for more and counter resets. All optional like spend, and a
    *  404 answers gone without ending the admin's session: the part does not show. Each answer is checked with the
    *  limits.ts parser; a damaged answer is 'network' (could not be read). */
@@ -51,8 +55,60 @@ export interface AdminLaterClient {
    *  end the admin's session. An answer whose before or after is not { on: boolean } is 503 upstream_error, as for the
    *  caps paths. */
   setPapers?(req: AdminSetPapersRequest): Promise<AdminCall<AdminSetPapersResponse>>;
+  /** POST /v1/admin/models/test (piece M4c). Optional like the other later paths: without it the switch part does
+   *  not show and no request is sent. A 404 answers gone without ending the admin's session. */
+  modelsTest?(req: ModelSwitchTestRequest): Promise<AdminCall<ModelSwitchTestAnswer>>;
+  /** POST /v1/admin/models/switch (piece M4c). Same rules as modelsTest. */
+  modelsSwitch?(req: ModelSwitchSwitchRequest): Promise<AdminCall<ModelSwitchActAnswer>>;
+  /** POST /v1/admin/models/back (piece M4c). Same rules as modelsTest. */
+  modelsBack?(req: ModelSwitchBackRequest): Promise<AdminCall<ModelSwitchActAnswer>>;
 }
 export type CreateAdminLaterClient = (d: AdminClientDeps) => AdminLaterClient;
+
+// ---- M4c: trying, switching and taking back an AI version (wire types, M4a joins them into core/limits.ts) ------
+/** The function group a switch acts on. 'draft' is the group the server keeps locked until a comparison is done. */
+export type ModelSwitchGroup = 'draft' | 'facts' | 'change' | 'support' | 'read';
+/** null = Standard. */
+export type ModelSwitchLevel = null | 'low' | 'medium' | 'high';
+export interface ModelSwitchPrices {
+  inputPerMillionUsd: number;
+  outputPerMillionUsd: number;
+  cacheReadPerMillionUsd: number | null;
+  cacheWritePerMillionUsd: number | null;
+}
+export type ModelSwitchRefusal =
+  | 'needs_test' | 'needs_reason' | 'needs_verdict' | 'drafting_locked' | 'bad_price' | 'check_price'
+  | 'not_usable' | 'nothing_before' | 'stopped' | 'changed' | 'not_offered' | 'test_limit';
+export type ModelSwitchFailReason = 'format' | 'cut_off' | 'refused' | 'request' | 'no_answer';
+/** POST /v1/admin/models/test body. */
+export interface ModelSwitchTestRequest {
+  group: ModelSwitchGroup;
+  model: string;
+  level: ModelSwitchLevel;
+  prices: ModelSwitchPrices;
+  priceSeen?: true;
+}
+/** POST /v1/admin/models/test answer: a test verdict or a refusal. */
+export type ModelSwitchTestAnswer =
+  | { passed: boolean; reason: null | ModelSwitchFailReason; costUsd: number; testedAtMs: number }
+  | { refused: ModelSwitchRefusal };
+/** POST /v1/admin/models/switch body. */
+export interface ModelSwitchSwitchRequest {
+  group: ModelSwitchGroup;
+  model: string;
+  level: ModelSwitchLevel;
+  prices: ModelSwitchPrices;
+  priceSeen?: true;
+  reason: string;
+  rev: number;
+}
+/** POST /v1/admin/models/back body. */
+export interface ModelSwitchBackRequest {
+  group: ModelSwitchGroup;
+  rev: number;
+}
+/** The answer of /switch and /back: applied with the new revision, or a refusal. */
+export type ModelSwitchActAnswer = { applied: true; rev: number } | { refused: ModelSwitchRefusal };
 
 /** S7/S8: the "Change limit" form, rendered under the meter cards while a card's button is open. onSave gets the new
  *  value in the meter's own unit (micro-USD, or seconds for dictation) or null for the default; aboveOwnerAmount is

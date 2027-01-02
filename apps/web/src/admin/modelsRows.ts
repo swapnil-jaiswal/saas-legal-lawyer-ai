@@ -9,6 +9,16 @@ export const STANDARD_LEVEL = 'Standard';
 export const UNDER_ONE_CENT = 'Under $0.01';
 export const COULD_NOT_READ = 'Could not be read';
 export const NO_FAMILY = '-';
+export const SOURCE_SETTINGS = "These settings come from the server's settings file.";
+export const SOURCE_PANEL = 'These settings come from this panel.';
+export const SOURCE_DAMAGED = "The saved settings can't be read. Arzi uses the server's settings file.";
+
+/** The words under the rows for the answer's source; an unknown word from a newer server reads as the file. */
+export const sourceLineOf = (source: string): { text: string; damaged: boolean } => {
+  if (source === 'panel') return { text: SOURCE_PANEL, damaged: false };
+  if (source === 'damaged') return { text: SOURCE_DAMAGED, damaged: true };
+  return { text: SOURCE_SETTINGS, damaged: false };
+};
 
 /** Whole micro-dollars as the Spending table writes dollars, or "Not counted yet" for null. */
 export const costText = (microUsd: number | null): string => {

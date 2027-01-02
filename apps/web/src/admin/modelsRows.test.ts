@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AdminModelsResponse, AdminModelsRow } from '@arzi/core/limits';
 import {
-  answerSameVersion, costText, familyOf, functionLabel, modelsRowsOf, otherModelsOf,
+  answerSameVersion, costText, familyOf, functionLabel, modelsRowsOf, otherModelsOf, sourceLineOf,
 } from './modelsRows';
 
 const row = (over: Partial<AdminModelsRow> = {}): AdminModelsRow => ({
@@ -30,6 +30,21 @@ const EXAMPLE: AdminModelsResponse = {
     { fn: 'ghost.fn', model: 'model-a', calls: 4, microUsd: 70, answeredModel: 'model-answered-b' },
   ],
 };
+
+describe('sourceLineOf', () => {
+  it('gives the panel words, the red damaged line, and the settings-file words for any other source', () => {
+    expect(sourceLineOf('panel')).toEqual({ text: 'These settings come from this panel.', damaged: false });
+    expect(sourceLineOf('damaged')).toEqual({
+      text: "The saved settings can't be read. Arzi uses the server's settings file.", damaged: true,
+    });
+    expect(sourceLineOf('settings_file')).toEqual({
+      text: "These settings come from the server's settings file.", damaged: false,
+    });
+    expect(sourceLineOf('from_a_newer_server')).toEqual({
+      text: "These settings come from the server's settings file.", damaged: false,
+    });
+  });
+});
 
 describe('functionLabel', () => {
   it('gives the plain words of every known function and its own name for an unknown one', () => {

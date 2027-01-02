@@ -14,6 +14,7 @@ import { SHARED_LIMITS_KEY, readSharedLimits, sharedLimitInfo } from './ledgerSh
 import { AUDIT_SEQ, adminDoneKey, auditKey } from './ledgerAdminGate'
 import type { AdminRefused } from './signaturesAdmin'
 import type { AdminLaterAct, AdminLaterOp, AdminLaterResults, ApplySetSharedLimit, SharedLimitActKeys } from './signaturesAdminLater'
+import type { RecordGroupName, RecordLevel } from './modelsRecord'
 
 const isName = (value: unknown): value is SharedLimitName =>
   typeof value === 'string' && (SHARED_LIMIT_NAMES as readonly string[]).includes(value)
@@ -25,6 +26,7 @@ export interface LaterAuditRow {
   by: string
   action: 'set-override' | 'announce' | 'set-limit' | 'pause-all' | 'set-note'
     | 'renew-period' | 'set-advocate-plan' | 'close-request' | 'reset-counter' | 'papers-on' | 'papers-off'
+    | 'set-model-group'
   outcome: 'applied'
   email: string | null
   /** set-limit: the limit name (same three words as AdminService); set-override, announce, pause-all and set-note:
@@ -36,6 +38,13 @@ export interface LaterAuditRow {
   amount?: number | null
   /** pause-all: true when all three were paused, false when the earlier mix was put back; every other action: null. */
   paused?: boolean | null
+  /** set-model-group (ledgerModelsRecord.ts): the group and its old and new model name and level. Never a price or
+   *  a key. Absent on every other action. */
+  group?: RecordGroupName
+  beforeModel?: string | null
+  beforeLevel?: RecordLevel
+  afterModel?: string | null
+  afterLevel?: RecordLevel
 }
 
 /** Appends one audit row exactly as ledgerAdminGate.appendAudit stores it (same auditSeq and audit:<month>:<seq>
@@ -54,10 +63,18 @@ export function appendLaterAudit(values: ReadonlyMap<string, unknown>, writes: M
   // A row already sitting under the next sequence is damaged state: never overwrite an audit row.
   if (values.get(key) !== undefined) throw unreadable(key)
   writes.set(AUDIT_SEQ, next)
-  writes.set(key, {
+  const rowFields: Record<string, unknown> = {
     id, atMs: row.atMs, by: row.by, action: row.action, outcome: row.outcome,
     email: row.email, service: row.service ?? null, kind: null, amount: row.amount ?? null, paused: row.paused ?? null,
-  })
+  }
+  if (row.action === 'set-model-group') {
+    rowFields.group = row.group ?? null
+    rowFields.beforeModel = row.beforeModel ?? null
+    rowFields.beforeLevel = row.beforeLevel ?? null
+    rowFields.afterModel = row.afterModel ?? null
+    rowFields.afterLevel = row.afterLevel ?? null
+  }
+  writes.set(key, rowFields)
 }
 
 // ---- the used amount, read from the ledger's own values in the same step ----------------------------------------

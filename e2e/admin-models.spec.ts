@@ -21,9 +21,55 @@ interface AdminModelsRow {
 interface AdminModelsOther {
   fn: string; model: string; calls: number; microUsd: number; answeredModel: string | null
 }
-interface AdminModelsResponse {
-  month: string; source: 'settings_file'; rows: AdminModelsRow[]; otherModels: AdminModelsOther[]
+type ModelsSource = 'settings_file' | 'panel' | 'damaged' | (string & {});
+interface AdminModelsSwitchFact {
+  prices: { inputPerMillionUsd: number; outputPerMillionUsd: number
+    cacheReadPerMillionUsd: number | null; cacheWritePerMillionUsd: number | null } | null;
+  level: string | null;
+  hasPrevious: boolean;
+  rev: number;
 }
+interface AdminModelsResponse {
+  month: string; source: ModelsSource; rows: AdminModelsRow[]; otherModels: AdminModelsOther[]
+  switching?: Record<string, AdminModelsSwitchFact>
+}
+
+/** The group a function belongs to (the page's own rule, invented names). */
+const fnGroup = (fn: string): string => {
+  if (fn === 'extract') return 'facts';
+  if ((fn.startsWith('section.') && fn.length > 'section.'.length)
+    || (fn.startsWith('doc.') && fn.length > 'doc.'.length)) return 'draft';
+  if (fn.startsWith('reading.') && fn.length > 'reading.'.length) return 'read';
+  if (fn === 'revise' || fn === 'revise.changes') return 'change';
+  if (fn === 'support_check') return 'support';
+  return 'read';
+};
+
+const SWITCH_PRICES = { inputPerMillionUsd: 3, outputPerMillionUsd: 15, cacheReadPerMillionUsd: 0.3, cacheWritePerMillionUsd: 3.75 };
+const switchFacts = (rev: number, hasPrevious: boolean): Record<string, AdminModelsSwitchFact> => ({
+  draft: { prices: SWITCH_PRICES, level: 'high', hasPrevious, rev },
+  facts: { prices: SWITCH_PRICES, level: 'high', hasPrevious, rev },
+  change: { prices: SWITCH_PRICES, level: 'high', hasPrevious, rev },
+  support: { prices: SWITCH_PRICES, level: 'high', hasPrevious, rev },
+  read: { prices: SWITCH_PRICES, level: 'medium', hasPrevious, rev },
+});
+
+// Invented models for the switch walk: family words from the version id, nothing real.
+const MODELS_SWITCH: AdminModelsResponse = {
+  month: '2030-01',
+  source: 'settings_file',
+  rows: [
+    { fn: 'extract', task: 'extract', model: 'model-sonnet-v1', level: 'high', calls: 2, microUsd: 300,
+      answeredModel: null },
+    { fn: 'section.grounds', task: 'draft_section', model: 'model-opus-v1', level: 'high', calls: 1, microUsd: 90,
+      answeredModel: null },
+    { fn: 'reading.summary', task: 'reading_summary', model: 'model-sonnet-v1', level: 'medium', calls: null,
+      microUsd: null, answeredModel: null },
+  ],
+  otherModels: [],
+  switching: switchFacts(1, false),
+};
+const SWITCH_OFFER = { id: 'model-sonnet-v2', displayName: 'Newer Sonnet Model', line: 'sonnet', createdAt: '2030-01-14T20:00:00Z' };
 
 // The example answer of the relay notes, invented.
 const MODELS: AdminModelsResponse = {
@@ -86,11 +132,27 @@ const overview = (): unknown => ({
 /** One queued answer for /v1/admin/models: a status and body, or a dropped connection. */
 type QueuedAnswer = { status: number; body: unknown } | { abort: true };
 
+// M3c: /v1/admin/models-list answers, invented.
+interface AdminVersionNews {
+  offered: { id: string; displayName: string; line: string; createdAt: string }[];
+  warnings: { model: string; kind: 'stops_on' | 'date_passed' | 'stopped' | 'not_listed'; date: string | null }[];
+}
+interface AdminModelsListAnswer {
+  lastGoodAtMs: number | null;
+  failed: boolean;
+  news: AdminVersionNews;
+}
+const OFFER = { id: 'model-new-1', displayName: 'Newer Draft Model', line: 'line-a', createdAt: '2030-01-14T20:00:00Z' };
+
 interface FakeOptions {
   /** The first answers to /v1/admin/models; later reads get the fake's own models answer. */
   modelsQueue?: QueuedAnswer[];
   /** The models answer the fake gives once the queue is empty. */
   models?: AdminModelsResponse;
+  /** The answers to /v1/admin/models-list; without one the path answers 404, as an older relay does. */
+  news?: AdminModelsListAnswer;
+  /** The first answers to /v1/admin/models-list; later reads get the fake's own news answer. */
+  newsQueue?: QueuedAnswer[];
 }
 
 interface Fake {
@@ -98,13 +160,25 @@ interface Fake {
   modelsCalls(): number;
   /** Replaces the answer the next models read gives. */
   setModels(next: AdminModelsResponse): void;
+  /** The number of POST /v1/admin/models-list requests the page has sent. */
+  newsCalls(): number;
+  /** The bodies sent to /v1/admin/models-list, in order. */
+  newsBodies(): unknown[];
+  /** The bodies sent to /v1/admin/models/switch, in order. */
+  switchBodies(): unknown[];
 }
 
 /** Fakes the relay's admin answers and Google's redirect, then signs in. */
 const openAdmin = async (page: Page, options: FakeOptions = {}): Promise<Fake> => {
   let models = options.models ?? MODELS;
+  let previousModels: AdminModelsResponse | null = null;
   const queue: QueuedAnswer[] = [...(options.modelsQueue ?? [])];
   let modelsCalls = 0;
+  const news = options.news;
+  const newsQueue: QueuedAnswer[] = [...(options.newsQueue ?? [])];
+  let newsCalls = 0;
+  const newsBodies: unknown[] = [];
+  const switchBodies: unknown[] = [];
 
   await page.route(/\/v1\/admin\//, async (route: Route) => {
     const req = route.request();
@@ -125,6 +199,53 @@ const openAdmin = async (page: Page, options: FakeOptions = {}): Promise<Fake> =
         return answer(queued.status, queued.body);
       }
       return answer(200, models);
+    }
+    if (path === 'models-list') {
+      newsCalls += 1;
+      newsBodies.push(body);
+      const queued = newsQueue.shift();
+      if (queued !== undefined) {
+        if ('abort' in queued) return route.abort('failed');
+        return answer(queued.status, queued.body);
+      }
+      if (news !== undefined) return answer(200, news);
+      return answer(404, { error: { code: 'not_found', message: 'generic' } });
+    }
+    if (path === 'models/test') {
+      let inputUsd = 0;
+      let outputUsd = 0;
+      try {
+        const prices = body['prices'] as { inputPerMillionUsd?: number; outputPerMillionUsd?: number } | undefined;
+        inputUsd = Number(prices?.inputPerMillionUsd ?? 0);
+        outputUsd = Number(prices?.outputPerMillionUsd ?? 0);
+      } catch { /* invented fallback below */ }
+      const cost = 3 * (inputUsd * 2000 + outputUsd * 500) / 1_000_000;
+      return answer(200, { passed: true, reason: null, costUsd: Math.round(cost * 1_000_000) / 1_000_000, testedAtMs: NOW });
+    }
+    if (path === 'models/switch' || path === 'models/back') {
+      if (path === 'models/switch') switchBodies.push(body);
+      const nextRev = Number(body['rev'] ?? 0) + 1;
+      const group = String(body['group'] ?? '');
+      const switching = { ...(models.switching ?? {}) };
+      const old = switching[group];
+      if (path === 'models/switch') {
+        previousModels = models;
+        switching[group] = {
+          prices: (body['prices'] as AdminModelsSwitchFact['prices']) ?? null,
+          level: (body['level'] as string | null) ?? null, hasPrevious: true, rev: nextRev,
+        };
+        models = {
+          ...models,
+          rows: models.rows.map((r) => (fnGroup(r.fn) === group
+            ? { ...r, model: String(body['model'] ?? r.model), level: (body['level'] as string | null) ?? r.level }
+            : r)),
+          switching,
+        };
+      } else {
+        switching[group] = { prices: old?.prices ?? null, level: old?.level ?? null, hasPrevious: false, rev: nextRev };
+        models = { ...(previousModels ?? models), switching };
+      }
+      return answer(200, { applied: true, rev: nextRev });
     }
     if (path === 'overview') return answer(200, overview());
     if (path === 'audit') return answer(200, auditPage);
@@ -150,6 +271,9 @@ const openAdmin = async (page: Page, options: FakeOptions = {}): Promise<Fake> =
   return {
     modelsCalls: () => modelsCalls,
     setModels: (next: AdminModelsResponse) => { models = next; },
+    newsCalls: () => newsCalls,
+    newsBodies: () => newsBodies,
+    switchBodies: () => switchBodies,
   };
 };
 
@@ -237,11 +361,30 @@ test.describe('admin page: AI models card', () => {
     await expect(page.getByText('This page is not available.')).toHaveCount(0);
   });
 
+  test('shows the panel words when the settings come from this panel', async ({ page }) => {
+    await openAdmin(page, { models: { ...MODELS, source: 'panel' } });
+    const section = modelsSection(page);
+    await expect(section.getByText('These settings come from this panel.')).toBeVisible();
+    await expect(section.getByText("These settings come from the server's settings file.")).toHaveCount(0);
+    await expect(section.getByRole('button')).toHaveCount(0);
+    expect(await sideways(page)).toBeLessThanOrEqual(1);
+  });
+
+  test('shows the red damaged line when the saved settings cannot be read', async ({ page }) => {
+    await openAdmin(page, { models: { ...MODELS, source: 'damaged' } });
+    const section = modelsSection(page);
+    const line = section.getByText("The saved settings can't be read. Arzi uses the server's settings file.");
+    await expect(line).toBeVisible();
+    await expect(line).toHaveClass(/admin-models__note--damaged/);
+    await expect(section.getByRole('button')).toHaveCount(0);
+    expect(await sideways(page)).toBeLessThanOrEqual(1);
+  });
+
   test('a damaged answer and a 503 show the message; Try again works and the rest of the page works', async ({ page }) => {
     const fake = await openAdmin(page, {
       modelsQueue: [
         { status: 503, body: { error: { code: 'upstream_unavailable', message: 'x' } } },
-        { status: 200, body: { ...MODELS, source: 'elsewhere' } },
+        { status: 200, body: { ...MODELS, rows: 'x' } },
       ],
     });
     const section = modelsSection(page);
@@ -267,10 +410,10 @@ test.describe('admin page: AI models card', () => {
   });
 });
 
-test.describe('admin page: AI models card at 360x800', () => {
-  test.use({ viewport: { width: 360, height: 800 }, deviceScaleFactor: 2 });
+test.describe('admin page: AI models card at 375x800', () => {
+  test.use({ viewport: { width: 375, height: 800 }, deviceScaleFactor: 2 });
 
-  test('shows the rows as cards with no sideways scroll and takes the 360 screenshot', async ({ page }) => {
+  test('shows the rows as cards with no sideways scroll and takes the 375 screenshot', async ({ page }) => {
     mkdirSync(SHOTS, { recursive: true });
     await openAdmin(page);
     const section = modelsSection(page);
@@ -283,6 +426,202 @@ test.describe('admin page: AI models card at 360x800', () => {
     await expect(section).toContainText('Find facts in papers');
     await expect(section).toContainText('Used this month with another model');
     expect(await sideways(page)).toBeLessThanOrEqual(1);
-    await page.screenshot({ path: `${SHOTS}/admin-models-360.png`, fullPage: true });
+    await page.screenshot({ path: `${SHOTS}/admin-models-375.png`, fullPage: true });
+  });
+});
+
+test.describe('admin page: AI models news (M3c)', () => {
+  test.use({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+
+  test('one offered version, one request {check: false} on opening, Last checked, no sideways scroll', async ({ page }) => {
+    const fake = await openAdmin(page, {
+      news: { lastGoodAtMs: NOW, failed: false, news: { offered: [OFFER], warnings: [] } },
+    });
+    const section = modelsSection(page);
+    await expect(section.getByText('New version available: Newer Draft Model (model-new-1), since 15 Jan 2030.'))
+      .toBeVisible();
+    await expect(section.getByText('Last checked: 15 Jan 2030, 3:45 PM')).toBeVisible();
+    await expect(section.getByRole('status')).toContainText('Last checked: 15 Jan 2030, 3:45 PM');
+    await expect.poll(() => fake.newsCalls()).toBe(1);
+    expect(fake.newsBodies()).toEqual([{ check: false }]);
+    expect(await sideways(page)).toBeLessThanOrEqual(1);
+  });
+
+  test('one warning line, and nothing offered keeps no "No new version" line', async ({ page }) => {
+    await openAdmin(page, {
+      news: {
+        lastGoodAtMs: NOW, failed: false,
+        news: { offered: [], warnings: [{ model: 'model-b', kind: 'stops_on', date: '1 Feb 2030' }] },
+      },
+    });
+    const section = modelsSection(page);
+    await expect(section.getByText('model-b: this version stops on 1 Feb 2030.')).toBeVisible();
+    await expect(section.getByText('No new version. Nothing stops soon.')).toHaveCount(0);
+    await expect(section.getByText('Last checked: 15 Jan 2030, 3:45 PM')).toBeVisible();
+    expect(await sideways(page)).toBeLessThanOrEqual(1);
+  });
+
+  test('Check now sends {check: true} and shows the new answer', async ({ page }) => {
+    const fake = await openAdmin(page, {
+      newsQueue: [
+        { status: 200, body: { lastGoodAtMs: NOW, failed: false, news: { offered: [], warnings: [] } } },
+        { status: 200, body: { lastGoodAtMs: NOW, failed: false, news: { offered: [OFFER], warnings: [] } } },
+      ],
+    });
+    const section = modelsSection(page);
+    await expect(section.getByText('No new version. Nothing stops soon.')).toBeVisible();
+    await section.getByRole('button', { name: 'Check now' }).click();
+    await expect(section.getByText('New version available: Newer Draft Model (model-new-1), since 15 Jan 2030.'))
+      .toBeVisible();
+    await expect.poll(() => fake.newsCalls()).toBe(2);
+    expect(fake.newsBodies()).toEqual([{ check: false }, { check: true }]);
+    await expect(section.getByRole('button', { name: 'Check now' })).toBeEnabled();
+    expect(await sideways(page)).toBeLessThanOrEqual(1);
+  });
+
+  test('a failed check shows the failure line and keeps the older news with its time', async ({ page }) => {
+    const fake = await openAdmin(page, {
+      newsQueue: [
+        { status: 200, body: { lastGoodAtMs: NOW, failed: false, news: { offered: [OFFER], warnings: [] } } },
+        { status: 200, body: { lastGoodAtMs: NOW, failed: true, news: { offered: [OFFER], warnings: [] } } },
+      ],
+    });
+    const section = modelsSection(page);
+    await expect(section.getByText('New version available: Newer Draft Model (model-new-1), since 15 Jan 2030.'))
+      .toBeVisible();
+    await section.getByRole('button', { name: 'Check now' }).click();
+    await expect(section.getByText('The check failed. Nothing was changed.')).toBeVisible();
+    await expect(section.getByText('New version available: Newer Draft Model (model-new-1), since 15 Jan 2030.'))
+      .toBeVisible();
+    await expect(section.getByText('Last checked: 15 Jan 2030, 3:45 PM')).toBeVisible();
+    await expect.poll(() => fake.newsCalls()).toBe(2);
+  });
+});
+
+const SWITCH_ON = (process.env.VITE_MODELS_SWITCH ?? '').trim() === 'on';
+
+/** One switch walk with the mouse: open, type prices, test, reason, switch, see the new version, go back. */
+const switchWalk = async (page: Page): Promise<void> => {
+  const fake = await openAdmin(page, {
+    models: MODELS_SWITCH,
+    news: { lastGoodAtMs: NOW, failed: false, news: { offered: [SWITCH_OFFER], warnings: [] } },
+  });
+  const facts = bodyRows(page).filter({ hasText: 'Find facts in papers' });
+  await expect(facts.getByRole('button', { name: 'Try it' })).toBeVisible();
+  await expect(facts.getByRole('button', { name: 'Go back' })).toHaveCount(0);
+  await facts.getByRole('button', { name: 'Try it' }).click();
+  await facts.getByLabel('Input price per million tokens (USD)').fill('4');
+  await facts.getByLabel('Output price per million tokens (USD)').fill('16');
+  await facts.getByRole('button', { name: 'Run the test' }).click();
+  await expect(facts.getByText(/Passed\. Cost: \$/)).toBeVisible();
+  await facts.getByLabel('Why do you switch without a comparison?')
+    .fill('A newer version is cheaper and faster here.');
+  await facts.getByRole('button', { name: 'Switch' }).click();
+  await expect.poll(() => fake.switchBodies().length).toBe(1);
+  expect(fake.switchBodies()[0]).toMatchObject({
+    group: 'facts', model: 'model-sonnet-v2', rev: 1,
+    reason: 'A newer version is cheaper and faster here.',
+    prices: { inputPerMillionUsd: 4, outputPerMillionUsd: 16 },
+  });
+  await expect(facts).toContainText('model-sonnet-v2');
+  await expect(facts.getByRole('button', { name: 'Go back' })).toBeVisible();
+  expect(await sideways(page)).toBeLessThanOrEqual(1);
+  await facts.getByRole('button', { name: 'Go back' }).click();
+  await expect(facts).toContainText('model-sonnet-v1');
+  await expect(facts.getByRole('button', { name: 'Go back' })).toHaveCount(0);
+  expect(await sideways(page)).toBeLessThanOrEqual(1);
+};
+
+/** The focused element as Tag|label|text, for a keyboard-only walk. */
+const activeName = (page: Page): Promise<string> => page.evaluate<string>(`(() => {
+  const a = document.activeElement;
+  if (!(a instanceof HTMLElement)) return '';
+  const label = a.getAttribute('aria-label') ?? ((a.labels && a.labels[0]) ? a.labels[0].textContent : '') ?? '';
+  return [a.tagName, label, a.textContent || ''].join('|');
+})()`);
+
+/** Press Tab until the focused element's label or text matches. */
+const tabTo = async (page: Page, text: string | RegExp): Promise<void> => {
+  for (let i = 0; i < 400; i += 1) {
+    await page.keyboard.press('Tab');
+    const name = await activeName(page);
+    if (typeof text === 'string' ? name.includes(text) : text.test(name)) return;
+  }
+  throw new Error(`no keyboard focus on ${String(text)}`);
+};
+
+test.describe('admin page: AI version switch (VITE_MODELS_SWITCH=on)', () => {
+  test.skip(!SWITCH_ON, 'Run with VITE_MODELS_SWITCH=on: the switch part is read when the dev server starts.');
+  test.use({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+
+  test('1280 px: open, type prices, Test, passed with its cost, reason, Switch, new version, Go back, no sideways scroll', async ({ page }) => {
+    await switchWalk(page);
+  });
+
+  test('375 px: the same walk with no sideways scroll', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 800 });
+    await switchWalk(page);
+  });
+
+  test('keyboard only: Tab and Enter through Try it, the prices, the test, the reason, Switch and Go back', async ({ page }) => {
+    await openAdmin(page, {
+      models: MODELS_SWITCH,
+      news: { lastGoodAtMs: NOW, failed: false, news: { offered: [SWITCH_OFFER], warnings: [] } },
+    });
+    const facts = bodyRows(page).filter({ hasText: 'Find facts in papers' });
+    await tabTo(page, 'Try it');
+    await page.keyboard.press('Enter');
+    await tabTo(page, 'Input price per million tokens');
+    await page.keyboard.press('Control+A');
+    await page.keyboard.type('4');
+    await tabTo(page, 'Output price per million tokens');
+    await page.keyboard.press('Control+A');
+    await page.keyboard.type('16');
+    await tabTo(page, 'Run the test');
+    await page.keyboard.press('Enter');
+    await expect(facts.getByText(/Passed\. Cost: \$/)).toBeVisible();
+    await tabTo(page, 'Why do you switch without a comparison');
+    await page.keyboard.type('A newer version is cheaper and faster here.');
+    await tabTo(page, 'Switch');
+    await page.keyboard.press('Enter');
+    await expect(facts).toContainText('model-sonnet-v2');
+    await expect(facts.getByRole('button', { name: 'Go back' })).toBeVisible();
+    await tabTo(page, 'Go back');
+    await page.keyboard.press('Enter');
+    await expect(facts).toContainText('model-sonnet-v1');
+    expect(await sideways(page)).toBeLessThanOrEqual(1);
+  });
+});
+
+test.describe('admin page: AI models news at 375x800', () => {
+  test.use({ viewport: { width: 375, height: 800 }, deviceScaleFactor: 2 });
+
+  test('a long offered name and a long warning wrap with no sideways scroll', async ({ page }) => {
+    mkdirSync(SHOTS, { recursive: true });
+    await openAdmin(page, {
+      news: {
+        lastGoodAtMs: NOW, failed: false,
+        news: {
+          offered: [{
+            id: 'model-new-with-a-very-long-invented-identifier-0001',
+            displayName: 'A Very Long Invented Drafting Model Display Name That Must Wrap Inside The Card',
+            line: 'line-a', createdAt: '2030-01-14T20:00:00Z',
+          }],
+          warnings: [{
+            model: 'model-in-use-with-a-very-long-invented-identifier-0002',
+            kind: 'not_listed', date: null,
+          }],
+        },
+      },
+    });
+    const section = modelsSection(page);
+    await expect(section.getByText(/New version available: A Very Long Invented Drafting Model Display Name/))
+      .toBeVisible();
+    await expect(section.getByText('model-in-use-with-a-very-long-invented-identifier-0002: this version isn\'t in the list any more. Please check.'))
+      .toBeVisible();
+    await expect(section.getByRole('button', { name: 'Check now' })).toBeVisible();
+    await expect(section.getByRole('status')).toContainText('Last checked: 15 Jan 2030, 3:45 PM');
+    expect(await sideways(page)).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: `${SHOTS}/admin-models-news-375.png`, fullPage: true });
   });
 });

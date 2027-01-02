@@ -11,8 +11,8 @@ import type {
 } from '@arzi/core/apiAdminLater';
 import type { AdminSetLimitRequest, AdminSetLimitResponse } from '@arzi/core/apiAdminLimits';
 import {
-  isRequestState, parseActResponse, parseAdminModelsResponse, parseAdminSpendResponse, parsePeriodView,
-  parsePlanPartAnswer, parseMoreRequestsResponse, parsePeriodHistoryResponse,
+  isRequestState, parseActResponse, parseAdminModelsListAnswer, parseAdminModelsResponse, parseAdminSpendResponse,
+  parsePeriodView, parsePlanPartAnswer, parseMoreRequestsResponse, parsePeriodHistoryResponse,
 } from '@arzi/core/limits';
 import type {
   AdminCapsPath, AdminCapsRequests, AdminCapsResponses, Parsed,
@@ -20,6 +20,9 @@ import type {
 import type { PeriodPlan, PeriodView } from '@arzi/core/period';
 import type { AdminCall, AdminClientDeps } from '../contractAdmin';
 import type { AdminLaterClient, CreateAdminLaterClient } from '../contractAdminLater';
+import type {
+  ModelSwitchActAnswer, ModelSwitchFailReason, ModelSwitchRefusal, ModelSwitchTestAnswer,
+} from '../contractAdminLater';
 
 const isErrorCode = (code: unknown): code is ErrorCode => typeof code === 'string' && Object.hasOwn(ERROR_STATUS, code);
 
@@ -132,6 +135,57 @@ export const createAdminLaterClient: CreateAdminLaterClient = (d: AdminClientDep
     return { ok: true, value };
   };
 
+  // M4c: the switch paths. Strict parsers, declared here until M4a joins the types into core/limits.ts: a damaged
+  // answer is 503 upstream_error as for the caps paths; a 404 is gone without onGone, as for models.
+  const isPlainObject = (v: unknown): v is Record<string, unknown> =>
+    typeof v === 'object' && v !== null && !Array.isArray(v);
+  const isFiniteAtLeastZero = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+  const REFUSALS: readonly string[] = [
+    'needs_test', 'needs_reason', 'needs_verdict', 'drafting_locked', 'bad_price', 'check_price', 'not_usable',
+    'nothing_before', 'stopped', 'changed', 'not_offered', 'test_limit',
+  ];
+  const FAIL_REASONS: readonly string[] = ['format', 'cut_off', 'refused', 'request', 'no_answer'];
+  const parseRefusalAnswer = (raw: unknown, keys: string[]): boolean => {
+    if (!isPlainObject(raw) || Object.keys(raw).length !== 1) return false;
+    return typeof raw.refused === 'string' && REFUSALS.includes(raw.refused) && keys.every((k) => !(k in raw));
+  };
+  const parseTestAnswer = (raw: unknown): ModelSwitchTestAnswer | null => {
+    if (!isPlainObject(raw)) return null;
+    if ('refused' in raw) {
+      if (!parseRefusalAnswer(raw, [])) return null;
+      return { refused: raw.refused as ModelSwitchRefusal };
+    }
+    if (typeof raw.passed !== 'boolean' || !isFiniteAtLeastZero(raw.costUsd)) return null;
+    if (!(raw.testedAtMs === null || (typeof raw.testedAtMs === 'number' && Number.isSafeInteger(raw.testedAtMs) && raw.testedAtMs >= 0))) {
+      return null;
+    }
+    if (raw.reason === null) {
+      if (raw.passed !== true) return null;
+    } else if (typeof raw.reason !== 'string' || !FAIL_REASONS.includes(raw.reason) || raw.passed !== false) {
+      return null;
+    }
+    return { passed: raw.passed, reason: raw.reason as null | ModelSwitchFailReason, costUsd: raw.costUsd, testedAtMs: raw.testedAtMs as number };
+  };
+  const parseActAnswer = (raw: unknown): ModelSwitchActAnswer | null => {
+    if (!isPlainObject(raw)) return null;
+    if ('refused' in raw) {
+      if (!parseRefusalAnswer(raw, [])) return null;
+      return { refused: raw.refused as ModelSwitchRefusal };
+    }
+    if (raw.applied !== true) return null;
+    if (typeof raw.rev !== 'number' || !Number.isSafeInteger(raw.rev) || raw.rev < 0) return null;
+    return { applied: true, rev: raw.rev };
+  };
+  const modelsSwitchCall = async <T>(
+    path: string, body: unknown, parse: (raw: unknown) => T | null,
+  ): Promise<AdminCall<T>> => {
+    const answer = await call<unknown>(path as AdminLaterPath, body, false);
+    if (!answer.ok) return answer;
+    const value = parse(answer.value);
+    if (value === null) return { ok: false, kind: 'refused', status: 503, code: 'upstream_error' };
+    return { ok: true, value };
+  };
+
   // The 'spend' read is declared optionally on the later client by its contract owner; built here as a plain
   // property so this module typechecks until that declaration lands.
   const built: AdminLaterClient = {
@@ -157,6 +211,15 @@ export const createAdminLaterClient: CreateAdminLaterClient = (d: AdminClientDep
       if (value === null) return { ok: false, kind: 'refused', status: 503, code: 'upstream_error' };
       return { ok: true, value };
     },
+    // The models version news (piece M3c): a 404 is gone without onGone, as for models. The strict parser decides:
+    // an unknown warning kind or a wrong type is 503 upstream_error (the check failed).
+    modelsList: async (req) => {
+      const answer = await call<unknown>('models-list' as AdminLaterPath, { check: req.check }, false);
+      if (!answer.ok) return answer;
+      const value = parseAdminModelsListAnswer(answer.value);
+      if (value === null) return { ok: false, kind: 'refused', status: 503, code: 'upstream_error' };
+      return { ok: true, value };
+    },
     renewPeriod: (req) => callCaps('renew-period', req, (raw) => parseActResponse(raw, parsePeriodViewOrNull)),
     setAdvocatePlan: (req) => callCaps('set-advocate-plan', req, (raw) => parseActResponse(raw, parsePlanPart)),
     periodHistory: (req) => callCaps('period-history', req, parsePeriodHistoryResponse),
@@ -172,6 +235,9 @@ export const createAdminLaterClient: CreateAdminLaterClient = (d: AdminClientDep
       if (value === null) return { ok: false, kind: 'refused', status: 503, code: 'upstream_error' };
       return { ok: true, value };
     },
+    modelsTest: (req) => modelsSwitchCall('models/test', req, parseTestAnswer),
+    modelsSwitch: (req) => modelsSwitchCall('models/switch', req, parseActAnswer),
+    modelsBack: (req) => modelsSwitchCall('models/back', req, parseActAnswer),
   };
   return built;
 };

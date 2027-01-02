@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { AdminSpendResponse } from '@arzi/core/period'
 import type { AdminRouteDeps, AdminSessionClaim } from '../signaturesAdmin'
 import type { AdminLaterLedger, AdminLaterRead } from '../signaturesAdminLater'
+import { PROVIDER_ENDPOINTS } from '../signaturesProvider'
 import { handleAdminLater, parseLaterBody } from './adminLater'
 
 const NOW_MS = Date.UTC(2030, 0, 15, 12, 0, 0)
@@ -131,6 +132,37 @@ describe('POST /v1/admin/spend', () => {
       [AdminSessionClaim, number, AdminLaterRead]
     // Ceiling 200_000 x 2 + output 4_000 x 10 = 400_000 + 40_000 micro-USD.
     expect(read).toMatchObject({ view: 'spend', largestCallMicroUsd: 440_000 })
+  })
+
+  it('a good stored record with a dearer price raises the largest call figure through the route', async () => {
+    const { deps, laterLedger } = depsWith(async () => ({ ok: true, value: SPEND }))
+    const pricesJson = JSON.stringify({
+      models: { 'model-a': { inputUsdPerMTok: 2, outputUsdPerMTok: 10 } },
+      ik: { searchMicroUsd: 1, docMicroUsd: 2, fragmentMicroUsd: 3, metaMicroUsd: 4 },
+    })
+    const configJson = JSON.stringify({
+      drafting: 'model-a', light: 'model-a', anthropicVersion: 'v-1', timeoutMs: 120000,
+      messagesUrl: PROVIDER_ENDPOINTS.anthropic, maxInputTokens: { 'model-a': 200_000 },
+      outputMode: 'json_schema',
+    })
+    const record = JSON.stringify({
+      v: 1, rev: 1,
+      versions: { 'ver-a': { family: 'opus', model: 'model-r1', maxInputTokens: 90_000, thinking: false,
+        price: { inputUsdPerMTok: 7, outputUsdPerMTok: 11 }, testedAt: null } },
+      groups: { facts: { version: 'ver-a', level: 'low' } }, previous: {},
+    })
+    const ns = { idFromName: () => 'id', get: () => ({ fetch: async () =>
+      new Response(JSON.stringify({ result: record }), { status: 200 }) }) }
+    const prompts = memoryKv({
+      'prompt:extract': JSON.stringify({ version: 'v-1', text: 'invented', tier: 'light', toolDescription: 't', maxOutputTokens: 4000 }),
+    })
+    const env = { LIMITS_JSON: JSON.stringify(BASE_LIMITS), PRICES_JSON: pricesJson, MODEL_CONFIG_JSON: configJson,
+      ARZI_PROMPTS: prompts, USAGE_LEDGER: ns } as never
+    await handleAdminLater(req(), env, deps, 'spend', session, {})
+    const [, , read] = (laterLedger.read as ReturnType<typeof vi.fn>).mock.calls[0] as
+      [AdminSessionClaim, number, AdminLaterRead]
+    // The record's extract choice: 90_000 x 7 + 4_000 x 11 = 630_000 + 44_000 micro-USD, over the settings' 440_000.
+    expect(read).toMatchObject({ view: 'spend', largestCallMicroUsd: 674_000 })
   })
 
   it('carries LIMITS_JSON draftPeriod: absent when not set, the parsed setting when set (rule on)', async () => {

@@ -4,7 +4,7 @@ import type { Basis, DocumentId, ModelSectionId, SectionSpec } from '@arzi/core/
 import { ONE_BASIS_SECTION, oneBasisOfSections } from '@arzi/core/oneBasis';
 import { UI_CATALOGUE } from '@arzi/core/i18n';
 import { revisionInForce } from '@arzi/core/sections';
-import { sectionAsksBasis } from '@arzi/core/buildDocument';
+import { sectionAsksBasisIn } from '@arzi/core/buildDocument';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import type { AuthorityEntry } from '@arzi/core/citations';
 import type { StayTitleOverride, StayTitlePlaceholder } from '@arzi/core/stayTitle';
@@ -147,6 +147,9 @@ export interface SectionsScreenStayTitleProps {
 // shows what it is given and reports every action through a prop.
 // baseParagraphs (the paragraphs a citation sits in) is served by the workspace, which holds the
 // CiteOccurrence for each citation; this screen passes the text it is given straight through.
+// A name in a narrow row that may wrap only between its words, never letter by letter.
+const wholeWordsStyle = { flex: '0 1 auto', overflowWrap: 'normal', wordBreak: 'normal' } as const;
+
 export const SectionsScreen = ({
   catalogue,
   document,
@@ -216,7 +219,7 @@ export const SectionsScreen = ({
   const covered = oneBasis === null ? [] : (() => {
     const asking = new Map<string, SectionSpec>();
     for (const spec of shown) {
-      if (asking.has(spec.id) || !sectionAsksBasis(spec.document, spec.id)) continue;
+      if (asking.has(spec.id) || !sectionAsksBasisIn(sections, spec.document, spec.id)) continue;
       asking.set(spec.id, spec);
     }
     return [...asking.values()].flatMap((spec) => {
@@ -236,7 +239,7 @@ export const SectionsScreen = ({
   const selectable = (() => {
     const asking = new Map<string, SectionSpec>();
     for (const spec of shown) {
-      if (asking.has(spec.id) || !sectionAsksBasis(spec.document, spec.id)) continue;
+      if (asking.has(spec.id) || !sectionAsksBasisIn(sections, spec.document, spec.id)) continue;
       asking.set(spec.id, spec);
     }
     return [...asking.values()].flatMap((spec) => {
@@ -464,9 +467,10 @@ export const SectionsScreen = ({
                       else next.add(entry.key);
                       return next;
                     })} />
-                  <span className="muted">{entry.sectionTitle}</span>
-                  {entry.label === undefined ? null : <span>{entry.label}</span>}
-                  <span title={entry.sectionTitle}>{entry.text}</span>
+                  {/* The section's name and the label break only between words; the paragraph takes the rest. */}
+                  <span className="muted" style={wholeWordsStyle}>{entry.sectionTitle}</span>
+                  {entry.label === undefined ? null : <span style={wholeWordsStyle}>{entry.label}</span>}
+                  <span title={entry.sectionTitle} style={{ flex: '1 1 0', minWidth: 0 }}>{entry.text}</span>
                   {entry.basisNotSet ? <span className="muted">{t('sections.basis_selected_not_set')}</span> : null}
                 </label>
               </li>
@@ -529,7 +533,7 @@ export const SectionsScreen = ({
           <button type="button" onClick={onOpenQuestions}>{t('sections.contradictions_open')}</button>
         ) : null}
         {draftAllOn ? (
-          <button type="button" onClick={() => draftAllActions.start()} disabled={busy !== null}>
+          <button type="button" onClick={() => draftAllActions.start(document)} disabled={busy !== null}>
             {t('sections.draft_all.button')}
           </button>
         ) : null}

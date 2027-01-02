@@ -21,7 +21,8 @@ import type { IsoDateTime } from './types';
 import { revisionInForce } from './sections';
 import { BASIS_STALE_REASON, namesParty, PARTY_NAME_REASON, withReason } from './staleReasons';
 import { basisOf, ONE_BASIS_SECTION, setOneBasis } from './oneBasis';
-import { definitionFor, VERIFICATION_SOURCE_CHANGED_REASON, verificationRuleNeedsReview } from './buildDocument';
+import { definitionFor, VERIFICATION_SOURCE_CHANGED_REASON, verificationRuleNeedsReview,
+  verificationRulePromptVersion } from './buildDocument';
 import { foldPastedPunctuation } from './pastedText';
 
 /** The words of a paragraph as they were before an edit, and the mark that stood on them: one step of undo. */
@@ -36,6 +37,10 @@ export interface ParagraphSnapshot {
   section?: { status: SectionDraft['status']; staleBecause: string | null };
   /** The state the change left: Undo restores `section` only while nothing else has changed since. */
   after?: { status: SectionDraft['status']; staleBecause: string | null; fingerprint: string };
+  /** The revision's stamp before a hand change of a rule clause, so Undo puts that stamp back. */
+  promptVersion?: string | null;
+  /** The stamp the hand change wrote: Undo puts `promptVersion` back only while this one is still in force. */
+  promptVersionWrote?: string;
 }
 
 // The words are compared character by character after one clean-up, the same on both texts:
@@ -286,9 +291,24 @@ const withRuleVerificationReview = (m: MatterBodyV1): MatterBodyV1 => {
   const draft = m.sections.verification;
   if (draft === undefined) return m;
   const definition = definitionFor('petition');
+  // A mark is never lifted here: the status it replaced is not stored, so lifting it could call an unapproved
+  // verification approved. The advocate approves it again with one click.
   if (definition === null || !verificationRuleNeedsReview(m, definition)) return m;
   const marked = withReason(draft, VERIFICATION_SOURCE_CHANGED_REASON);
   return marked === draft ? m : { ...m, sections: { ...m.sections, verification: marked } };
+};
+
+const RULE_VERIFICATION_PREFIX = 'rule-verification:v1:';
+
+// A hand change of the rule's verification clause is stamped with the sources as they stand at that moment, the
+// same stamp the rule writes, so the review block ends and returns only when a source changes again. A change that
+// leaves the words the same writes no new stamp.
+const restampOfRuleClause = (m: MatterBodyV1, sectionId: SectionId,
+  revision: SectionDraft['revisions'][number], wordsReallyChanged: boolean): { value: string } | undefined => {
+  if (sectionId !== 'verification' || !wordsReallyChanged) return undefined;
+  if (!(revision.promptVersion ?? '').startsWith(RULE_VERIFICATION_PREFIX)) return undefined;
+  const definition = definitionFor('petition');
+  return definition === null ? undefined : { value: verificationRulePromptVersion(m, definition) };
 };
 
 /**
@@ -318,17 +338,23 @@ export const editParagraph = (m: MatterBodyV1, input: ParagraphEditInput): Parag
   const first = parts[0];
   if (first === undefined) return { ok: false, refused: 'empty_text' };
   if (parts.length === 1) {
+    const realChange = wordsChanged(paragraph.text, text);
     const edited: Paragraph = {
       ...paragraph, text,
-      basis: wordsChanged(paragraph.text, text) ? null : paragraph.basis,
+      basis: realChange ? null : paragraph.basis,
       editedBy: 'advocate', editedAt: input.at,
     };
+    const stamp = restampOfRuleClause(m, input.sectionId, revision, realChange);
     const next = withRuleVerificationReview(withParagraphs(m, draft, revision,
-      (paragraphs) => paragraphs.map((candidate) => candidate.id === paragraph.id ? edited : candidate)));
+      (paragraphs) => paragraphs.map((candidate) => candidate.id === paragraph.id ? edited : candidate),
+      undefined, stamp));
     return {
       ok: true,
       matter: next,
-      before: { ...snapshotOf(paragraph, draft), after: afterSnapshotOf(next, input.sectionId) },
+      before: { ...snapshotOf(paragraph, draft),
+        ...(stamp === undefined ? {} : { promptVersion: revision.promptVersion ?? null,
+          promptVersionWrote: stamp.value }),
+        after: afterSnapshotOf(next, input.sectionId) },
     };
   }
   const later = parts.slice(1);
@@ -337,16 +363,21 @@ export const editParagraph = (m: MatterBodyV1, input: ParagraphEditInput): Parag
   }));
   // The first part keeps the basis only when all parts together hold the old words; the later parts ask for one.
   const together = parts.map((part) => part.text).join(' ');
+  const realChange = normalisedForBasis(paragraph.text) !== normalisedForBasis(together);
   const kept: Paragraph = {
     ...paragraph, text: first.text,
-    basis: normalisedForBasis(paragraph.text) === normalisedForBasis(together) ? paragraph.basis : null,
+    basis: realChange ? null : paragraph.basis,
     editedBy: 'advocate', editedAt: input.at,
   };
+  const stamp = restampOfRuleClause(m, input.sectionId, revision, realChange);
   const next = withRuleVerificationReview(withParagraphs(m, draft, revision,
-    (paragraphs) => paragraphs.flatMap((candidate) => candidate.id === paragraph.id ? [kept, ...made] : [candidate])));
+    (paragraphs) => paragraphs.flatMap((candidate) => candidate.id === paragraph.id ? [kept, ...made] : [candidate]),
+    undefined, stamp));
   const before: ParagraphSnapshot = {
     ...snapshotOf(paragraph, draft),
     added: later.map((part) => ({ id: part.id, text: part.text })),
+    ...(stamp === undefined ? {} : { promptVersion: revision.promptVersion ?? null,
+      promptVersionWrote: stamp.value }),
     after: afterSnapshotOf(next, input.sectionId),
   };
   return { ok: true, matter: next, before };
@@ -392,9 +423,28 @@ export const undoEdit = (m: MatterBodyV1, sectionId: SectionId, paragraphId: str
         : { status: 'drafted', staleBecause: null };
     }
   }
-  return withParagraphs(m, draft, revision, (paragraphs) => paragraphs
+  // The former stamp comes back only while the stamp the change wrote is still in force and the words in force
+  // are those the change left. In doubt (another edit since, a saved snapshot without the stamp it wrote) the stop
+  // must not end: a stamp that differs from the present sources is kept so review stays on.
+  let restoredStamp: { value: string | null } | undefined;
+  if (before.promptVersion !== undefined) {
+    const inForce = revision.promptVersion ?? null;
+    const former = before.promptVersion;
+    const wrote = before.promptVersionWrote;
+    const unchangedSince = before.after !== undefined
+      && sectionFingerprint(m, sectionId) === before.after.fingerprint;
+    if (wrote !== undefined && inForce === wrote && unchangedSince) {
+      restoredStamp = { value: former };
+    } else {
+      const definition = sectionId === 'verification' ? definitionFor('petition') : null;
+      const present = definition === null ? undefined : verificationRulePromptVersion(m, definition);
+      if (inForce === present && former !== present) restoredStamp = { value: former };
+    }
+  }
+  return withRuleVerificationReview(withParagraphs(m, draft, revision, (paragraphs) => paragraphs
     .filter((candidate) => candidate.id === paragraphId || addedText.get(candidate.id) !== candidate.text)
-    .map((candidate) => candidate.id === paragraphId ? restored : candidate), kept);
+    .map((candidate) => candidate.id === paragraphId ? restored : candidate), kept,
+  restoredStamp));
 };
 
 /**
@@ -413,7 +463,8 @@ export const paragraphsEditedByAdvocate = (paragraphs: readonly Paragraph[]): bo
 /** The paragraphs of a revision as a change leaves them, and the section left unapproved by the change. */
 const withParagraphs = (m: MatterBodyV1, draft: SectionDraft, target: SectionDraft['revisions'][number],
   edit: (paragraphs: Paragraph[]) => Paragraph[],
-  kept?: { status: SectionDraft['status']; staleBecause: string | null }): MatterBodyV1 => ({
+  kept?: { status: SectionDraft['status']; staleBecause: string | null },
+  promptVersion?: { value: string | null }): MatterBodyV1 => ({
   ...m,
   sections: {
     ...m.sections,
@@ -431,6 +482,7 @@ const withParagraphs = (m: MatterBodyV1, draft: SectionDraft, target: SectionDra
       // the later one is the one in force, so the earlier one stays as it was instead of being edited with it.
       revisions: draft.revisions.map((revision) => revision !== target ? revision : {
         ...revision,
+        ...(promptVersion === undefined ? {} : { promptVersion: promptVersion.value }),
         paragraphs: edit(revision.paragraphs),
       }),
     },

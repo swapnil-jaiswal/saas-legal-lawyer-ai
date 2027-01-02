@@ -387,3 +387,45 @@ describe('PaperSheet on an out-of-date section', () => {
     expect(within(section).queryByText(/1ccd064f|answered question/)).not.toBeInTheDocument();
   });
 });
+
+describe('PaperSheet: the basis box of the petition verification written by rule', () => {
+  const clause = 'I, the deponent above named, do hereby verify that the contents are true.';
+  const specOf = (id: SectionSpec['id'], title: string): SectionSpec => spec(id, 'petition', title, 'model');
+  const draftOf = (id: SectionSpec['id'], text: string): SectionDraft => ({
+    sectionId: id, status: 'drafted', currentRev: 1, staleBecause: null, revisions: [rev([text])],
+  });
+  const ruleVerification = (handEdited: boolean): SectionDraft => ({
+    sectionId: 'verification', status: 'drafted', currentRev: 1, staleBecause: null,
+    revisions: [{
+      rev: 1, createdAt: at, instruction: null, model: null, promptVersion: 'rule-verification:v1:invented',
+      paragraphs: [{ id: 'p1', text: handEdited ? `${clause} Changed by hand.` : clause, factIds: [], basis: null,
+        ...(handEdited ? { editedBy: 'advocate' as const, editedAt: at } : {}) }],
+    }],
+  });
+  const withVerification = (verification: SectionDraft) => ({
+    facts: draftOf('facts', 'Invented fact paragraph.'), grounds: draftOf('grounds', 'Invented grounds paragraph.'),
+    prayer: draftOf('prayer', 'Invented prayer paragraph.'), affidavit: draftOf('affidavit', 'Invented affidavit paragraph.'),
+    verification, synopsis: draftOf('synopsis', 'Invented synopsis paragraph.'),
+  });
+  const paperCatalogue: SectionSpec[] = [
+    specOf('facts', 'Facts'), specOf('grounds', 'Grounds'), specOf('prayer', 'Prayer'),
+    specOf('affidavit', 'Affidavit'), specOf('verification', 'Verification'), specOf('synopsis', 'Synopsis'),
+  ];
+  const boxIn = (section: string) => within(screen.getByRole('region', { name: section }))
+    .queryByRole('combobox', { name: 'Basis of verification' });
+
+  it('absent for the rule\'s clause, present for a clause changed by hand and for every other sworn paragraph', () => {
+    const { rerender, props } = setup({
+      catalogue: paperCatalogue, sections: withVerification(ruleVerification(false)), onSetBasis: vi.fn(),
+    });
+    expect(boxIn('Verification')).not.toBeInTheDocument();
+    expect(boxIn('Facts')).toBeInTheDocument();
+    expect(boxIn('Affidavit')).toBeInTheDocument();
+    expect(boxIn('Grounds')).not.toBeInTheDocument();
+    expect(boxIn('Prayer')).not.toBeInTheDocument();
+    expect(boxIn('Synopsis')).not.toBeInTheDocument();
+    rerender(<PaperSheet {...props} catalogue={paperCatalogue}
+      sections={withVerification(ruleVerification(true))} onSetBasis={vi.fn()} />);
+    expect(boxIn('Verification')).toBeInTheDocument();
+  });
+});
