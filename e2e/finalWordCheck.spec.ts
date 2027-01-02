@@ -9,8 +9,9 @@ import { readFile } from 'node:fs/promises';
 import { inflateRawSync } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
 import { readZipEntry, writeZipStore } from '../apps/web/src/export/zip';
+import { unzipAll } from '../apps/web/src/features/finalWord/unzipAll';
 import { translate } from '../packages/core/src/i18n';
-import { fakeWorld, openNewDraft, openSettings, openStep, openTab, signIn } from './fixtures/flow';
+import { fakeWorld, fillRequiredSections, openNewDraft, openSettings, openStep, openTab, setCaseDetail, signIn } from './fixtures/flow';
 
 const SHOTS = process.env.FINAL_WORD_SHOTS ?? '';
 const WIDE = { width: 1280, height: 800 };
@@ -36,12 +37,6 @@ const CASE_DETAILS: readonly { label: string; value: string }[] = [
 ];
 
 // The parts of a Word file the draft writes. Any part the writer leaves out is skipped.
-const PARTS = [
-  '[Content_Types].xml', '_rels/.rels', 'word/document.xml', 'word/_rels/document.xml.rels', 'word/styles.xml',
-  'word/settings.xml', 'word/numbering.xml', 'word/fontTable.xml', 'word/webSettings.xml', 'word/theme/theme1.xml',
-  'docProps/core.xml', 'docProps/app.xml',
-];
-
 // A comments part of its own, added to the edited file: one comment, invented words.
 const COMMENTS_XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
   + '<w:comments xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
@@ -62,6 +57,9 @@ const auditScript = `(() => {
   const shown = (el) => {
     const cs = getComputedStyle(el);
     if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+    // The inside of a closed fold is not on the screen, though the browser still gives it boxes.
+    const fold = el.closest('details');
+    if (fold !== null && !fold.open && el.closest('summary') === null) return false;
     const r = el.getBoundingClientRect();
     return r.width > 1 && r.height > 1;
   };
@@ -138,7 +136,27 @@ const check = async (page: Page, width: number, view: string): Promise<void> => 
 /** A screenshot of the panel for the report, only when a folder is named. */
 const shot = async (page: Page, name: string): Promise<void> => {
   if (SHOTS === '') return;
+  // The draft's sticky header would be drawn over the tall panel while it is pictured: for the picture only it stays in
+  // its place on the page, and it is put back right after.
+  const held = await page.evaluate(() => {
+    const out: number[] = [];
+    document.querySelectorAll('body *').forEach((el, at) => {
+      const place = getComputedStyle(el).position;
+      if ((place === 'sticky' || place === 'fixed') && el.closest('[data-testid="draft-tool"]') === null) {
+        (el as HTMLElement).dataset.shotPlace = (el as HTMLElement).style.position;
+        (el as HTMLElement).style.position = 'static';
+        out.push(at);
+      }
+    });
+    return out.length;
+  });
   await page.locator('[data-testid="draft-tool"]').screenshot({ path: `${SHOTS}/${name}.png` });
+  if (held > 0) {
+    await page.evaluate(() => document.querySelectorAll<HTMLElement>('[data-shot-place]').forEach((el) => {
+      el.style.position = el.dataset.shotPlace ?? '';
+      delete el.dataset.shotPlace;
+    }));
+  }
 };
 
 const addParty = async (page: Page, name: string, role: 'Petitioner' | 'Respondent'): Promise<void> => {
@@ -166,7 +184,10 @@ const makeDraft = async (page: Page, width: number, title = TITLE): Promise<void
   await page.getByLabel('Bare facts', { exact: true }).blur();
   await openStep(page, 'Court and counsel');
   const form = page.getByRole('region', { name: 'Case details' });
-  for (const { label, value } of CASE_DETAILS) await form.getByLabel(label, { exact: true }).fill(value);
+  for (const { label, value } of CASE_DETAILS) await setCaseDetail(page, label, value, form);
+  // The required sections get text and the earlier-petition choice is made, so nothing stops the download; the case
+  // details typed above stay (the helper fills only empty ones).
+  await fillRequiredSections(page, title);
 };
 
 /** The draft's own Word file, as the Export tab downloads it. */
@@ -211,22 +232,31 @@ const addTrackedDeletion = (xml: string): string => {
   return xml.slice(0, at) + paragraph + xml.slice(at);
 };
 
-/** The edited file: a wording change, a removed date paragraph, a changed date, a tracked deletion and a comment. */
+/** The edited file: a wording change, a removed date paragraph, a changed date, a tracked deletion and a comment.
+ * Every other part of the download is kept as it came, so headers and footers stay the same. */
 const editedFrom = async (zip: Uint8Array): Promise<Uint8Array> => {
   const encoder = new TextEncoder();
+  const parts = await unzipAll(zip, inflate);
+  if (parts === null) throw new Error("the draft's file could not be unzipped");
   const entries: { name: string; data: Uint8Array }[] = [];
-  for (const name of PARTS) {
-    const data = await readZipEntry(zip, name, inflate);
-    if (data === null) continue;
-    if (name !== 'word/document.xml') {
+  for (const [name, data] of parts) {
+    if (data === null) throw new Error(`the draft's file has an unreadable part ${name}`);
+    const text = textOf(data) ?? '';
+    if (name === 'word/document.xml') {
+      let xml = replaceWords(text, 'Invented Side', 'Invented Client');
+      xml = removeParagraph(xml, '12 March 2030');
+      xml = replaceWords(xml, 'sitting of 3 March 2026', 'sitting of 13 March 2026');
+      entries.push({ name, data: encoder.encode(addTrackedDeletion(xml)) });
+    } else if (name === 'word/_rels/document.xml.rels') {
+      // The comments part is tied to the document, as Word ties it.
+      entries.push({ name, data: encoder.encode(text.replace('</Relationships>',
+        '<Relationship Id="rIdInventedComments" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/></Relationships>')) });
+    } else if (name === '[Content_Types].xml') {
+      entries.push({ name, data: encoder.encode(text.replace('</Types>',
+        '<Override PartName="/word/comments.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"/></Types>')) });
+    } else {
       entries.push({ name, data });
-      continue;
     }
-    let xml = replaceWords(textOf(data) ?? '', 'Invented Side', 'Invented Client');
-    xml = removeParagraph(xml, '12 March 2030');
-    xml = replaceWords(xml, 'sitting of 3 March 2026', 'sitting of 13 March 2026');
-    xml = addTrackedDeletion(xml);
-    entries.push({ name, data: encoder.encode(xml) });
   }
   entries.push({ name: 'word/comments.xml', data: encoder.encode(COMMENTS_XML) });
   return writeZipStore(entries);
@@ -237,7 +267,8 @@ const openCheck = async (page: Page, label: string, moreLabel: string): Promise<
   const more = page.getByRole('button', { name: moreLabel, exact: true });
   await expect(more).toBeVisible({ timeout: 10_000 });
   if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click();
-  await page.getByRole('button', { name: label, exact: true }).click();
+  // The More menu's own item: the Check and download tab offers a button with the same words.
+  await page.locator('button[data-closes-menu]').getByText(label, { exact: true }).click();
   await expect(page.getByTestId('draft-tool')).toBeVisible();
 };
 
@@ -347,7 +378,7 @@ test.describe('the check of the final Word file', () => {
     await page.keyboard.press('Enter');
     // Tab until the check's button has the focus, as a keyboard user would.
     for (let i = 0; i < 40; i += 1) {
-      if (await page.getByRole('button', { name: en('final_word.open'), exact: true }).evaluate((el) => el === el.ownerDocument.activeElement)) break;
+      if (await page.locator('button[data-closes-menu]').getByText(en('final_word.open'), { exact: true }).evaluate((el) => el === el.ownerDocument.activeElement)) break;
       await page.keyboard.press('Tab');
     }
     await page.keyboard.press('Enter');
@@ -404,7 +435,7 @@ test.describe('the check of the final Word file', () => {
       'final_word.full.previous', 'final_word.full.old', 'final_word.full.new', 'final_word.full.deleted']) {
       expect(panelText, `the English of ${key} is not on the panel`).not.toContain(en(key));
     }
-    if (width === WIDE.width) await shot(page, 'final-word-hi-1280');
+    await shot(page, `final-word-hi-${width}`);
   });
   }
 });

@@ -9,7 +9,7 @@ import { inflateRawSync } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
 import { readZipEntry, writeZipStore } from '../apps/web/src/export/zip';
 import { translate } from '../packages/core/src/i18n';
-import { addParty, fakeWorld, openNewDraft, openStep, openTab, signIn } from './fixtures/flow';
+import { addParty, fakeWorld, fillRequiredSections, openNewDraft, openStep, openTab, setCaseDetail, signIn } from './fixtures/flow';
 import { AUDIT } from './fixtures/widthAudit';
 
 const WIDE = { width: 1280, height: 800 };
@@ -72,7 +72,10 @@ const makeDraft = async (page: Page, title: string, nameA: string, nameB: string
   await page.getByLabel('Bare facts', { exact: true }).blur();
   await openStep(page, 'Court and counsel');
   const form = page.getByRole('region', { name: 'Case details' });
-  for (const { label, value } of CASE_DETAILS) await form.getByLabel(label, { exact: true }).fill(value);
+  for (const { label, value } of CASE_DETAILS) await setCaseDetail(page, label, value, form);
+  // The required sections get text and the earlier-petition choice is made, so nothing stops the download; the case
+  // details typed above stay (the helper fills only empty ones).
+  await fillRequiredSections(page, title);
 };
 
 /** The draft's own Word file, as the Export tab downloads it. */
@@ -108,7 +111,8 @@ const openCheck = async (page: Page): Promise<void> => {
   const more = page.getByRole('button', { name: 'More', exact: true });
   await expect(more).toBeVisible({ timeout: 10_000 });
   if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click();
-  await page.getByRole('button', { name: en('final_word.open'), exact: true }).click();
+  // The More menu's own item: the Check and download tab offers a button with the same words.
+  await page.locator('button[data-closes-menu]').getByText(en('final_word.open'), { exact: true }).click();
   await expect(page.getByTestId('draft-tool')).toBeVisible();
 };
 
