@@ -146,7 +146,7 @@ const completedYears = (born: WrittenDate, today: Date): number => {
 }
 
 // The age as the vakalatnama reads it: a full valid date of birth in the past, or the whole box as a plain number
-// of completed years, with optional Aged or about before it and optional years / year / yrs / वर्ष after it.
+// of completed years, with optional Aged or about before it and optional years / year / yrs / वर्ष / साल after it.
 // Any other text is not understood: null. An empty box is nothing typed, also null.
 // A number above the greatest human age is not understood either: 2010 in the age box is a year of birth.
 const GREATEST_AGE = 120
@@ -166,7 +166,7 @@ export const understoodAgeOf = (p: Party, today: Date | string = new Date().toIS
     const years = completedYears(born, day)
     return isAfter(born, day) || years > GREATEST_AGE ? null : years
   }
-  const m = /^(?:(?:aged|about)\s+)?(\d+)(?:\s*(?:years?|yrs?|वर्ष))?\.?$/iu.exec(text)
+  const m = /^(?:(?:aged|about)\s+)?(\d+)(?:\s*(?:years?|yrs?|वर्ष|साल))?\.?$/iu.exec(text)
   if (m === null) return null
   const age = Number(m[1])
   return Number.isInteger(age) && age >= 0 && age <= GREATEST_AGE ? age : null

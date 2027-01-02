@@ -13,7 +13,9 @@ const PLAIN_YES = /^\s*(yes|y|हाँ|हां)(?![\p{L}\p{M}])(?!\s*(?:[-/]|
 // The whole answer to the earlier-proceedings question is a plain no only when it is one of the fixed short
 // list, English or Hindi. Any other answer, a sentence or extra words included, is not read as a declaration
 // and stays for the advocate.
-const PLAIN_NO_ANSWER = /^\s*(?:no|none|none\s+filed|nil|नहीं|कोई\s+नहीं|शून्य)[.।]?\s*$/iu;
+const PLAIN_NO_WORDS: readonly string[] = ['no', 'none', 'none filed', 'nil', 'नहीं', 'कोई नहीं', 'शून्य'];
+// The one way a short answer is read: without a final full stop or danda, extra spaces and letter case.
+const bareAnswer = (answer: string): string => answer.trim().replace(/[.।]$/, '').trim().replace(/\s+/g, ' ').toLowerCase();
 
 // The written interview answer on an earlier petition: true when the whole answer is one of the fixed plain no list,
 // English or Hindi. It never decides the declaration; it only says whether the typed answer is a plain no (for the
@@ -25,7 +27,7 @@ export const earlierPetitionPlainNoAnswer = (
     one.key === 'earlier_proceedings' && !one.notApplicable && hasVisibleText(one.answer));
   if (given === undefined) return null;
   const text = given.answer.trim();
-  return PLAIN_NO_ANSWER.test(text) ? text : null;
+  return PLAIN_NO_WORDS.includes(bareAnswer(text)) ? text : null;
 };
 
 export const earlierPetitionChoiceFromInterview = (
@@ -37,7 +39,6 @@ export const earlierPetitionChoiceFromInterview = (
 // names no case. In a new draft such an answer never prints and never counts as a record.
 const SAYS_NOT_APPLICABLE: readonly string[] = ['n/a', 'na', 'n.a', 'not applicable', 'लागू नहीं'];
 const SAYS_ONLY_YES: readonly string[] = ['yes', 'हाँ', 'हां'];
-const bareAnswer = (answer: string): string => answer.trim().replace(/[.।]$/, '').trim().replace(/\s+/g, ' ').toLowerCase();
 const onlySigns = (answer: string): boolean => !/[\p{L}\p{N}]/u.test(answer);
 const statesNothing = (answer: string): boolean => onlySigns(answer)
   || SAYS_NOT_APPLICABLE.includes(bareAnswer(answer)) || SAYS_ONLY_YES.includes(bareAnswer(answer));
@@ -45,7 +46,7 @@ const statesNothing = (answer: string): boolean => onlySigns(answer)
 // The longer plain-no list decides only that a written answer agrees with a stored none_filed choice: the plain no
 // words and the answers that state nothing, except a bare Yes, which speaks against the choice.
 const NONE_FILED_AGREE_WORDS: ReadonlySet<string> = new Set([
-  'no', 'none', 'none filed', 'nil', 'नहीं', 'कोई नहीं', 'शून्य', ...SAYS_NOT_APPLICABLE,
+  ...PLAIN_NO_WORDS, ...SAYS_NOT_APPLICABLE,
 ]);
 const earlierProceedingAnswersShown = (interview: readonly InterviewAnswer[] | undefined): string[] =>
   (interview ?? []).filter((one) => one.key === 'earlier_proceedings' && !one.notApplicable && hasVisibleText(one.answer))

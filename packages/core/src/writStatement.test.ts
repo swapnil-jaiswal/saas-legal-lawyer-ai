@@ -1178,8 +1178,8 @@ describe('writ-statement input table: old draft rows', () => {
 // Hindi words) is read exactly like No. An answer that states nothing (N/A, Yes, a lone sign) is no declaration:
 // "not applicable" could be untrue, so the download stops until the advocate chooses or records the earlier case.
 describe('short written answers on earlier petitions, new draft', () => {
-  const PLAIN = ['Nil.', 'None.', 'none filed.', ' NIL ', 'No.', 'शून्य', 'शून्य।', 'कोई नहीं।', 'नहीं.']
-  const NOTHING = ['N/A', 'n/a.', 'NA', 'N.A.', 'Not applicable', 'Not applicable.', 'Yes', 'yes.', 'हाँ', 'हां।', 'लागू नहीं', '-', '.', '--', '____']
+  const PLAIN = ['Nil.', 'None.', 'none filed.', ' NIL ', 'No.', 'शून्य', 'शून्य।', 'कोई नहीं।', 'नहीं.', 'नहीं ।', 'कोई  नहीं ।', 'शून्य ।', 'No .', 'No ।', 'None  filed .']
+  const NOTHING = ['N/A', 'n/a.', 'NA', 'N.A.', 'Not applicable', 'Not applicable.', 'Yes', 'yes.', 'हाँ', 'हां।', 'लागू नहीं', 'लागू नहीं ।', 'N/A .', '-', '.', '--', '____']
   const SENTENCE = ['No, but a representation is pending.', 'Yes, WP 123 of 2020 was dismissed.', 'Not applicable as this is the first petition.', '2020']
   const first = templates()[0] as CourtTemplateV1
   const of = (over: Partial<MatterBodyV1>) => bothLanguages({ paperLayout: 2, ...over }).map((m) => ({ m,

@@ -41,12 +41,13 @@ describe.each(['new', 'old'] as const)('the age box of a %s draft', (layout) => 
       for (const lang of LANGS) expect(read(matter(layout, lang, { age })), lang).toMatchObject({ personal: false, blank: true })
       expect(read(matter(layout, 'en', { age })).gaps).toContain(asks)
     })
-  it.each(['18', '45 years', '120', '05/06/1990', ''])('%j signs personally, as before', (age) => {
+  it.each(['18', '45 years', '45 साल', '४५ साल', '120', '05/06/1990', ''])('%j signs personally, as before', (age) => {
     for (const lang of LANGS) expect(read(matter(layout, lang, { age })), lang).toMatchObject({ personal: true, blank: false })
     expect(read(matter(layout, 'en', { age })).gaps).not.toContain(asks)
   })
-  it('17 prints through the blank, as before', () => {
-    expect(read(matter(layout, 'en', { age: '17' }))).toMatchObject({ personal: false, blank: true })
+  it.each(['17', '17 साल'])('%s prints through the blank', (age) => {
+    expect(read(matter(layout, 'en', { age }))).toMatchObject({ personal: false, blank: true })
+    expect(read(matter(layout, 'en', { age })).gaps).toContain('guardian')
   })
 })
 
