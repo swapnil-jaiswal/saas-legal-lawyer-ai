@@ -656,9 +656,10 @@ const readTextPart = (
 
   visitElement(root, null)
   // A field whose end never comes still has its instruction compared: a changed link address must not pass unseen.
+  // It is never taken as calculated, because every word after it carries its mark and would then go uncompared.
   while (fieldStack.length > 0) {
     const open = fieldStack.pop()
-    if (open !== undefined) fields[open.index] = fieldInfoOf(open.instruction)
+    if (open !== undefined) fields[open.index] = { ...fieldInfoOf(open.instruction), calculated: false }
   }
 
   const raw = rawTextCount(bytes) ?? -1
