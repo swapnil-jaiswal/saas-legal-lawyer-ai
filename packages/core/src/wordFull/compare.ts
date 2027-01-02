@@ -55,7 +55,8 @@ const partOrder = (key: PartKey): [number, number, number, number, string] => {
   if (key === 'footnotes') return [2, 0, 0, 0, key]
   if (key === 'endnotes') return [3, 0, 0, 0, key]
   if (key === 'comments') return [4, 0, 0, 0, key]
-  return [5, 0, 0, 0, key]
+  if (key === 'numbering') return [5, 0, 0, 0, key]
+  return [6, 0, 0, 0, key]
 }
 
 const comparePartOrder = (a: PartKey, b: PartKey): number => {
@@ -90,6 +91,33 @@ const paragraphGroups = (side: Side): ParaGroup[] => {
   return groups
 }
 
+// Two stretches of one length too long to diff are set side by side word for word: words replaced one for one are
+// each shown alone. A stretch whose words were added or taken away is not of one length, and one with many changed
+// places is another text: either stays one block. False when the stretch was left whole.
+const POSITIONAL_MAX_CHANGES = 200
+
+const addPositionalBlocks = (
+  segs: KSeg[], dSide: Side, fSide: Side, dK0: number, fK0: number, len: number,
+): boolean => {
+  const runs: KSeg[] = []
+  let changes = 0
+  let i = 0
+  while (i < len) {
+    const same = dSide.keyedKeys[dK0 + i] === fSide.keyedKeys[fK0 + i]
+    let j = i + 1
+    while (j < len && (dSide.keyedKeys[dK0 + j] === fSide.keyedKeys[fK0 + j]) === same) j += 1
+    if (same) runs.push({ kind: 'equal', dK0: dK0 + i, fK0: fK0 + i, len: j - i })
+    else {
+      changes += 1
+      if (changes > POSITIONAL_MAX_CHANGES) return false
+      runs.push({ kind: 'block', dK0: dK0 + i, dK1: dK0 + j, fK0: fK0 + i, fK1: fK0 + j, whole: false })
+    }
+    i = j
+  }
+  segs.push(...runs)
+  return true
+}
+
 const addTokenDiffBlock = (
   segs: KSeg[],
   dSide: Side,
@@ -99,10 +127,24 @@ const addTokenDiffBlock = (
   fK0: number,
   fK1: number,
 ): void => {
+  // The words the two sides share at the start and at the end are equal stretches of their own, so a long paragraph
+  // with a change or two is diffed on its middle only and never falls to one whole block.
+  let head = 0
+  while (dK0 + head < dK1 && fK0 + head < fK1 && dSide.keyedKeys[dK0 + head] === fSide.keyedKeys[fK0 + head]) head += 1
+  let tail = 0
+  while (dK1 - tail > dK0 + head && fK1 - tail > fK0 + head
+    && dSide.keyedKeys[dK1 - tail - 1] === fSide.keyedKeys[fK1 - tail - 1]) tail += 1
+  if (head > 0 || tail > 0) {
+    if (head > 0) segs.push({ kind: 'equal', dK0, fK0, len: head })
+    addTokenDiffBlock(segs, dSide, fSide, dK0 + head, dK1 - tail, fK0 + head, fK1 - tail)
+    if (tail > 0) segs.push({ kind: 'equal', dK0: dK1 - tail, fK0: fK1 - tail, len: tail })
+    return
+  }
   const n = dK1 - dK0
   const m = fK1 - fK0
   if (n === 0 && m === 0) return
   if (n + m > 40000) {
+    if (n === m && addPositionalBlocks(segs, dSide, fSide, dK0, fK0, n)) return
     segs.push({ kind: 'block', dK0, dK1, fK0, fK1, whole: true })
     return
   }
@@ -507,6 +549,8 @@ const groupsMergeable = (
   ) return true
   if (overlapRanges(left.draft, right.draft) || overlapRanges(left.file, right.file)) return true
   if (left.draft[1] >= right.draft[0] || left.file[1] >= right.file[0]) return false
+  // Words Word marks as deleted stay an item of their own beside a plain change, so they are still named deleted.
+  if ((left.forcedKind === 'tracked_deleted') !== (right.forcedKind === 'tracked_deleted')) return false
   return (
     bridgeSeparators(dSide, left.draft[1], right.draft[0]) &&
     bridgeSeparators(fSide, left.file[1], right.file[0])

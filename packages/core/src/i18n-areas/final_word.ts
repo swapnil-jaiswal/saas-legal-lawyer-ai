@@ -117,6 +117,8 @@ export const finalWordWords: UiCatalogue = {
   // translator: check
   'final_word.full.endnote': { en: 'Endnote {n}', hi: 'अंत-टिप्पणी {n}' },
   // translator: check
+  'final_word.full.numbering_label': { en: 'Words of the automatic numbers, label {n}', hi: 'स्वचालित क्रमांक के शब्द, लेबल {n}' },
+  // translator: check
   'final_word.full.comment': { en: 'Comment {n}', hi: 'टिप्पणी {n}' },
   // translator: check
   'final_word.full.box': { en: 'Text box {n}', hi: 'टेक्स्ट बॉक्स {n}' },

@@ -82,6 +82,8 @@ export type PartKey =
   | 'footnotes'
   | 'endnotes'
   | 'comments'
+  /** The words of the automatic numbers (w:lvlText), when they hold any letters: "Ground %1:". */
+  | 'numbering'
   | `unused:${string}`
 
 /** Every character of a text part, counted. */

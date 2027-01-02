@@ -54,7 +54,11 @@ export const unzipAll = async (zip: Uint8Array, inflate: InflateRawFn): Promise<
       if (declaredTotal > MAX_PACKAGE_BYTES) return null;
       const name = decoder.decode(zip.subarray(nameStart, nameStart + nameLength));
       // A folder entry holds no bytes of its own; the files inside it are listed in their own entries.
-      if (!name.endsWith('/')) names.push(name);
+      // Two entries of one name would let one copy be read and the other pass unseen: the package is refused.
+      if (!name.endsWith('/')) {
+        if (names.includes(name)) return null;
+        names.push(name);
+      }
       p = next;
     }
 

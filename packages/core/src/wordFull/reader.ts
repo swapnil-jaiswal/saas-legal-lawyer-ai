@@ -164,6 +164,8 @@ const mainDocumentPath = (parts: PackageParts): string => {
 
 const BINARY_EXTENSIONS: ReadonlySet<string> = new Set(['png', 'jpg', 'jpeg', 'gif', 'bmp', 'emf', 'wmf', 'tif', 'tiff', 'svg', 'bin'])
 
+const PICTURE_EXTENSIONS: ReadonlySet<string> = new Set(['png', 'jpg', 'jpeg', 'gif', 'bmp', 'emf', 'wmf', 'tif', 'tiff', 'svg'])
+
 const NOT_TEXT_EXACT: ReadonlySet<string> = new Set([
   '[Content_Types].xml', 'word/styles.xml', 'word/stylesWithEffects.xml', 'word/settings.xml',
   'word/webSettings.xml', 'word/fontTable.xml', 'word/numbering.xml', 'word/commentsExtended.xml',
@@ -653,6 +655,11 @@ const readTextPart = (
   }
 
   visitElement(root, null)
+  // A field whose end never comes still has its instruction compared: a changed link address must not pass unseen.
+  while (fieldStack.length > 0) {
+    const open = fieldStack.pop()
+    if (open !== undefined) fields[open.index] = fieldInfoOf(open.instruction)
+  }
 
   const raw = rawTextCount(bytes) ?? -1
   if (!unknownSeen) {
@@ -663,6 +670,38 @@ const readTextPart = (
   const count: PartCount = { total, read, layout, instructions, alternateCopies: copyChars, raw }
   const part: ReadPart = { key, path, pieces, fields, alternateCopies: copies, count }
   return { part, couldNot }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The words of the automatic numbers: each w:lvlText that holds a letter once the %1 places are taken out, in the
+// order numbering.xml gives them, one paragraph each. Null when there are none; 'damaged' when the part is.
+
+const LETTER = /\p{L}/u
+
+const numberingLabels = (parts: PackageParts, path: string): ReadPart | null | 'damaged' => {
+  const bytes = parts.get(path)
+  if (bytes === undefined) return null
+  if (bytes === null) return 'damaged'
+  const root = parseXmlPart(bytes)
+  if (root === null) return 'damaged'
+  const values: string[] = []
+  const walk = (el: XmlElement): void => {
+    if (canonName(el) === 'w:lvlText') {
+      const value = wAttr(el, 'val') ?? ''
+      if (LETTER.test(value.replace(/%\d/g, ''))) values.push(value)
+    }
+    for (const child of el.children) if (isElement(child)) walk(child)
+  }
+  walk(root)
+  if (values.length === 0) return null
+  const pieces: Piece[] = []
+  let chars = 0
+  for (const value of values) {
+    pieces.push({ kind: 'text', text: value }, { kind: 'paragraph_end', text: '\n' })
+    chars += value.length
+  }
+  const count: PartCount = { total: chars, read: chars, layout: 0, instructions: 0, alternateCopies: 0, raw: chars }
+  return { key: 'numbering', path, pieces, fields: [], alternateCopies: [], count }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -748,6 +787,9 @@ const readPackage = (parts: PackageParts): WordRead => {
   ordered.push(...unused)
 
   const partsOut: ReadPart[] = []
+  const numberingPath = firstOfKind('numbering') ?? 'word/numbering.xml'
+  const labels = numberingLabels(parts, numberingPath)
+  if (labels === 'damaged') couldNot.push({ reason: 'damaged_part', where: numberingPath })
   for (const { path, key } of ordered) {
     if (path === mainPath) {
       try {
@@ -776,6 +818,12 @@ const readPackage = (parts: PackageParts): WordRead => {
   const notText: string[] = []
   for (const [path, bytes] of parts) {
     if (keyByPath.has(path)) continue
+    // An embedded object (a sheet, another document, an OLE object) may show words on the page that are not read
+    // here; only a picture is passed over as not text.
+    if (path.startsWith('word/embeddings/') && !PICTURE_EXTENSIONS.has(extensionOf(path))) {
+      couldNot.push({ reason: 'unknown_part', where: path })
+      continue
+    }
     if (isKnownNotText(path)) { notText.push(path); continue }
     if (bytes === null) { couldNot.push({ reason: 'damaged_part', where: path }); continue }
     const raw = rawTextCount(bytes)
@@ -784,6 +832,12 @@ const readPackage = (parts: PackageParts): WordRead => {
     else notText.push(path)
   }
   notText.sort()
+  // The words of the automatic numbers come after the notes: compared like any text, listed apart from the paper.
+  if (labels !== 'damaged' && labels !== null) {
+    partsOut.push(labels)
+    const at = notText.indexOf(numberingPath)
+    if (at >= 0) notText.splice(at, 1)
+  }
 
   const hasText = partsOut.some((part) => part.pieces.some((piece) => piece.kind === 'text' || piece.kind === 'symbol'))
   if (!hasText) return { ok: false, reason: 'empty' }

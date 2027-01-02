@@ -30,6 +30,7 @@ export const placeText = (t: T, item: WordItem): string => {
   const n = item.inside?.id ?? (item.draft.length > 0 ? item.paragraph.draft : item.paragraph.file);
   if (item.part === 'footnotes') return t('final_word.full.footnote', { n });
   if (item.part === 'endnotes') return t('final_word.full.endnote', { n });
+  if (item.part === 'numbering') return t('final_word.full.numbering_label', { n });
   return t('final_word.full.comment', { n });
 };
 
