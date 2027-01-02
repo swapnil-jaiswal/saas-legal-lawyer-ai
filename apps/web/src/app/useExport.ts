@@ -44,6 +44,7 @@ import { runExport } from '../export/runExport';
 import { affidavitOpeningBlankPlaces } from '@arzi/core/exportGate';
 import { browserDownload, createExportDeps } from './exportDeps';
 import { supportGapKey } from '../features/authorities/supportGapWords';
+import { downloadKey, noteDownload } from '../features/finalWord/downloadRecord';
 
 // A build fault is a client-side refusal with no relay code, so it has no key of its own in messages.ts: its words are
 // the catalogue's `workspace.export.build_failed`, and the index note that leaves the page column blank is
@@ -73,6 +74,8 @@ export interface ExportOptions {
   onBackup(): void;
   /** The export steps. The real ones by default; a test may stand in for them. */
   steps?: Parameters<RunExport>[1];
+  /** The draft's own id for the download record; the title stands in when the caller has no separate id. */
+  draftId?: string;
 }
 
 export interface ExportState {
@@ -158,6 +161,7 @@ export const useExport = (o: ExportOptions): ExportState => {
   const message = useMessage();
   const t = useT();
   const uiLang = useUiLang();
+  const draftId = o.draftId ?? title;
   const buildFailed = t('workspace.export.build_failed');
   const steps = useMemo(() => injected ?? createExportDeps(browserDownload), [injected]);
 
@@ -426,8 +430,17 @@ export const useExport = (o: ExportOptions): ExportState => {
     setBusy(true);
     setError(null);
 
+    // The download record is noted before the file reaches the browser; the record keeps no text and lives only
+    // in this page.
+    const downloadable: Parameters<RunExport>[1] = {
+      ...steps,
+      save: (file) => {
+        void noteDownload(downloadKey(draftId, documentId), file.bytes, at);
+        steps.save(file);
+      },
+    };
     // runExport runs the gate first and each step in its own order; this hook only supplies the inputs.
-    void runExport(input, steps).then((outcome: ExportOutcome) => {
+    void runExport(input, downloadable).then((outcome: ExportOutcome) => {
       if (outcome.ok) {
         setLastExportAt(at);
         // Kept, not thrown away: the file has been saved, so the advocate needs to hear what it still needs
@@ -444,7 +457,7 @@ export const useExport = (o: ExportOptions): ExportState => {
       busyRef.current = false;
       setBusy(false);
     });
-  }, [steps, inputAt, now, message, buildFailed, documentId]);
+  }, [steps, inputAt, now, message, buildFailed, documentId, draftId]);
 
   return {
     documentId,
