@@ -288,11 +288,11 @@ describe('FinalWordPanel result', () => {
     expect(banner).toHaveTextContent("This file doesn't look like this draft's paper: only 12% of the words match.");
     expect(screen.queryByRole('list')).toBeNull();
     expect(screen.queryByText(/differences, 0 of them small/)).toBeNull();
-    expect(screen.queryByText('Not checked: changes of formatting and pictures.')).toBeNull();
+    expect(screen.queryByText('Not checked: changes of formatting, pictures and the number at which the pages start.')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Show the differences anyway' }));
     expect(screen.getByRole('list')).toBeInTheDocument();
     expect(screen.getByText('1 differences, 0 of them small (spaces or quote marks)')).toBeInTheDocument();
-    expect(screen.getByText('Not checked: changes of formatting and pictures.')).toBeInTheDocument();
+    expect(screen.getByText('Not checked: changes of formatting, pictures and the number at which the pages start.')).toBeInTheDocument();
   });
 
   it('renders every item in result order with nothing grouped, sorted or hidden', async () => {
@@ -428,7 +428,7 @@ describe('FinalWordPanel result', () => {
   it('always says what is not checked and that a moved paragraph shows as removed and added', async () => {
     setup({ outcome: resultOutcome(compare([oneItem('old', 'new')])) });
     choose();
-    expect(await screen.findByText('Not checked: changes of formatting and pictures.')).toBeInTheDocument();
+    expect(await screen.findByText('Not checked: changes of formatting, pictures and the number at which the pages start.')).toBeInTheDocument();
     expect(screen.getByText('A paragraph that was moved shows as removed in one place and added in another.')).toBeInTheDocument();
   });
 
@@ -445,9 +445,9 @@ describe('FinalWordPanel result', () => {
     });
     setup({ outcome: resultOutcome(result) });
     choose();
-    expect(await screen.findByText('The automatic numbers of 4 paragraphs are not compared.')).toBeInTheDocument();
+    expect(await screen.findByText('The form and the start of the automatic numbers of 4 paragraphs are compared; the running number is not.')).toBeInTheDocument();
     expect(screen.getByText('Text in the old Hindi font Shusha is compared letter by letter as typed, not as Hindi.')).toBeInTheDocument();
-    expect(screen.getByText('3 page numbers, dates and other calculated fields were read, not compared.')).toBeInTheDocument();
+    expect(screen.getByText('3 page numbers were read, not compared.')).toBeInTheDocument();
     expect(screen.getByText('word/header9.xml: not used in the document')).toBeInTheDocument();
   });
 
@@ -632,9 +632,9 @@ describe('FinalWordPanel in Hindi', () => {
     expect(screen.getByText('ड्राफ़्ट में')).toBeInTheDocument();
     expect(screen.getByText('आपकी फ़ाइल में')).toBeInTheDocument();
     expect(screen.getByText('छोटा')).toBeInTheDocument();
-    expect(screen.getByText('जाँचा नहीं गया: फ़ॉर्मैटिंग और चित्रों के बदलाव।')).toBeInTheDocument();
-    expect(screen.getByText('2 अनुच्छेदों की स्वचालित संख्याएँ नहीं मिलाई गईं।')).toBeInTheDocument();
-    expect(screen.getByText('1 पृष्ठ संख्याएँ, तारीखें और अन्य गणना वाले फ़ील्ड पढ़े गए, मिलाए नहीं गए।')).toBeInTheDocument();
+    expect(screen.getByText('जाँचा नहीं गया: फ़ॉर्मैटिंग, चित्रों और पृष्ठ संख्या की शुरुआत के बदलाव।')).toBeInTheDocument();
+    expect(screen.getByText('2 अनुच्छेदों की स्वचालित संख्याओं का रूप और शुरुआत मिलाई जाती है; चलने वाली संख्या नहीं मिलाई जाती।')).toBeInTheDocument();
+    expect(screen.getByText('1 पृष्ठ संख्याएँ पढ़ी गईं, मिलाई नहीं गईं।')).toBeInTheDocument();
     const next = screen.getByRole('button', { name: 'अगला अंतर' });
     fireEvent.click(next);
     expect(screen.getByRole('status')).toHaveTextContent('1 में से 1');

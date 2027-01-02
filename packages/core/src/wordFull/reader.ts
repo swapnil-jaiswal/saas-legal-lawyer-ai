@@ -5,7 +5,7 @@ import type {
   CouldNot, FieldInfo, PackageParts, PartCount, PartKey, Piece, PieceKind, PieceMark, ReadPart, ReadWordParts,
   WordRead,
 } from './types'
-import { CALCULATED_FIELDS, LAYOUT_ELEMENTS } from './types'
+import { LAYOUT_ELEMENTS } from './types'
 import type { XmlElement, XmlText } from './xmlScan'
 import { isElement, parseXmlPart } from './xmlScan'
 import { rawTextCount } from './rawCount'
@@ -192,7 +192,7 @@ const isKnownNotText = (path: string): boolean => {
 // ---------------------------------------------------------------------------------------------------------------
 // Styles: only the numbering a paragraph style carries, following w:basedOn.
 
-interface StyleEntry { readonly numId?: string; readonly basedOn?: string }
+interface StyleEntry { readonly numId?: string; readonly basedOn?: string; readonly ilvl?: string }
 type StyleTable = ReadonlyMap<string, StyleEntry>
 
 const readStyles = (parts: PackageParts): StyleTable => {
@@ -206,19 +206,163 @@ const readStyles = (parts: PackageParts): StyleTable => {
     const id = wAttr(child, 'styleId')
     if (id === undefined) continue
     let numId: string | undefined
+    let ilvl: string | undefined
     const pPr = directChild(child, 'w:pPr')
     if (pPr !== undefined) {
       const numPr = directChild(pPr, 'w:numPr')
       if (numPr !== undefined) {
         const numIdEl = directChild(numPr, 'w:numId')
         if (numIdEl !== undefined) numId = wAttr(numIdEl, 'val')
+        const ilvlEl = directChild(numPr, 'w:ilvl')
+        if (ilvlEl !== undefined) ilvl = wAttr(ilvlEl, 'val')
       }
     }
     const based = directChild(child, 'w:basedOn')
     const basedOn = based === undefined ? undefined : wAttr(based, 'val')
-    styles.set(id, basedOn === undefined ? { numId } : { numId, basedOn })
+    styles.set(id, basedOn === undefined ? { numId, ilvl } : { numId, basedOn, ilvl })
   }
   return styles
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Automatic numbering: w:numId to the abstract definition, w:lvlOverride, w:numStyleLink, and the form of a number.
+
+interface NumLevel { readonly start: number; readonly format: string; readonly text: string }
+interface NumDef { readonly abstractNumId?: string; readonly overrides: ReadonlyMap<number, { readonly start?: number; readonly lvl?: NumLevel }> }
+interface AbstractDef { readonly levels: ReadonlyMap<number, NumLevel>; readonly numStyleLink?: string }
+
+interface NumberingTable {
+  readonly resolve: (numId: string, ilvl: number) => NumLevel | undefined
+}
+
+const readLevel = (lvl: XmlElement): NumLevel => {
+  let start = 1
+  let format = 'decimal'
+  let text = ''
+  const startEl = directChild(lvl, 'w:start')
+  if (startEl !== undefined) {
+    const raw = Number.parseInt(wAttr(startEl, 'val') ?? '', 10)
+    if (!Number.isNaN(raw)) start = raw
+  }
+  const fmtEl = directChild(lvl, 'w:numFmt')
+  if (fmtEl !== undefined) format = wAttr(fmtEl, 'val') ?? 'decimal'
+  const textEl = directChild(lvl, 'w:lvlText')
+  if (textEl !== undefined) text = wAttr(textEl, 'val') ?? ''
+  return { start, format, text }
+}
+
+const readNumbering = (parts: PackageParts, path: string, styles: StyleTable): NumberingTable | undefined => {
+  const bytes = parts.get(path)
+  if (bytes === undefined || bytes === null) return undefined
+  const root = parseXmlPart(bytes)
+  if (root === null) return undefined
+  const abstracts = new Map<string, AbstractDef>()
+  const nums = new Map<string, NumDef>()
+  for (const child of root.children) {
+    if (!isElement(child)) continue
+    const name = canonName(child)
+    if (name === 'w:abstractNum') {
+      const id = wAttr(child, 'abstractNumId')
+      if (id === undefined) continue
+      const levels = new Map<number, NumLevel>()
+      let numStyleLink: string | undefined
+      for (const sub of child.children) {
+        if (!isElement(sub)) continue
+        const subName = canonName(sub)
+        if (subName === 'w:lvl') {
+          const ilvl = Number.parseInt(wAttr(sub, 'ilvl') ?? '0', 10)
+          levels.set(Number.isNaN(ilvl) ? 0 : ilvl, readLevel(sub))
+        } else if (subName === 'w:numStyleLink' && numStyleLink === undefined) {
+          numStyleLink = wAttr(sub, 'val')
+        }
+      }
+      abstracts.set(id, numStyleLink === undefined ? { levels } : { levels, numStyleLink })
+    } else if (name === 'w:num') {
+      const id = wAttr(child, 'numId')
+      if (id === undefined) continue
+      const absEl = directChild(child, 'w:abstractNumId')
+      const abstractNumId = absEl === undefined ? undefined : wAttr(absEl, 'val')
+      const overrides = new Map<number, { start?: number; lvl?: NumLevel }>()
+      for (const sub of child.children) {
+        if (!isElement(sub) || canonName(sub) !== 'w:lvlOverride') continue
+        const ilvl = Number.parseInt(wAttr(sub, 'ilvl') ?? '0', 10)
+        const at = Number.isNaN(ilvl) ? 0 : ilvl
+        const entry: { start?: number; lvl?: NumLevel } = {}
+        for (const inner of sub.children) {
+          if (!isElement(inner)) continue
+          const innerName = canonName(inner)
+          if (innerName === 'w:startOverride') {
+            const value = Number.parseInt(wAttr(inner, 'val') ?? '', 10)
+            if (!Number.isNaN(value)) entry.start = value
+          } else if (innerName === 'w:lvl') {
+            entry.lvl = readLevel(inner)
+          }
+        }
+        overrides.set(at, entry)
+      }
+      nums.set(id, { abstractNumId, overrides })
+    }
+  }
+  const resolve = (numId: string, ilvl: number): NumLevel | undefined => {
+    const num = nums.get(numId)
+    if (num === undefined) return undefined
+    let abstractId = num.abstractNumId
+    let abstract = abstractId === undefined ? undefined : abstracts.get(abstractId)
+    const seenLinks = new Set<string>()
+    while (abstract !== undefined && abstract.numStyleLink !== undefined && !seenLinks.has(abstract.numStyleLink)) {
+      seenLinks.add(abstract.numStyleLink)
+      const style = styles.get(abstract.numStyleLink)
+      const nextNum = style?.numId === undefined ? undefined : nums.get(style.numId)
+      if (nextNum === undefined) break
+      abstractId = nextNum.abstractNumId
+      abstract = abstractId === undefined ? undefined : abstracts.get(abstractId)
+    }
+    const override = num.overrides.get(ilvl)
+    const base = override?.lvl ?? (abstract === undefined ? undefined : abstract.levels.get(ilvl))
+    if (base === undefined) return undefined
+    return { start: override?.start ?? base.start, format: base.format, text: base.text }
+  }
+  return { resolve }
+}
+
+const ROMAN: readonly (readonly [number, string])[] = [
+  [1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'],
+  [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I'],
+]
+
+const romanOf = (n: number): string => {
+  let out = ''
+  let left = Math.max(0, Math.trunc(n))
+  for (const [value, letter] of ROMAN) {
+    while (left >= value) { out += letter; left -= value }
+  }
+  return out
+}
+
+const letterOf = (n: number, upper: boolean): string => {
+  let left = Math.max(1, Math.trunc(n))
+  let out = ''
+  while (left > 0) {
+    left -= 1
+    out = String.fromCharCode((upper ? 65 : 97) + (left % 26)) + out
+    left = Math.floor(left / 26)
+  }
+  return out
+}
+
+/** The visible form of a level's start number: its w:lvlText with the level's own place (%<level+1>) filled. */
+const numberingForm = (level: number, format: string, text: string, start: number): string => {
+  let shown: string
+  if (format === 'upperRoman') shown = romanOf(start)
+  else if (format === 'lowerRoman') shown = romanOf(start).toLowerCase()
+  else if (format === 'upperLetter') shown = letterOf(start, true)
+  else if (format === 'lowerLetter') shown = letterOf(start, false)
+  else if (format === 'decimalZero') shown = start < 10 ? `0${String(start)}` : String(start)
+  else if (format === 'none' || format === 'bullet' || format === 'unknown') shown = ''
+  else shown = String(start)
+  const place = `%${String(level + 1)}`
+  const out = text.split(place).join(shown)
+  return format === 'unknown' ? '' : out
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -279,6 +423,9 @@ interface OpenField {
   readonly index: number
   instruction: string
   state: 'instruction' | 'result'
+  locked: boolean
+  ended: boolean
+  separated: boolean
 }
 
 type Bucket = 'read' | 'instructions' | 'layout' | 'unknown'
@@ -301,10 +448,23 @@ const isOldHindiFont = (name: string): boolean => {
 
 const isOff = (value: string): boolean => /^(?:0|false|off)$/i.test(value.trim())
 
+const isOn = (value: string | undefined): boolean => value !== undefined && /^(?:true|1|on)$/i.test(value.trim())
+
+// Rule 1: the fields whose shown value may change by itself. Only these four codes can ever be calculated.
+const PAGE_CODES: ReadonlySet<string> = new Set(['PAGE', 'NUMPAGES', 'SECTIONPAGES', 'PAGEREF'])
+
+// One number: digits of any script, roman letters, or one or two latin letters; optionally between two hyphens.
+const CALCULATED_VALUE = /^(?:-\s*)?(?:\p{Nd}+|[IVXLCDMivxlcdm]+|[A-Za-z]{1,2})(?:\s*-)?$/u
+
+const isCalculatedResult = (text: string): boolean => {
+  const trimmed = text.trim()
+  return trimmed === '' || CALCULATED_VALUE.test(trimmed)
+}
+
 const fieldInfoOf = (instruction: string): FieldInfo => {
   const first = /^\S+/.exec(instruction.trim())
   const code = first === null ? '' : (first[0] as string).toUpperCase()
-  return { instruction, code, calculated: Object.prototype.hasOwnProperty.call(CALCULATED_FIELDS, code) }
+  return { instruction, code, calculated: false }
 }
 
 const trackedKind = (canon: string): NonNullable<PieceMark['tracked']> => {
@@ -328,9 +488,14 @@ const readTextPart = (
   bytes: Uint8Array,
   styles: StyleTable,
   oldFonts: string[],
+  numbering: NumberingTable | undefined,
+  noteOrder: readonly string[] | undefined,
 ): PartReading => {
   const pieces: Piece[] = []
   const fields: FieldInfo[] = []
+  const fieldDone: boolean[] = []
+  const fieldLocked: boolean[] = []
+  const fieldSeparated: boolean[] = []
   const copies: Piece[][] = []
   const couldNot: CouldNot[] = []
   const unknownNames = new Set<string>()
@@ -387,6 +552,10 @@ const readTextPart = (
       if (extra.hidden === true) mark.hidden = true
       if (extra.oldFont !== undefined) mark.oldFont = extra.oldFont
       if (extra.field !== undefined) mark.field = extra.field
+      if (extra.numbering !== undefined) mark.numbering = extra.numbering
+      if (extra.note !== undefined) mark.note = extra.note
+      if (extra.notePart !== undefined) mark.notePart = extra.notePart
+      if (extra.symFont !== undefined) mark.symFont = extra.symFont
     }
     return Object.keys(mark).length > 0 ? mark : undefined
   }
@@ -408,8 +577,10 @@ const readTextPart = (
     return out
   }
 
-  const paragraphNumbered = (p: XmlElement): boolean => {
+  // The list a paragraph belongs to: w:numPr in the paragraph, else its style and basedOn. Null when none.
+  const paragraphNumbering = (p: XmlElement): { numId: string; ilvl: number } | null => {
     let direct: string | undefined
+    let directIlvl: string | undefined
     let styleId: string | undefined
     const pPr = directChild(p, 'w:pPr')
     if (pPr !== undefined) {
@@ -417,22 +588,47 @@ const readTextPart = (
       if (numPr !== undefined) {
         const numIdEl = directChild(numPr, 'w:numId')
         if (numIdEl !== undefined) direct = wAttr(numIdEl, 'val')
+        const ilvlEl = directChild(numPr, 'w:ilvl')
+        if (ilvlEl !== undefined) directIlvl = wAttr(ilvlEl, 'val')
       }
       const pStyle = directChild(pPr, 'w:pStyle')
       if (pStyle !== undefined) styleId = wAttr(pStyle, 'val')
     }
-    if (direct !== undefined) return direct !== '0'
-    if (styleId === undefined) return false
+    const level = (raw: string | undefined): number => {
+      const n = Number.parseInt(raw ?? '0', 10)
+      return Number.isNaN(n) || n < 0 ? 0 : n
+    }
+    if (direct !== undefined) return direct === '0' ? null : { numId: direct, ilvl: level(directIlvl) }
+    if (styleId === undefined) return null
     let current: string | undefined = styleId
     const seen = new Set<string>()
     while (current !== undefined && !seen.has(current)) {
       seen.add(current)
       const style = styles.get(current)
-      if (style === undefined) return false
-      if (style.numId !== undefined) return style.numId !== '0'
+      if (style === undefined) return null
+      if (style.numId !== undefined) {
+        if (style.numId === '0') return null
+        return { numId: style.numId, ilvl: level(directIlvl ?? style.ilvl) }
+      }
       current = style.basedOn
     }
-    return false
+    return null
+  }
+
+  // The mark of a numbered paragraph's end, as Word resolves its numbering; the running count is never kept.
+  const numberState = new Map<string, { last: number | undefined; seen: Set<number> }>()
+  const numberingMark = (numId: string, ilvl: number): NonNullable<PieceMark['numbering']> => {
+    let state = numberState.get(numId)
+    if (state === undefined) { state = { last: undefined, seen: new Set<number>() }; numberState.set(numId, state) }
+    const first = state.last === undefined || state.last < ilvl || !state.seen.has(ilvl)
+    state.seen.add(ilvl)
+    state.last = ilvl
+    const level = numbering === undefined ? undefined : numbering.resolve(numId, ilvl)
+    if (level === undefined) return { level: ilvl, format: 'unknown', text: '', start: 1, first, form: '' }
+    return {
+      level: ilvl, format: level.format, text: level.text, start: level.start, first,
+      form: numberingForm(ilvl, level.format, level.text, level.start),
+    }
   }
 
   const readRunProps = (rPr: XmlElement, run: RunProps): void => {
@@ -501,6 +697,19 @@ const readTextPart = (
 
   const visitElement = (el: XmlElement, parent: XmlElement | null): void => {
     const canon = canonName(el)
+    if ((canon === 'w:footnotes' || canon === 'w:endnotes') && noteOrder !== undefined) {
+      // Notes are read in the order the body first refers to them, then the rest in file order.
+      const children = el.children.filter(isElement)
+      const ranked = children.map((child, at) => {
+        const childCanon = canonName(child)
+        const id = childCanon === 'w:footnote' || childCanon === 'w:endnote' ? wAttr(child, 'id') ?? '' : undefined
+        const refAt = id === undefined ? -1 : noteOrder.indexOf(id)
+        return { child, rank: refAt >= 0 ? refAt : noteOrder.length + at }
+      })
+      ranked.sort((a, b) => a.rank - b.rank)
+      for (const entry of ranked) visitElement(entry.child, el)
+      return
+    }
     if (canon === 'mc:AlternateContent') { visitAlternate(el); return }
     if (canon === 'w:r') {
       const run: RunProps = { hidden: false, oldFont: undefined }
@@ -553,13 +762,17 @@ const readTextPart = (
     if (canon === 'w:sym') {
       const hex = wAttr(el, 'char')
       const code = hex === undefined ? Number.NaN : Number.parseInt(hex, 16)
-      emit('symbol', Number.isNaN(code) ? '' : String.fromCharCode(code))
+      const symFont = wAttr(el, 'font')
+      emit('symbol', Number.isNaN(code) ? '' : String.fromCharCode(code), symFont === undefined ? undefined : { symFont })
       return
     }
     if (canon === 'w:noBreakHyphen') { emit('no_break_hyphen', '\u2011'); return }
     if (canon === 'w:softHyphen') { emit('soft_hyphen', '\u00ad'); return }
     if (canon === 'w:footnoteReference' || canon === 'w:endnoteReference') {
-      emit('note_ref', '', { id: wAttr(el, 'id') ?? '' })
+      emit('note_ref', '', {
+        id: wAttr(el, 'id') ?? '',
+        notePart: canon === 'w:footnoteReference' ? 'footnotes' : 'endnotes',
+      })
       return
     }
     if (canon === 'w:commentRangeStart') { emit('comment_start', '', { id: wAttr(el, 'id') ?? '' }); return }
@@ -589,8 +802,9 @@ const readTextPart = (
     if (canon === 'w:p') {
       const savedRuns = runStack.splice(0, runStack.length)
       visitChildren(el)
-      const numbered = paragraphNumbered(el)
-      emit('paragraph_end', '\n', numbered ? { numbered: true } : undefined)
+      const list = paragraphNumbering(el)
+      if (list === null) emit('paragraph_end', '\n')
+      else emit('paragraph_end', '\n', { numbered: true, numbering: numberingMark(list.numId, list.ilvl) })
       for (const run of savedRuns) runStack.push(run)
       return
     }
@@ -610,7 +824,10 @@ const readTextPart = (
       const instruction = wAttr(el, 'instr') ?? ''
       const index = fields.length
       fields.push({ instruction: '', code: '', calculated: false })
-      fieldStack.push({ index, instruction, state: 'result' })
+      fieldDone.push(true)
+      fieldLocked.push(isOn(wAttr(el, 'fldLock')))
+      fieldSeparated.push(true)
+      fieldStack.push({ index, instruction, state: 'result', locked: isOn(wAttr(el, 'fldLock')), ended: true, separated: true })
       emit('field_start', '')
       visitChildren(el)
       emit('field_end', '')
@@ -623,16 +840,24 @@ const readTextPart = (
       if (type === 'begin') {
         const index = fields.length
         fields.push({ instruction: '', code: '', calculated: false })
-        fieldStack.push({ index, instruction: '', state: 'instruction' })
+        fieldDone.push(false)
+        fieldLocked.push(isOn(wAttr(el, 'fldLock')))
+        fieldSeparated.push(false)
+        fieldStack.push({
+          index, instruction: '', state: 'instruction', locked: isOn(wAttr(el, 'fldLock')), ended: false, separated: false,
+        })
         emit('field_start', '')
       } else if (type === 'separate') {
         const field = fieldStack[fieldStack.length - 1]
         if (field !== undefined) field.state = 'result'
+        if (field !== undefined) field.separated = true
+        if (field !== undefined) fieldSeparated[field.index] = true
       } else if (type === 'end') {
         const field = fieldStack[fieldStack.length - 1]
         if (field !== undefined) {
           emit('field_end', '')
           fields[field.index] = fieldInfoOf(field.instruction)
+          fieldDone[field.index] = true
           fieldStack.pop()
         }
       }
@@ -655,6 +880,39 @@ const readTextPart = (
   }
 
   visitElement(root, null)
+  // Rule 1: a field is calculated only when its code is PAGE, NUMPAGES, SECTIONPAGES or PAGEREF, it is not locked,
+  // it has an end, and everything between separate and end is text runs whose joined trimmed text is empty or one
+  // number. Every other field is read and compared like ordinary text.
+  {
+    const startAt: number[] = []
+    const endAt: number[] = []
+    for (let at = 0; at < pieces.length; at += 1) {
+      const piece = pieces[at]
+      if (piece?.mark?.field === undefined) continue
+      if (piece.kind === 'field_start' && startAt[piece.mark.field] === undefined) startAt[piece.mark.field] = at
+      if (piece.kind === 'field_end') endAt[piece.mark.field] = at
+    }
+    for (let i = 0; i < fields.length; i += 1) {
+      const info = fields[i]
+      if (info === undefined) continue
+      let calculated = PAGE_CODES.has(info.code) && fieldLocked[i] !== true && fieldDone[i] === true
+      if (calculated) {
+        const start = startAt[i]
+        const end = endAt[i]
+        if (start === undefined || end === undefined || end < start) calculated = false
+        else if (fieldSeparated[i] === true) {
+          let joined = ''
+          for (let at = start + 1; at < end; at += 1) {
+            const piece = pieces[at]
+            if (piece === undefined || piece.kind !== 'text' || piece.mark?.field !== i) { calculated = false; break }
+            joined += piece.text
+          }
+          if (calculated && !isCalculatedResult(joined)) calculated = false
+        }
+      }
+      fields[i] = { ...info, calculated }
+    }
+  }
   // A field whose end never comes still has its instruction compared: a changed link address must not pass unseen.
   // It is never taken as calculated, because every word after it carries its mark and would then go uncompared.
   while (fieldStack.length > 0) {
@@ -791,11 +1049,23 @@ const readPackage = (parts: PackageParts): WordRead => {
   const numberingPath = firstOfKind('numbering') ?? 'word/numbering.xml'
   const labels = numberingLabels(parts, numberingPath)
   if (labels === 'damaged') couldNot.push({ reason: 'damaged_part', where: numberingPath })
+  const numbering = readNumbering(parts, numberingPath, styles)
+  // Rule 2: the notes the body refers to, in the order of the first reference, for each kind of notes part.
+  const noteOrders: Record<'footnotes' | 'endnotes', string[]> = { footnotes: [], endnotes: [] }
+  const collectRefs = (read: ReadPart): void => {
+    for (const piece of read.pieces) {
+      if (piece.kind !== 'note_ref' || piece.mark?.notePart === undefined) continue
+      const id = piece.mark.id ?? ''
+      const list = noteOrders[piece.mark.notePart]
+      if (!list.includes(id)) list.push(id)
+    }
+  }
   for (const { path, key } of ordered) {
     if (path === mainPath) {
       try {
-        const reading = readTextPart(path, key, mainRoot, mainBytes, styles, oldFonts)
+        const reading = readTextPart(path, key, mainRoot, mainBytes, styles, oldFonts, numbering, undefined)
         partsOut.push(reading.part)
+        collectRefs(reading.part)
         couldNot.push(...reading.couldNot)
       } catch {
         return { ok: false, reason: 'damaged' }
@@ -808,11 +1078,39 @@ const readPackage = (parts: PackageParts): WordRead => {
     try {
       const root = parseXmlPart(bytes)
       if (root === null) { couldNot.push({ reason: 'damaged_part', where: path }); continue }
-      const reading = readTextPart(path, key, root, bytes, styles, oldFonts)
+      const order = key === 'footnotes' || key === 'endnotes' ? noteOrders[key] : undefined
+      const reading = readTextPart(path, key, root, bytes, styles, oldFonts, numbering, order)
       partsOut.push(reading.part)
       couldNot.push(...reading.couldNot)
     } catch {
       couldNot.push({ reason: 'internal', where: path })
+    }
+  }
+
+  // Rule 2: each note_ref carries the number of its note in the notes part's own read order (1-based), 0 when the
+  // notes part has no such note. Ids themselves are never compared.
+  {
+    const numbers: Record<'footnotes' | 'endnotes', Map<string, number>> = {
+      footnotes: new Map<string, number>(), endnotes: new Map<string, number>(),
+    }
+    for (const part of partsOut) {
+      if (part.key !== 'footnotes' && part.key !== 'endnotes') continue
+      const map = numbers[part.key]
+      let at = 0
+      for (const piece of part.pieces) {
+        if (piece.kind !== 'note_start') continue
+        at += 1
+        const id = piece.mark?.id ?? ''
+        if (!map.has(id)) map.set(id, at)
+      }
+    }
+    for (const part of partsOut) {
+      for (const piece of part.pieces) {
+        if (piece.kind !== 'note_ref') continue
+        const partKind = piece.mark?.notePart ?? 'footnotes'
+        const number = numbers[partKind].get(piece.mark?.id ?? '')
+        piece.mark = { ...(piece.mark ?? {}), note: number ?? 0 }
+      }
     }
   }
 

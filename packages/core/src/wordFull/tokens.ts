@@ -1,6 +1,6 @@
 // Turning one part's pieces into the tokens the comparison works on, and recording the paragraph and
 // container facts a token needs for numbering, marks and the place of an item.
-import type { FieldInfo, PartKey, Piece, PieceKind, ReadPart } from './types'
+import type { FieldInfo, PartKey, Piece, PieceKind, PieceMark, ReadPart } from './types'
 
 export interface Span {
   type: 'date' | 'amount' | 'citation'
@@ -96,23 +96,44 @@ const textKey = (piece: Piece, fields: readonly FieldInfo[], text: string): stri
   return text.normalize('NFC')
 }
 
+/** The instruction of a field as fields are compared: spaces joined to one, trimmed, code and switches upper case,
+ *  a `\* MERGEFORMAT` removed. Two calculated fields are equal only when these are equal. */
+export const normalizeFieldInstruction = (instruction: string): string => {
+  const tokens = instruction.trim().split(/\s+/).filter((token) => token !== '')
+  const out: string[] = []
+  for (let at = 0; at < tokens.length; at += 1) {
+    const token = tokens[at] ?? ''
+    const shown = at === 0 || token.startsWith('\\') ? token.toUpperCase() : token
+    if (shown === '\\*' && (tokens[at + 1] ?? '').toUpperCase() === 'MERGEFORMAT') { at += 1; continue }
+    out.push(shown)
+  }
+  return out.join(' ')
+}
+
+const numberingKey = (numbering: NonNullable<PieceMark['numbering']>): string => {
+  if (numbering.format === 'none' || numbering.format === 'bullet') return `${numbering.format}|${numbering.text}`
+  return `${String(numbering.level)}|${numbering.format}|${numbering.text}|${String(numbering.start)}|${String(numbering.first)}`
+}
+
 const otherKey = (piece: Piece, fields: readonly FieldInfo[]): string | null => {
   const tracked = piece.mark?.tracked
   if (tracked === 'deleted' || tracked === 'moved_from') return null
   if (piece.kind === 'field_start') {
     const field = fieldOf(fields, piece) ?? { instruction: '', code: '', calculated: false }
-    return field.calculated ? `{${field.code}}` : `field:${field.code}:${field.instruction}`
+    return `field:${normalizeFieldInstruction(field.instruction)}`
   }
   if (piece.kind === 'field_end') return 'field_end'
   const field = fieldOf(fields, piece)
   if (field?.calculated === true) return null
   switch (piece.kind) {
-    case 'paragraph_end': return piece.mark?.numbered === true ? '¶#' : '¶'
+    case 'paragraph_end':
+      if (piece.mark?.numbering !== undefined) return `¶#:${numberingKey(piece.mark.numbering)}`
+      return piece.mark?.numbered === true ? '¶#' : '¶'
     case 'tab': return '\t'
     case 'line_break': return '\n'
     case 'page_break': return '\f'
     case 'column_break': return '\v'
-    case 'symbol': return `sym:${piece.text}`
+    case 'symbol': return `sym:${piece.mark?.symFont ?? ''}:${piece.text}`
     case 'no_break_hyphen':
     case 'soft_hyphen': return piece.text
     case 'cell_end':
@@ -121,7 +142,7 @@ const otherKey = (piece: Piece, fields: readonly FieldInfo[]): string | null => 
     case 'box_end':
     case 'note_start':
     case 'note_end': return piece.kind
-    case 'note_ref': return 'note_ref'
+    case 'note_ref': return `note_ref:${String(piece.mark?.note ?? 0)}`
     case 'comment_start':
     case 'comment_end': return null
     case 'text': return null

@@ -7,7 +7,10 @@
 //    of every leaf text element of a text part is accounted for, and a second, separate counter checks the sum.
 // 3. The comparison is a general diff of the two piece lists, in order. No rule on names, amounts, numbers, page lines
 //    or first lines; nothing is stripped or made equal, except: the same letter in NFC and NFD is equal (canonical
-//    equivalence only, never NFKC), and the saved value of a calculated field (PAGE, DATE ...) is read, not compared.
+//    equivalence only, never NFKC), and the shown value of a calculated field is read, not compared. A field is
+//    calculated only when its code is PAGE, NUMPAGES, SECTIONPAGES or PAGEREF, it is not locked, it has an end,
+//    and everything between separate and end is text runs only whose trimmed text is empty or one number
+//    (digits of any script, roman letters, or one or two latin letters, optionally between two hyphens).
 // 4. From the result alone both piece lists can be rebuilt exactly (rebuildPieces). Every test checks this.
 // 5. "No differences" only when no item and no could-not-be-checked entry exists on either side.
 
@@ -39,8 +42,13 @@ export interface FieldInfo {
   instruction: string
   /** The first word of the instruction, upper case: 'PAGE', 'HYPERLINK', 'REF' ... ('' when there is none). */
   code: string
-  /** True for PAGE, NUMPAGES, SECTIONPAGES, PAGEREF, DATE, TIME, SAVEDATE, PRINTDATE, CREATEDATE, EDITTIME, NUMWORDS,
-   *  NUMCHARS: their saved value changes by itself and is read but never compared. */
+  /** True only when all are true: the code is PAGE, NUMPAGES, SECTIONPAGES or PAGEREF; the field is not locked
+   *  (w:fldLock "true", "1" or "on" on fldSimple or on fldChar begin); it has an end; and everything between
+   *  separate and end is text runs only (no paragraph end, tab, break, symbol, box, note, nested field) whose
+   *  joined trimmed text is empty or one number (digits of any script, roman letters, or one or two latin letters,
+   *  optionally between two hyphens). Its shown value is read, not compared; its instruction is compared after
+   *  spaces joined, trimmed, code and switches upper case, and a `\* MERGEFORMAT` removed. Every other field
+   *  (DATE, TIME, CREATEDATE ... too) is compared like ordinary text: instruction and shown words. */
   calculated: boolean
 }
 
@@ -54,6 +62,19 @@ export interface PieceMark {
   /** paragraph_end only: the paragraph has automatic numbering (w:numPr with numId other than 0, directly or
    *  through its paragraph style). */
   numbered?: boolean
+  /** paragraph_end only, when numbered: the numbering as Word resolves it (numPr or style, numId to abstractNum,
+   *  lvlOverride, w:ilvl default 0). format = w:numFmt (default "decimal", "unknown" when numId cannot be
+   *  resolved), text = w:lvlText (default ""), start = w:start (default 1), first = first paragraph of that list
+   *  and level or the first after a paragraph of a lower level in the same list. form = the visible form of the
+   *  start number (for example "1." or "I."), for the screen. */
+  numbering?: { level: number; format: string; text: string; start: number; first: boolean; form?: string }
+  /** Note refs only: the number of its note in the order the body first refers to the notes (1-based), 0 when
+   *  the notes part has no such note. */
+  note?: number
+  /** note_ref only: which notes part its id belongs to. */
+  notePart?: 'footnotes' | 'endnotes'
+  /** symbol only: w:font of w:sym. */
+  symFont?: string
   /** The run's font when it is an old Hindi font (Shusha, Kruti Dev and kin), as w:rFonts names it. */
   oldFont?: string
   /** note_start/note_end/note_ref: the note's id; comment_*: the comment's id; box_*: the box number in the part. */
@@ -179,7 +200,7 @@ export interface WordItem {
   part: PartKey
   /** 1-based paragraph of the part where the item begins, on each side (the nearest one when a side is empty). */
   paragraph: { draft: number; file: number }
-  /** The note, comment or text box the item stands in, when it does. */
+  /** The note, comment or text box the item stands in, when it does. For a note, its id in the notes part. */
   inside?: { kind: 'note' | 'comment' | 'box'; id: string }
   /** The pieces of the draft side and of the file side, exactly as read. */
   draft: Piece[]

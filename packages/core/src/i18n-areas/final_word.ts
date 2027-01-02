@@ -121,7 +121,7 @@ export const finalWordWords: UiCatalogue = {
   // translator: check
   'final_word.full.mark_hidden': { en: 'hidden', hi: 'छिपा' },
   // translator: check
-  'final_word.full.not_checked': { en: 'Not checked: changes of formatting and pictures.', hi: 'जाँचा नहीं गया: फ़ॉर्मैटिंग और चित्रों के बदलाव।' },
+  'final_word.full.not_checked': { en: 'Not checked: changes of formatting, pictures and the number at which the pages start.', hi: 'जाँचा नहीं गया: फ़ॉर्मैटिंग, चित्रों और पृष्ठ संख्या की शुरुआत के बदलाव।' },
   // translator: check
   'final_word.full.moved': { en: 'A paragraph that was moved shows as removed in one place and added in another.', hi: 'जो अनुच्छेद खिसकाया गया, वह एक जगह हटाया और दूसरी जगह जोड़ा दिखेगा।' },
   // translator: check
@@ -139,11 +139,11 @@ export const finalWordWords: UiCatalogue = {
   // translator: check
   'final_word.full.not_text': { en: 'Not text of the paper (not compared): {list}', hi: 'पेपर का पाठ नहीं (मिलाया नहीं गया): {list}' },
   // translator: check
-  'final_word.full.numbering': { en: 'The automatic numbers of {n} paragraphs are not compared.', hi: '{n} अनुच्छेदों की स्वचालित संख्याएँ नहीं मिलाई गईं।' },
+  'final_word.full.numbering': { en: 'The form and the start of the automatic numbers of {n} paragraphs are compared; the running number is not.', hi: '{n} अनुच्छेदों की स्वचालित संख्याओं का रूप और शुरुआत मिलाई जाती है; चलने वाली संख्या नहीं मिलाई जाती।' },
   // translator: check
   'final_word.full.old_font': { en: 'Text in the old Hindi font {font} is compared letter by letter as typed, not as Hindi.', hi: 'पुराने हिंदी फ़ॉन्ट {font} का पाठ टाइप किए अक्षरों के रूप में मिलाया गया, हिंदी के रूप में नहीं।' },
   // translator: check
-  'final_word.full.calculated': { en: '{n} page numbers, dates and other calculated fields were read, not compared.', hi: '{n} पृष्ठ संख्याएँ, तारीखें और अन्य गणना वाले फ़ील्ड पढ़े गए, मिलाए नहीं गए।' },
+  'final_word.full.calculated': { en: '{n} page numbers were read, not compared.', hi: '{n} पृष्ठ संख्याएँ पढ़ी गईं, मिलाई नहीं गईं।' },
   // translator: check
   'final_word.full.changed_since': { en: 'The draft changed in the app after the download of {time}; those changes show as differences too.', hi: '{time} के डाउनलोड के बाद ऐप में ड्राफ़्ट बदला गया; वे बदलाव भी अंतर के रूप में दिखेंगे।' },
   // translator: check

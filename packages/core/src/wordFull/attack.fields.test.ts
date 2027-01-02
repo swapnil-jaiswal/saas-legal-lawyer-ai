@@ -275,21 +275,21 @@ describe('fields', () => {
     expect(result.items.map((item) => item.kind)).toEqual(['field_changed'])
   })
 
-  it('a calculated DATE field whose result text was changed by hand to other words is not compared', () => {
+  it('a DATE field whose result text was changed to other words is a difference (old rule changed by brief gf616)', () => {
     const date = (value: string): string =>
       fldChar('begin') + instr(' DATE \\@ "d.M.yyyy" ') + fldChar('separate') +
       runXml(value) + fldChar('end')
     const result = check(bodyWith(date('5.4.2030')), bodyWith(date('Kelvani other words')))
-    expect(result.state).toBe('none')
+    expect(result.state).toBe('differences')
   })
 
-  it('a calculated field whose result text was changed by hand to other words is not compared', () => {
+  it('a PAGE field whose result text was changed by hand to other words is a difference (old rule changed by brief gf616)', () => {
     const page = (value: string): string =>
       fldChar('begin') + instr(' PAGE ') + fldChar('separate') +
       runXml(value) + fldChar('end')
     const result: WordCompare = check(bodyWith(page('1')), bodyWith(page('Zorawar notes')))
-    expect(result.state).toBe('none')
-    expect(result.notes.calculatedFields).toBeGreaterThan(0)
+    expect(result.state).toBe('differences')
+    expect(result.items.map((item) => fileWords(item)).join(' ')).toContain('Zorawar')
   })
 })
 

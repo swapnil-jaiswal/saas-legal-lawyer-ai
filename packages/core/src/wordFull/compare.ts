@@ -498,6 +498,7 @@ const classify = (
       const dNum = numberedToken(dSide, dTok)
       const fNum = numberedToken(fSide, fTok)
       if (dNum !== fNum) return { kind: dNum ? 'number_removed' : 'number_added' }
+      if (dNum && fNum) return { kind: 'changed' }
     }
   }
   const textPieces = filePieces.filter((piece) => piece.kind === 'text')

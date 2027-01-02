@@ -19,12 +19,17 @@ export interface FullCheckResultProps {
 const SidePane: FC<{ item: WordItem; result: WordCompare; side: Side; t: T }> = ({ item, result, side, t }) => {
   const context = neighbourContext(result, item, side);
   const tokens = sideTokens(t, item, side);
+  // The form of the automatic number (for example 1. or I.) when this side's pieces carry one.
+  const numbering = (side === 'draft' ? item.draft : item.file)
+    .map((piece) => piece.mark?.numbering?.form)
+    .find((form) => form !== undefined && form !== '');
   return (
     <div className={`final-word__side final-word__side--${side}`}>
       <p className="final-word__sideLabel">{t(side === 'draft' ? 'final_word.full.old' : 'final_word.full.new')}</p>
       <p className="final-word__text">
         {context.before !== '' && <span className="final-word__context">{context.before}</span>}
         <span className={side === 'draft' ? 'final-word__removed' : 'final-word__added'}>
+          {numbering !== undefined && <span className="final-word__marker">{numbering}</span>}
           {tokens.map((token: SideToken, at: number) => {
             if (token.role === 'note') {
               return <span key={at} className="final-word__pieceNote"> ({token.text}) </span>;
