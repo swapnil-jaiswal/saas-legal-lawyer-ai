@@ -47,8 +47,18 @@ describe('the 60 fault papers of the earlier diff', () => {
     const gone = fault.produced.split('\n').filter((line) => line && !after.has(line))
     const fileSide = result.items.map((item) => words(item.file).trim()).filter((piece) => piece !== '')
     const draftSide = result.items.map((item) => words(item.draft).trim()).filter((piece) => piece !== '')
-    for (const line of added) expect(fileSide.some((piece) => line.includes(piece)), line).toBe(true)
-    for (const line of gone) expect(draftSide.some((piece) => line.includes(piece)), line).toBe(true)
+    // A pure removal leaves nothing on the file side: its file line is then the draft line with the removed words
+    // taken out (and the same the other way round for a pure addition).
+    const rawDraft = result.items.map((item) => words(item.draft)).filter((piece) => piece.trim() !== '')
+    const rawFile = result.items.map((item) => words(item.file)).filter((piece) => piece.trim() !== '')
+    const removedFrom = (line: string, others: string[], pieces: string[]): boolean =>
+      others.some((other) => pieces.some((piece) => other.includes(piece) && other.replace(piece, '') === line))
+    for (const line of added) {
+      expect(fileSide.some((piece) => line.includes(piece)) || removedFrom(line, gone, rawDraft), line).toBe(true)
+    }
+    for (const line of gone) {
+      expect(draftSide.some((piece) => line.includes(piece)) || removedFrom(line, added, rawFile), line).toBe(true)
+    }
     expect([...added, ...gone]).toContain(fault.expectedLine)
   })
 })
