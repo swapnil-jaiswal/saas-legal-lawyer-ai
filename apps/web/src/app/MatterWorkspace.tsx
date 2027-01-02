@@ -722,7 +722,7 @@ const samePageValue = (a: unknown, b: unknown): boolean => {
  * sections, the paper choice, the file name preview and the one Download. The checks, the paper control, the note on a
  * layout nobody has confirmed and Download are the parts both panels draw, so the two screens read alike.
  */
-function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklist, onRepair, onAddDemand,
+function DocTypeExport({ t, definition, answers, newDraft, exporter, selfChecked, checklist, onRepair, onAddDemand,
   onOpenDemandParagraph, onOpenParagraph, openQuestionId, onOpenQuestion, marginError, marginNotes, notesCount,
   unapprovedSections, onOpenSection, unconfirmedFacts, unconfirmedDates, openPoints, noticeTimeWarning,
   linePrimary }: { t: T;
@@ -734,7 +734,7 @@ function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklis
   marginError?: boolean; marginNotes?: readonly number[];
   unapprovedSections?: readonly string[]; onOpenSection?(sectionId: string): void;
   unconfirmedFacts?: number; unconfirmedDates?: number; openPoints?: readonly OpenPoint[];
-  noticeTimeWarning?: boolean }) {
+  noticeTimeWarning?: boolean; newDraft: boolean }) {
   const lang = useUiLang();
   const openTexts = [
     ...openPointSentences(t, openPoints ?? []).map((one) => one.text),
@@ -750,7 +750,7 @@ function DocTypeExport({ t, definition, answers, exporter, selfChecked, checklis
         {t('doctype.label')}: <strong>{docTypeDisplayTitle(definition, answers, t)}</strong>
         {definition.confirmed ? null : ` — ${t('doctype.unconfirmed')}`}
       </p>
-      <DocTypeLabels definition={definition} answers={answers} />
+      <DocTypeLabels definition={definition} answers={answers} newDraft={newDraft} />
 
       <PaperField
         id="doctype-paper"
@@ -2592,13 +2592,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // Dates under section 138: only beside the notice they belong to, and only when the switch is on.
   const chequeBoxOn = definition?.id === 'notice_ni_138' && readChequeDatesSetting().enabled;
 
-  const onDateValue = useCallback((key: string, value: string): void => {
-    edit({ ...matter, dateValues: { ...(matter.dateValues ?? {}), [key]: value } });
-  }, [edit, matter]);
-  const onUseDateOffer = useCallback((key: string): void => {
+  // A date the paper's own table prints marks the sections drafted with the older one, in the very edit that holds it.
+  const onDateValue = (key: string, value: string): void => editAnswer((current) => (
+    { ...current, dateValues: { ...(current.dateValues ?? {}), [key]: value } }));
+  const onUseDateOffer = (key: string): void => {
     const offer = dateOffers[key];
     if (offer !== undefined) onDateValue(key, offer.date);
-  }, [dateOffers, onDateValue]);
+  };
 
   // The typed particulars of an appeal (the court fee and the optional ones), saved with the matter in fieldValues
   // so the export gate sees them. A type that is not an appeal has no fields and shows no panel.
@@ -5010,7 +5010,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             />
           ) : (
             <>
-              <DocTypeExport t={t} definition={definition} answers={matter.docAnswers} exporter={exporter}
+              <DocTypeExport t={t} definition={definition} answers={matter.docAnswers} newDraft={isNewPaperLayout(matter)} exporter={exporter}
                 linePrimary={lineLive}
                 marginError={marginErrorByDoc[document] === true}
                 marginNotes={marginNotes} notesCount={openNotes.length}

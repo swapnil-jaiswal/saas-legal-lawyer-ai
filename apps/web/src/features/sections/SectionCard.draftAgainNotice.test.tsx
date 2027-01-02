@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { SectionCard } from './SectionCard';
 import type { SectionDraft, SectionSpec } from '@arzi/core/matter';
 
-const Q_EN = 'Nothing has changed since this draft. Draft it again? This uses AI credit.';
+const Q_EN = 'This section already has a draft. Draft it again? This uses AI credit.';
 const GO_EN = 'Draft again';
 const AT = '2026-02-01T10:00:00.000Z';
 const spec: SectionSpec = { id: 'grounds', document: 'petition', title: 'Grounds', source: 'model',

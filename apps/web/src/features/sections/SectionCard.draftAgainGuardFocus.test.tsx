@@ -7,8 +7,8 @@ import { SectionCard } from './SectionCard';
 import type { SectionDraft, SectionSpec } from '@arzi/core/matter';
 import { renderHindi } from '../../i18n/testing';
 
-const Q_EN = 'Nothing has changed since this draft. Draft it again? This uses AI credit.';
-const Q_HI = 'इस मसौदे के बाद कुछ नहीं बदला है। फिर से तैयार करें? इसमें AI क्रेडिट लगेगा।';
+const Q_EN = 'This section already has a draft. Draft it again? This uses AI credit.';
+const Q_HI = 'इस भाग का मसौदा पहले से तैयार है। फिर से तैयार करें? इसमें AI क्रेडिट लगेगा।';
 const AT = '2026-02-01T10:00:00.000Z';
 const spec: SectionSpec = { id: 'grounds', document: 'petition', title: 'Grounds', source: 'model',
   requiresFacts: false, contextFrom: [] };

@@ -39,3 +39,35 @@ describe.each(CASES)('a changed answer of a new $docTypeId draft', (c) => {
     expect(out.left.sections.application?.status).toBe('approved');
   });
 });
+
+// The table of a new substitution draft prints the typed dates: a date corrected after the drafting would stand beside
+// the older date in the text, so it marks the drafted section like any other answer of this paper.
+describe('a changed date of a new substitution draft', () => {
+  const dated = (dateValues: Record<string, string>, extra: Partial<MatterBodyV1> = {}): MatterBodyV1 =>
+    ({ ...draftOf('substitution_application', { deceased_party: 'Invented name' }), dateValues, ...extra });
+  const mark = (from: MatterBodyV1, to: MatterBodyV1, type: 'substitution_application' | 'criminal_application' | 'notice_ni_138' = 'substitution_application') =>
+    markForAnswers(null, from, to, type).left.sections.application?.status;
+  for (const key of ['death_date', 'knowledge_date']) {
+    it(`${key}: corrected, cleared and added mark the section`, () => {
+      expect(mark(dated({ [key]: '2026-02-03' }), dated({ [key]: '2026-02-13' }))).toBe('stale');
+      expect(mark(dated({ [key]: '2026-02-03' }), dated({ [key]: '' }))).toBe('stale');
+      expect(mark(dated({}), dated({ [key]: '2026-02-03' }))).toBe('stale');
+    });
+    it(`${key}: put back to the first date takes the mark away`, () => {
+      const from = dated({ [key]: '2026-02-03' });
+      const held = markForAnswers(null, from, dated({ [key]: '2026-02-13' }), 'substitution_application');
+      const back = markForAnswers(held, held.left, { ...held.left, dateValues: { [key]: '2026-02-03' } }, 'substitution_application');
+      expect(back.left.sections.application?.status).toBe('approved');
+    });
+  }
+  it('an empty box is the same as no date', () => {
+    expect(mark(dated({}), dated({ death_date: ' ' }))).toBe('approved');
+  });
+  it('an old draft and a paper whose table prints no date stay as they are', () => {
+    const old = { paperLayout: undefined } as Partial<MatterBodyV1>;
+    expect(mark(dated({ death_date: '2026-02-03' }, old), dated({ death_date: '2026-02-13' }, old))).toBe('approved');
+    for (const type of ['criminal_application', 'notice_ni_138'] as const) {
+      expect(mark(dated({ death_date: '2026-02-03' }), dated({ death_date: '2026-02-13' }), type)).toBe('approved');
+    }
+  });
+});

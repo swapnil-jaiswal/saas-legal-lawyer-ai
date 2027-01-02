@@ -17,6 +17,17 @@ export const questionRequired = (question: Pick<DocQuestion, 'required' | 'requi
   matter: Pick<MatterBodyV1, 'paperLayout'>): boolean =>
   question.required === true && (question.requiredInNewDraftsOnly !== true || isNewPaperLayout(matter));
 
+/**
+ * True when the screen asks this draft the question. A question whose answer only a new draft prints is not asked in an
+ * older draft, where the words would be in no paper; an answer the draft already holds stays in view.
+ */
+export const questionAskedOf = (question: Pick<DocQuestion, 'key' | 'askedInNewDraftsOnly'>,
+  answers: DocAnswers | undefined, newDraft: boolean): boolean => {
+  if (question.askedInNewDraftsOnly !== true || newDraft) return true;
+  const held = docAnswerOf(answers, question.key);
+  return typeof held === 'boolean' || (typeof held === 'string' && held.trim() !== '');
+};
+
 /** One answer this draft holds for a question of its document type, or undefined when it holds none. */
 export const docAnswerOf = (answers: DocAnswers | undefined, key: string): DocAnswer | undefined => {
   if (answers === undefined || !Object.hasOwn(answers, key)) return undefined;

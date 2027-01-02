@@ -58,13 +58,13 @@ const SUBSTITUTION_QUESTIONS: readonly DocQuestion[] = [
   { ...FILED_UNDER,
     guidance: 'Order XXII, Rule 3 if a plaintiff or petitioner died, Rule 4 if a defendant or respondent died; add Rule 9 to set aside the abatement and Rule 11 in an appeal' },
   { key: 'deceased_party', label: 'Which party has died?', interviewKey: null },
-  { key: 'deceased_side', label: "Which side was the deceased party on: the applicant's or the opposite party's?", interviewKey: null },
+  { key: 'deceased_side', label: "Which side was the deceased party on: the applicant's or the opposite party's?", interviewKey: null, askedInNewDraftsOnly: true },
   { key: 'legal_representatives', label: 'Who should take the place of that party?', interviewKey: null,
     guidance: "Each one's name, relation to the deceased, age and address" },
   { key: 'setting_aside_abatement', label: 'Is setting aside of abatement also sought?', interviewKey: null,
     kind: 'yes_no' },
-  { key: 'right_to_sue_survives', label: 'Does the right to sue survive?', interviewKey: null, kind: 'yes_no' },
-  { key: 'abatement_reason', label: 'What is the reason for the delay?', interviewKey: null,
+  { key: 'right_to_sue_survives', label: 'Does the right to sue survive?', interviewKey: null, kind: 'yes_no', askedInNewDraftsOnly: true },
+  { key: 'abatement_reason', label: 'What is the reason for the delay?', interviewKey: null, askedInNewDraftsOnly: true,
     showWhen: { question: 'setting_aside_abatement', answer: true } },
 ]
 

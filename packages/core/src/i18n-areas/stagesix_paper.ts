@@ -23,8 +23,8 @@ export const design6PWords: UiCatalogue = {
   },
   // translator: check
   'stagesix_paper.draft_again_ask': {
-    en: 'Nothing has changed since this draft. Draft it again? This uses AI credit.',
-    hi: 'इस मसौदे के बाद कुछ नहीं बदला है। फिर से तैयार करें? इसमें AI क्रेडिट लगेगा।',
+    en: 'This section already has a draft. Draft it again? This uses AI credit.',
+    hi: 'इस भाग का मसौदा पहले से तैयार है। फिर से तैयार करें? इसमें AI क्रेडिट लगेगा।',
   },
   // translator: check
   'stagesix_paper.draft_again_go': { en: 'Draft again', hi: 'फिर से तैयार करें' },

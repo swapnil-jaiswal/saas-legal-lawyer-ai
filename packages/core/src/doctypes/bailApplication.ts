@@ -56,10 +56,10 @@ const BAIL_QUESTIONS: readonly DocQuestion[] = [FILED_UNDER,
     required: true, requiredInNewDraftsOnly: true,
     guidance: 'If the applicant is in custody, the affidavit is sworn by an authorised representative.' },
   { key: 'special_act', label: 'Is a special Act invoked? Name the Act, the provision and the bail condition it places',
-    interviewKey: null,
+    interviewKey: null, askedInNewDraftsOnly: true,
     guidance: 'Special Acts with stricter bail conditions: NDPS Act 1985 s.37; UAPA 1967 s.43D(5); PMLA 2002 s.45(1); SC/ST (Prevention of Atrocities) Act 1989 ss.14A, 15A and 18.' },
   { key: 'notice_served', label: 'Notice to the Public Prosecutor, informant or victim: date and how served',
-    interviewKey: null,
+    interviewKey: null, askedInNewDraftsOnly: true,
     guidance: 'BNSS 2023 s.483(1) and (2); SC/ST Act s.15A(3) and (5).' },
 ]
 

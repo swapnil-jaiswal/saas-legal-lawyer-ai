@@ -87,6 +87,8 @@ export interface DocQuestion {
   required?: boolean
   /** True: only a new draft must answer it; an older draft may leave it empty, as when it was written. */
   requiredInNewDraftsOnly?: true
+  /** True: its answer prints in a new draft only, so an older draft is not asked it. */
+  askedInNewDraftsOnly?: true
   /** True: not shown on the Questions step; a stored answer is kept and still sent for an old draft. */
   hidden?: true
   /** True: a hidden question still shown when an old draft holds an answer for it. */

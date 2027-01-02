@@ -8,12 +8,12 @@ import { englishLeft, renderHindi } from '../../i18n/testing';
 import { SectionsScreen } from './SectionsScreen';
 import type { SectionsScreenInstructionProps } from './SectionsScreen';
 
-const Q_EN = 'Nothing has changed since this draft. Draft it again? This uses AI credit.';
+const Q_EN = 'This section already has a draft. Draft it again? This uses AI credit.';
 const GO_EN = 'Draft again';
 const CANCEL_EN = 'Cancel';
 const ASK_OWN_EN = 'This section holds your own words';
 
-const Q_HI = 'इस मसौदे के बाद कुछ नहीं बदला है। फिर से तैयार करें? इसमें AI क्रेडिट लगेगा।';
+const Q_HI = 'इस भाग का मसौदा पहले से तैयार है। फिर से तैयार करें? इसमें AI क्रेडिट लगेगा।';
 const GO_HI = 'फिर से तैयार करें';
 const CANCEL_HI = 'रद्द करें';
 

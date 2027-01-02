@@ -3,7 +3,7 @@
 import type { CSSProperties } from 'react';
 import { appealFieldsOf, suggestedAnnexuresFor } from '@arzi/core/doctypes/appeals';
 import type { DocTypeDefinition } from '@arzi/core/doctype';
-import { docAnswerOf, docQuestionAnswerOf } from '@arzi/core/docAnswers';
+import { docAnswerOf, docQuestionAnswerOf, questionAskedOf } from '@arzi/core/docAnswers';
 import { hasVisibleText } from '@arzi/core/visibleText';
 import { useT } from '../../i18n/language';
 import { annexureName, docFieldName, docQuestionName } from './docTypeName';
@@ -11,11 +11,12 @@ import { annexureName, docFieldName, docQuestionName } from './docTypeName';
 const sectionStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, margin: '0 0 12px' };
 const listStyle: CSSProperties = { margin: '0 0 8px', paddingLeft: 20, overflowWrap: 'anywhere' };
 
-export const DocTypeLabels = ({ definition, answers }: { definition: DocTypeDefinition;
-  answers?: Readonly<Record<string, string | boolean>> }) => {
+export const DocTypeLabels = ({ definition, answers, newDraft = true }: { definition: DocTypeDefinition;
+  answers?: Readonly<Record<string, string | boolean>>; newDraft?: boolean }) => {
   const t = useT();
   const entries = [
-    ...definition.questions.filter((question) => question.hidden !== true).map((question) => {
+    ...definition.questions.filter((question) => question.hidden !== true
+      && questionAskedOf(question, answers, newDraft)).map((question) => {
       // Wording offered on the screen only is no answer until it is saved.
       const held = question.screenDefault !== undefined && docAnswerOf(answers, question.key) === undefined ? undefined
         : docQuestionAnswerOf(question, answers);
