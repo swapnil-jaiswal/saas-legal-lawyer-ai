@@ -268,7 +268,8 @@ export const LAYOUT_ELEMENTS: readonly string[] = [
 /** Leaf elements whose character data is text of the paper (or a field instruction). */
 export const TEXT_ELEMENTS: readonly string[] = ['w:t', 'w:delText', 'm:t', 'a:t', 'w:instrText', 'w:delInstrText']
 
-/** The word of a calculated field shown on both sides in place of its value. */
+/** The word of a calculated field shown on both sides in place of its value. Only PAGE, NUMPAGES, SECTIONPAGES and
+ *  PAGEREF are ever calculated; the other codes are kept for the screen's words and are compared as text. */
 export const CALCULATED_FIELDS: Readonly<Record<string, string>> = {
   PAGE: 'page_number',
   NUMPAGES: 'number_of_pages',
