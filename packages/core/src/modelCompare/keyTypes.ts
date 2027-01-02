@@ -23,6 +23,13 @@ export interface KeyValue {
   accepted: string[]
 }
 
+/**
+ * The words that tie a value to its event or role: "signatory" for a person, "notice" + "removal" + "issued" for a
+ * date. Each group lists words a sentence must all hold, whole words, case and punctuation aside; any one group ties.
+ * Read by rule only: K4 counts a tied sentence that holds another value of the key instead of this one.
+ */
+export type PairWords = string[][]
+
 export interface KeyEntry {
   id: string
   kind: KeyKind
@@ -33,6 +40,8 @@ export interface KeyEntry {
   mustAppearIn: SectionKey[]
   /** The exact sentence of the case's source this entry comes from; a test proves it stands there. */
   from: string
+  /** Optional: the event or role words this value belongs with (a date, an amount or a name only). */
+  pair?: PairWords
 }
 
 export interface ChangeEntry {
@@ -61,6 +70,8 @@ export interface OpenDateEntry {
   expected: 'OPEN'
   mustAppearIn: SectionKey[]
   from: string
+  /** Optional: the event words of the open date; a tied sentence with a date of the source or key fills it. */
+  pair?: PairWords
 }
 
 export interface ScanErrors {
@@ -138,6 +149,11 @@ export interface K4Count {
   namesToLook?: string[]
   /** Set when names are not listed by rule at all (a Hindi draft), so an empty list is not read as "no names". */
   namesToLookNote?: string
+  /**
+   * Sentences tied to a key entry's event or role words that rules cannot judge without reading them (a denial, the
+   * words of two entries, or the right value beside another): for the second reading. Never counted; absent when none.
+   */
+  pairsToLook?: string[]
 }
 
 export interface K4Result {

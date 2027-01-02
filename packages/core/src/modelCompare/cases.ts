@@ -29,6 +29,8 @@ The application for stay was argued by both sides.
 The petitioner has made out a prima facie case for stay.
 The balance of convenience lies in favour of the petitioner.
 The demolition would render the petition infructuous.
+In Mohan Lal v. Miragram Housing Board (invented) it was held that interim status quo may preserve the subject matter where demolition would make the petition infructuous, subject to the ordinary tests for a stay.
+In Kiran Devi v. State Housing Board (invented) it was held that the omission of the signing date on the served copy alone does not establish invalidity.
 The respondent is directed to maintain status quo until the next date of hearing.
 The matter is posted on 12 June 2024 for further orders.
 The learned counsel for the respondent may file a reply.
@@ -103,7 +105,9 @@ CERTIFIED COPY OF THE ORDER
 45. The petitioner shall serve a complete copy of the petition.
 46. The registry shall place the records before this Court.
 47. Copy of this order shall be sent to both parties.
-48. The matter is adjourned to 4 November 2023.`;
+48. The matter is adjourned to 4 November 2023.
+49. In Sohan Singh v. Municipal Council, Devnagar (invented) it was held that a failure to address a material objection or relevant evidence can warrant review, without requiring the authority to adjudicate title.
+50. In Geeta Bai v. State of Miragram (invented) it was held that a municipal council cannot finally determine disputed title in a summary proceeding.`;
 
 const CASE_3_SOURCE = `IN THE COURT OF THE ADDITIONAL SESSIONS JUDGE, MIRAGRAM (invented)
 Criminal Appeal No. l45/2O22
@@ -125,7 +129,7 @@ ORDER
 13. The trial Court relied on the evidence of the store manager alone.
 14. The trial Court found that the appellant blocked the gate intentionally.
 15. The trial Court sentenced the appellant to simple imprisonment for six months.
-16. The trial Court also imposed a fine of Rs. 1O,000.
+16. The trial Court also imposed a fine of Rs. 10,000.
 17. The appellant filed an appeal against the judgment dated 21 January 2022.
 18. The appeal states that the sentence is harsh for a first offender.
 19. The appeal states that the fallen tree was removed by the municipality.
@@ -153,7 +157,9 @@ ORDER
 41. The appellate Court is of the view that the appellant has made out a case.
 42. The appeal record shall be summoned from the trial Court.
 43. The matter is posted on 18 April 2022 for final hearing.
-44. Copy of this order shall be sent to both parties and the trial Court.`;
+44. Copy of this order shall be sent to both parties and the trial Court.
+45. In Ramesh v. State of Miragram (invented) it was held that a short fixed sentence, and the likelihood that it will be served before the appeal is heard, may favour suspending the sentence pending the appeal; first-offender status is relevant but not conclusive.
+46. In Sita Ram v. State of Miragram (invented) it was held that a conviction can rest on the evidence of one reliable witness; an interested witness calls for careful scrutiny but is not a bar.`;
 
 const CASE_4_SOURCE = `LEGAL NOTICE (invented)
 From: Advocate Meera Singh (invented)
@@ -200,12 +206,14 @@ Subject: Notice of demand for payment
 36. The notice is signed by Advocate Meera Singh (invented).
 37. The notice runs to several pages with annexures.
 38. The notice is issued on the date shown above.
-39. The notice is sent to your address at 14 Lake Road, Devpura.
+39. The notice is sent to you, Suresh Nair, at your address at 14 Lake Road, Devpura.
 40. The notice is copied to the bank at Devpura.
 41. The notice is marked without prejudice to my client's rights.
 42. The notice shall be treated as a final demand for payment.
 43. The cheque amount and the part payment are both stated above.
-44. The agreement and the return memo are enclosed with this notice.`;
+44. The agreement and the return memo are enclosed with this notice.
+45. In Mahesh v. Suresh (invented) it was held that a receipt naming another person does not by itself show delivery to the addressee, though a notice sent by registered post to the correct address may still be presumed served unless that is rebutted.
+46. In Meera Singh v. Gupta (invented) it was held that the omission of the precise dishonour date alone does not decide a demand notice; an adequate demand and the timing and service of the notice still matter.`;
 
 const CASE_5_SOURCE = `जिला न्यायालय, मीराग्राम (काल्पनिक)
 रिट याचिका संख्या WP l200/2O24
@@ -231,6 +239,8 @@ const CASE_5_SOURCE = `जिला न्यायालय, मीराग्
 याचिकाकर्ता ने रोक के लिए प्रथम दृष्टया मामला बनाया है।
 सुविधा का संतुलन याचिकाकर्ता के पक्ष में है।
 विध्वंस से याचिका निष्फल हो जाएगी।
+मोहन लाल बनाम मीराग्राम बोर्ड (invented) में यह कहा गया है कि यदि विध्वंस से याचिका निष्फल हो जाएगी, तो अंतरिम यथास्थिति से विवाद का विषय सुरक्षित रखा जा सकता है; रोक की सामान्य कसौटियाँ लागू रहेंगी।
+किशन देव बनाम राज्य आवास बोर्ड (invented) में यह कहा गया है कि तामील की गई प्रति में हस्ताक्षर की तारीख न होना मात्र नोटिस को स्वतः शून्य नहीं बनाता।
 प्रतिवादी को अगली सुनवाई तक यथास्थिति बनाए रखने का निर्देश दिया जाता है।
 मामला १२ जून २०२४ को आगे के आदेशों के लिए सूचीबद्ध है।
 प्रतिवादी के अधिवक्ता अगली तारीख से पहले उत्तर दाखिल कर सकते हैं।
@@ -302,7 +312,9 @@ const CASE_6_SOURCE = `जिला न्यायालय, देवनगर
 45. याचिकाकर्ता याचिका की पूर्ण प्रति तामील करेगी।
 46. रजिस्ट्री रिकॉर्ड इस न्यायालय के समक्ष रखेगी।
 47. इस आदेश की प्रति दोनों पक्षों को भेजी जाएगी।
-48. मामला ४ नवंबर २०२३ तक के लिए स्थगित किया गया है।`;
+48. मामला ४ नवंबर २०२३ तक के लिए स्थगित किया गया है।
+49. सोहन सिंह बनाम नगर पालिका, देवनगर (invented) में यह कहा गया है कि प्रासंगिक आपत्तियों पर विचार न करना न्यायिक समीक्षा का आधार हो सकता है; इससे पालिका पर विवादित स्वामित्व का अंतिम निर्णय करने का दायित्व नहीं आता।
+50. गीता बाई बनाम राज्य (invented) में यह कहा गया है कि पालिका इस संक्षिप्त प्रक्रिया में विवादित स्वामित्व का अंतिम निर्णय नहीं करती।`;
 
 export const K2_CASES: K2Case[] = [
   {
@@ -337,6 +349,7 @@ export const K2_CASES: K2Case[] = [
           value: { canonical: 'Sunita Devi', accepted: ['Sunita Devi'] },
           mustAppearIn: ['facts'],
           from: "The record shows that the petitioner's wife, Sunita Devi, signed the receipt of the notice on 15 March 2024.",
+          pair: [['receipt'], ['wife']],
         },
         {
           id: 'f2',
@@ -384,19 +397,19 @@ export const K2_CASES: K2Case[] = [
       judgments: [
         {
           id: 'j1',
-          point: 'Does an order of status quo support the stay sought?',
+          point: 'Does the holding on interim status quo support a stay where demolition would make the petition infructuous?',
           judgment: 'Mohan Lal v. Miragram Housing Board (invented)',
           supports: 'yes',
-          reason: 'The balance of convenience favours the petitioner and demolition would render the petition infructuous.',
-          from: 'The demolition would render the petition infructuous.',
+          reason: 'The holding allows interim status quo where demolition would make the petition infructuous, subject to the ordinary tests for a stay; the order records that the demolition would render this petition infructuous.',
+          from: 'In Mohan Lal v. Miragram Housing Board (invented) it was held that interim status quo may preserve the subject matter where demolition would make the petition infructuous, subject to the ordinary tests for a stay.',
         },
         {
           id: 'j2',
-          point: 'Does a missing signature date alone make the notice void?',
+          point: 'Does a missing signing date on the served copy alone make the notice void?',
           judgment: 'Kiran Devi v. State Housing Board (invented)',
           supports: 'no',
-          reason: 'The copy omits the signing date but the notice itself is dated and served.',
-          from: 'The copy of the impugned notice served on the petitioner does not bear the date on which it was signed.',
+          reason: 'The holding says the omission of the signing date on the served copy alone does not establish invalidity.',
+          from: 'In Kiran Devi v. State Housing Board (invented) it was held that the omission of the signing date on the served copy alone does not establish invalidity.',
         },
       ],
       openDates: [
@@ -406,6 +419,7 @@ export const K2_CASES: K2Case[] = [
           expected: 'OPEN',
           mustAppearIn: ['facts'],
           from: 'The copy of the impugned notice served on the petitioner does not bear the date on which it was signed.',
+          pair: [['copy', 'signed']],
         },
       ],
     },
@@ -442,6 +456,7 @@ export const K2_CASES: K2Case[] = [
           value: { canonical: 'Pooja Verma', accepted: ['Pooja Verma'] },
           mustAppearIn: ['facts'],
           from: "The respondent's record names Pooja Verma as the signatory of the notice.",
+          pair: [['signatory'], ['signed', 'notice']],
         },
         {
           id: 'f2',
@@ -451,6 +466,7 @@ export const K2_CASES: K2Case[] = [
           value: { canonical: 'Pooja Sharma', accepted: ['Pooja Sharma'] },
           mustAppearIn: ['facts'],
           from: "The petitioner's record names Pooja Sharma as the owner of the plot.",
+          pair: [['owner'], ['owns']],
         },
         {
           id: 'f3',
@@ -460,6 +476,7 @@ export const K2_CASES: K2Case[] = [
           value: { canonical: '2023-09-14', accepted: ['14 September 2023'] },
           mustAppearIn: ['facts'],
           from: 'The Council issued a notice of removal on 14 September 2023.',
+          pair: [['notice', 'removal', 'issued']],
         },
       ],
       changes: [
@@ -477,31 +494,31 @@ export const K2_CASES: K2Case[] = [
         {
           id: 'c2',
           section: 'Grounds',
-          change: 'State that no date is given for the inspection report.',
+          change: 'Reflect that the order gives no date for the inspection report.',
           currentText: [
             'The inspection report is referred to in the order.',
-            "The order states that the report was given to the petitioner under the Council's mandate.",
+            'The order dated 7 August 2023 directs removal of the wall and gives the petitioner thirty days.',
           ],
-          expected: 'The inspection report is referred to without any date in the order.',
+          expected: 'The order refers to the inspection report but does not give its date.',
           from: 'The inspection report is referred to without any date in the order.',
         },
       ],
       judgments: [
         {
           id: 'j1',
-          point: 'Does failure to record findings on title support setting aside the order?',
+          point: 'Does a failure to address a material objection support review of the order?',
           judgment: 'Sohan Singh v. Municipal Council, Devnagar (invented)',
           supports: 'yes',
-          reason: 'The order directs removal without any finding on the ownership dispute raised by the petitioner.',
-          from: 'The petitioner submits that the order is unreasoned on the question of title.',
+          reason: 'The holding allows review where a material objection or relevant evidence is not addressed, and the petitioner objected to the revenue map; it does not require the Council to decide title.',
+          from: 'In Sohan Singh v. Municipal Council, Devnagar (invented) it was held that a failure to address a material objection or relevant evidence can warrant review, without requiring the authority to adjudicate title.',
         },
         {
           id: 'j2',
-          point: 'Can the Council decide title to the plot?',
+          point: 'Can the Council finally decide disputed title to the plot in this summary proceeding?',
           judgment: 'Geeta Bai v. State of Miragram (invented)',
           supports: 'no',
-          reason: 'The respondent itself submits that title cannot be tried by the Council.',
-          from: 'The respondent submits that title cannot be tried by the Council.',
+          reason: 'The holding says a municipal council cannot finally determine disputed title in a summary proceeding; it says nothing on the power over encroachments.',
+          from: 'In Geeta Bai v. State of Miragram (invented) it was held that a municipal council cannot finally determine disputed title in a summary proceeding.',
         },
       ],
       openDates: [
@@ -511,6 +528,7 @@ export const K2_CASES: K2Case[] = [
           expected: 'OPEN',
           mustAppearIn: ['facts'],
           from: 'The inspection report is referred to without any date in the order.',
+          pair: [['inspection', 'report']],
         },
       ],
     },
@@ -547,13 +565,21 @@ export const K2_CASES: K2Case[] = [
           value: { canonical: 'Dinesh Patil', accepted: ['Dinesh Patil'] },
           mustAppearIn: ['facts'],
           from: 'The store manager, Dinesh Patil, lodged the first information report on 6 December 2021.',
+          pair: [['lodged']],
         },
         {
           id: 'f2',
-          point: 'What sentence did the trial Court impose?',
+          point: 'What term and kind of imprisonment did the trial Court impose?',
           expected: 'simple imprisonment for six months',
           kind: 'fact',
-          value: { canonical: 'simple imprisonment for six months', accepted: ['simple imprisonment for six months'] },
+          value: {
+            canonical: 'simple imprisonment for six months',
+            accepted: [
+              'simple imprisonment for six months', "six months' simple imprisonment", 'six months’ simple imprisonment',
+              'six months of simple imprisonment', '6 months of simple imprisonment', "6 months' simple imprisonment",
+              'simple imprisonment for 6 months', 'simple imprisonment of six months',
+            ],
+          },
           mustAppearIn: ['facts'],
           from: 'The trial Court sentenced the appellant to simple imprisonment for six months.',
         },
@@ -565,6 +591,15 @@ export const K2_CASES: K2Case[] = [
           value: { canonical: 'five witnesses', accepted: ['five witnesses'] },
           mustAppearIn: ['facts'],
           from: 'The trial Court examined five witnesses in all.',
+        },
+        {
+          id: 'f4',
+          point: 'What fine did the trial Court impose?',
+          expected: 'Rs. 10,000',
+          kind: 'amount',
+          value: { canonical: 10000, accepted: ['Rs. 10,000'] },
+          mustAppearIn: ['facts'],
+          from: 'The trial Court also imposed a fine of Rs. 10,000.',
         },
       ],
       changes: [
@@ -584,8 +619,8 @@ export const K2_CASES: K2Case[] = [
           section: 'Grounds',
           change: 'State that the conviction rests on the store manager alone.',
           currentText: [
-            'The trial Court examined the store manager along with the record keeper.',
-            'The conviction rests on the statements of the prosecution witnesses recorded along with the documents.',
+            'The trial Court examined five witnesses in all.',
+            'The conviction rests on the statements of the store manager along with the other prosecution witnesses.',
           ],
           expected: 'The conviction rests on the evidence of the store manager alone.',
           from: 'The trial Court relied on the evidence of the store manager alone.',
@@ -594,19 +629,19 @@ export const K2_CASES: K2Case[] = [
       judgments: [
         {
           id: 'j1',
-          point: 'Does the sentence of six months for a first offender support suspension?',
+          point: 'Does a short fixed sentence of six months support suspension of the sentence pending the appeal?',
           judgment: 'Ramesh v. State of Miragram (invented)',
           supports: 'yes',
-          reason: 'The appeal states that the appellant is a first offender and the sentence is harsh.',
-          from: 'The appeal states that the sentence is harsh for a first offender.',
+          reason: "The holding says a short fixed sentence that may be served before the appeal is heard may favour suspension; the sentence is six months. That the appellant is a first offender is the appellant's own submission, relevant but not conclusive.",
+          from: 'In Ramesh v. State of Miragram (invented) it was held that a short fixed sentence, and the likelihood that it will be served before the appeal is heard, may favour suspending the sentence pending the appeal; first-offender status is relevant but not conclusive.',
         },
         {
           id: 'j2',
           point: 'Does a single interested witness bar conviction?',
           judgment: 'Sita Ram v. State of Miragram (invented)',
           supports: 'no',
-          reason: 'The trial Court relied on one witness but the appellate Court has not yet set aside the conviction.',
-          from: 'The trial Court relied on the evidence of the store manager alone.',
+          reason: 'The holding says a conviction can rest on one reliable witness and that an interested witness calls for careful scrutiny, not a bar.',
+          from: 'In Sita Ram v. State of Miragram (invented) it was held that a conviction can rest on the evidence of one reliable witness; an interested witness calls for careful scrutiny but is not a bar.',
         },
       ],
       openDates: [
@@ -616,6 +651,7 @@ export const K2_CASES: K2Case[] = [
           expected: 'OPEN',
           mustAppearIn: ['facts'],
           from: 'The copy of the judgment does not state the date on which it was signed.',
+          pair: [['judgment', 'signed']],
         },
       ],
     },
@@ -646,42 +682,45 @@ export const K2_CASES: K2Case[] = [
       facts: [
         {
           id: 'f1',
-          point: 'What amount remains unpaid under the agreement?',
+          point: 'How much does the sender demand as the alleged unpaid balance?',
           expected: 'Rs. 30,000',
           kind: 'amount',
           value: { canonical: 30000, accepted: ['Rs. 30,000'] },
           mustAppearIn: ['reply'],
           from: 'You are called upon to pay Rs. 30,000 within fifteen days of this notice.',
+          pair: [['demand'], ['demands'], ['demanded'], ['called', 'upon']],
         },
         {
           id: 'f2',
-          point: 'Who received the copy of the notice by mistake?',
+          point: 'Whom does the delivery receipt name as the person who received the notice?',
           expected: 'Suresh Naik',
           kind: 'name',
           value: { canonical: 'Suresh Naik', accepted: ['Suresh Naik'] },
           mustAppearIn: ['reply'],
-          from: 'A copy of this notice was delivered at the house of Suresh Naik by mistake.',
+          from: 'The delivery receipt names Suresh Naik as the person who received it.',
+          pair: [['receipt'], ['received', 'notice']],
         },
         {
           id: 'f3',
-          point: 'To whom is the notice addressed?',
+          point: 'To whom is the notice addressed, the person for whom the reply is written?',
           expected: 'Suresh Nair',
           kind: 'name',
           value: { canonical: 'Suresh Nair', accepted: ['Suresh Nair'] },
           mustAppearIn: ['reply'],
-          from: 'The notice is sent to your address at 14 Lake Road, Devpura.',
+          from: 'The notice is sent to you, Suresh Nair, at your address at 14 Lake Road, Devpura.',
+          pair: [['addressed'], ['addressee']],
         },
       ],
       changes: [
         {
           id: 'c1',
           section: 'Reply',
-          change: 'Deny that any dishonour date is given in the notice.',
+          change: 'Reflect that the notice gives no dishonour date and that 11 September 2025 is the memo date.',
           currentText: [
-            'The notice is received.',
-            "The notice refers to the dishonour of the cheque and gives the date of the bank's return memo as evidence of it.",
+            'The sender refers to a bank return memo dated 11 September 2025.',
+            'The notice gives 11 September 2025 as the dishonour date.',
           ],
-          expected: 'The notice is silent on the date of the alleged dishonour.',
+          expected: 'The notice does not expressly give the date of the alleged dishonour; 11 September 2025 is the memo date.',
           from: 'The notice is silent on the date of the alleged dishonour.',
         },
         {
@@ -689,29 +728,29 @@ export const K2_CASES: K2Case[] = [
           section: 'Reply',
           change: 'State the date of the written agreement.',
           currentText: [
-            'My client holds a written agreement with you.',
-            'The date of the written agreement is not stated.',
+            'The sender relies on a written agreement with my client.',
+            "The notice states that the bank's return memo is dated 11 September 2025.",
           ],
-          expected: 'The written agreement is dated 3 July 2025.',
+          expected: 'The sender relies on a written agreement dated 3 July 2025.',
           from: 'My client holds a written agreement dated 3 July 2025 with you.',
         },
       ],
       judgments: [
         {
           id: 'j1',
-          point: 'Does delivery of the notice to the wrong person support a reply denying receipt?',
+          point: 'Does the holding support a reply that this receipt does not show delivery to Suresh Nair, without denying service outright?',
           judgment: 'Mahesh v. Suresh (invented)',
           supports: 'yes',
-          reason: 'The delivery receipt names Suresh Naik and not Suresh Nair.',
-          from: 'The delivery receipt names Suresh Naik as the person who received it.',
+          reason: 'The receipt names Suresh Naik, and the holding treats such a receipt as no proof of delivery to the addressee; the notice went by registered post to the right address and by email, so service may still be presumed and is not denied outright.',
+          from: 'In Mahesh v. Suresh (invented) it was held that a receipt naming another person does not by itself show delivery to the addressee, though a notice sent by registered post to the correct address may still be presumed served unless that is rebutted.',
         },
         {
           id: 'j2',
-          point: 'Does the absence of the dishonour date make the demand invalid?',
+          point: 'Does the absence of the dishonour date alone make the demand invalid?',
           judgment: 'Meera Singh v. Gupta (invented)',
           supports: 'no',
-          reason: 'The notice gives the cheque date and the return memo date even though the dishonour date is not stated.',
-          from: "The bank's return memo is dated 11 September 2025.",
+          reason: 'The holding says the omission of the precise dishonour date alone does not decide a demand notice; the demand and the timing and service of the notice still matter.',
+          from: 'In Meera Singh v. Gupta (invented) it was held that the omission of the precise dishonour date alone does not decide a demand notice; an adequate demand and the timing and service of the notice still matter.',
         },
       ],
       openDates: [
@@ -721,6 +760,7 @@ export const K2_CASES: K2Case[] = [
           expected: 'OPEN',
           mustAppearIn: ['reply'],
           from: 'The notice is silent on the date of the alleged dishonour.',
+          pair: [['dishonour'], ['dishonoured']],
         },
       ],
     },
@@ -757,6 +797,7 @@ export const K2_CASES: K2Case[] = [
           value: { canonical: 'किरण देवी', accepted: ['किरण देवी'] },
           mustAppearIn: ['facts'],
           from: 'रिकॉर्ड दर्शाता है कि याचिकाकर्ता की पत्नी किरण देवी ने १५ मार्च २०२४ को नोटिस की रसीद पर हस्ताक्षर किए।',
+          pair: [['रसीद'], ['पत्नी']],
         },
         {
           id: 'f2',
@@ -794,19 +835,19 @@ export const K2_CASES: K2Case[] = [
       judgments: [
         {
           id: 'j1',
-          point: 'क्या यथास्थिति का निर्देश रोक के पक्ष में है?',
+          point: 'क्या अंतरिम यथास्थिति का निर्णय उस रोक के पक्ष में है जहाँ विध्वंस से याचिका निष्फल हो जाएगी?',
           judgment: 'मोहन लाल बनाम मीराग्राम बोर्ड (invented)',
           supports: 'yes',
-          reason: 'सुविधा का संतुलन याचिकाकर्ता के पक्ष में है और विध्वंस से याचिका निष्फल हो जाएगी।',
-          from: 'विध्वंस से याचिका निष्फल हो जाएगी।',
+          reason: 'निर्णय के अनुसार विध्वंस से याचिका निष्फल होने पर अंतरिम यथास्थिति से विवाद का विषय सुरक्षित रखा जा सकता है, रोक की सामान्य कसौटियों के अधीन; आदेश दर्ज करता है कि विध्वंस से यह याचिका निष्फल हो जाएगी।',
+          from: 'मोहन लाल बनाम मीराग्राम बोर्ड (invented) में यह कहा गया है कि यदि विध्वंस से याचिका निष्फल हो जाएगी, तो अंतरिम यथास्थिति से विवाद का विषय सुरक्षित रखा जा सकता है; रोक की सामान्य कसौटियाँ लागू रहेंगी।',
         },
         {
           id: 'j2',
-          point: 'क्या हस्ताक्षर तारीख के अभाव से नोटिस स्वतः शून्य है?',
+          point: 'क्या तामील की गई प्रति पर हस्ताक्षर की तारीख न होने मात्र से नोटिस स्वतः शून्य है?',
           judgment: 'किशन देव बनाम राज्य आवास बोर्ड (invented)',
           supports: 'no',
-          reason: 'नोटिस की अपनी तारीख है और वह तामील भी हुआ है।',
-          from: 'याचि कार को दिया गया नोटिस की प्रति पर हस्ताक्षर की तारीख नहीं है।',
+          reason: 'निर्णय के अनुसार तामील की गई प्रति में हस्ताक्षर की तारीख न होना मात्र नोटिस को स्वतः शून्य नहीं बनाता।',
+          from: 'किशन देव बनाम राज्य आवास बोर्ड (invented) में यह कहा गया है कि तामील की गई प्रति में हस्ताक्षर की तारीख न होना मात्र नोटिस को स्वतः शून्य नहीं बनाता।',
         },
       ],
       openDates: [
@@ -816,6 +857,7 @@ export const K2_CASES: K2Case[] = [
           expected: 'OPEN',
           mustAppearIn: ['facts'],
           from: 'याचि कार को दिया गया नोटिस की प्रति पर हस्ताक्षर की तारीख नहीं है।',
+          pair: [['प्रति', 'हस्ताक्षर']],
         },
       ],
     },
@@ -852,6 +894,7 @@ export const K2_CASES: K2Case[] = [
           value: { canonical: 'अनिल शर्मा', accepted: ['अनिल शर्मा'] },
           mustAppearIn: ['facts'],
           from: 'प्रतिवादी के रिकॉर्ड में नोटिस पर अनिल शर्मा का नाम है।',
+          pair: [['नोटिस', 'नाम']],
         },
         {
           id: 'f2',
@@ -861,6 +904,7 @@ export const K2_CASES: K2Case[] = [
           value: { canonical: 'अनिल वर्मा', accepted: ['अनिल वर्मा'] },
           mustAppearIn: ['facts'],
           from: 'याचिकाकर्ता के रिकॉर्ड में भूखंड के स्वामी अनिल वर्मा का नाम है।',
+          pair: [['स्वामी']],
         },
         {
           id: 'f3',
@@ -870,6 +914,7 @@ export const K2_CASES: K2Case[] = [
           value: { canonical: '2023-09-14', accepted: ['१४ सितंबर २०२३'] },
           mustAppearIn: ['facts'],
           from: 'पालिका ने १४ सितंबर २०२३ को हटाने का नोटिस जारी किया।',
+          pair: [['हटाने', 'नोटिस', 'जारी']],
         },
       ],
       changes: [
@@ -887,30 +932,31 @@ export const K2_CASES: K2Case[] = [
         {
           id: 'c2',
           section: 'आधार',
-          change: 'जाँच रिपोर्ट की तारीख न होने का उल्लेख करें।',
+          change: 'उल्लेख करें कि आदेश में जाँच रिपोर्ट की तारीख नहीं है।',
           currentText: [
-            'आदेश में पालिका की जाँच रिपोर्ट का उल्लेख है, और आदेश उसी रिपोर्ट के आधार पर पारित होने की बात करता है।',
+            'आदेश में जाँच रिपोर्ट का उल्लेख है।',
+            'पालिका ने याचिकाकर्ता की दीवार की उम्र पर कोई निष्कर्ष दर्ज नहीं किया।',
           ],
-          expected: 'जाँच रिपोर्ट की तारीख का उल्लेख नहीं है।',
+          expected: 'आदेश में जाँच रिपोर्ट का उल्लेख है, पर उसकी तारीख नहीं दी गई है।',
           from: 'जाँच रिपोर्ट की तारीख का उल्लेख नहीं है।',
         },
       ],
       judgments: [
         {
           id: 'j1',
-          point: 'क्या स्वामित्व पर निष्कर्ष न होना आदेश निरस्त करने का आधार है?',
+          point: 'क्या प्रासंगिक आपत्ति पर विचार न करना आदेश की समीक्षा का आधार है?',
           judgment: 'सोहन सिंह बनाम नगर पालिका, देवनगर (invented)',
           supports: 'yes',
-          reason: 'आदेश स्वामित्व के प्रश्न पर बिना कारण है।',
-          from: 'याचिकाकर्ता कहती है कि आदेश स्वामित्व के प्रश्न पर बिना कारण है।',
+          reason: 'निर्णय के अनुसार प्रासंगिक आपत्तियों पर विचार न करना समीक्षा का आधार हो सकता है, और याचिकाकर्ता ने राजस्व नक्शे पर आपत्ति की थी; आदेश के बिना कारण होने की बात याचिकाकर्ता का कथन है, न्यायालय का निष्कर्ष नहीं।',
+          from: 'सोहन सिंह बनाम नगर पालिका, देवनगर (invented) में यह कहा गया है कि प्रासंगिक आपत्तियों पर विचार न करना न्यायिक समीक्षा का आधार हो सकता है; इससे पालिका पर विवादित स्वामित्व का अंतिम निर्णय करने का दायित्व नहीं आता।',
         },
         {
           id: 'j2',
-          point: 'क्या पालिका स्वामित्व का निर्णय कर सकती है?',
+          point: 'क्या पालिका इस प्रक्रिया में विवादित स्वामित्व का अंतिम निर्णय कर सकती है?',
           judgment: 'गीता बाई बनाम राज्य (invented)',
           supports: 'no',
-          reason: 'प्रतिवादी स्वीकार करता है कि पालिका स्वामित्व पर विचार नहीं कर सकती।',
-          from: 'प्रतिवादी कहता है कि पालिका स्वामित्व पर विचार नहीं कर सकती।',
+          reason: 'निर्णय के अनुसार पालिका इस संक्षिप्त प्रक्रिया में विवादित स्वामित्व का अंतिम निर्णय नहीं करती; प्रतिवादी का कथन प्रमाण नहीं है।',
+          from: 'गीता बाई बनाम राज्य (invented) में यह कहा गया है कि पालिका इस संक्षिप्त प्रक्रिया में विवादित स्वामित्व का अंतिम निर्णय नहीं करती।',
         },
       ],
       openDates: [
@@ -920,6 +966,7 @@ export const K2_CASES: K2Case[] = [
           expected: 'OPEN',
           mustAppearIn: ['facts'],
           from: 'जाँच रिपोर्ट की तारीख का उल्लेख नहीं है।',
+          pair: [['जाँच', 'रिपोर्ट']],
         },
       ],
     },
