@@ -1809,7 +1809,7 @@ export const DownloadAction: FC<{ canExport: boolean; busy: boolean; onExport():
       {reason === null ? null : <p id={reasonId} style={{ ...lineStyle, marginTop: 6 }}>{reason}</p>}
       {canExport || busy || !stopThere ? null : (
         <>
-          <button type="button" className="btn-quiet" style={buttonStyle} onClick={showFirstStop}>
+          <button type="button" className="btn-quiet check-foot__stops" style={buttonStyle} onClick={showFirstStop}>
             {t('export_panel.download_stops_button')}
           </button>
           <div aria-live="polite" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clipPath: 'inset(50%)' }}>
