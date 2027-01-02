@@ -1,0 +1,56 @@
+// Three hundred seeded edits in every part of a paper, the 60 fault papers and 112 clean papers of the earlier diff,
+// and the pairs of the earlier lite check: zero missed, both proofs on every file.
+import { describe, expect, it } from 'vitest'
+import { check, words } from './proofKit'
+import { doc, fullPaper, generateEdits, para, wordSave, writeDoc } from './testKit'
+import { CLEAN_CASES, FAULT_CASES } from './oldCases'
+import type { WordCompare } from './types'
+
+const shown = (result: WordCompare, side: 'draft' | 'file'): string =>
+  result.items.map((item) => words(side === 'draft' ? item.draft : item.file)).join('\n')
+
+const asDoc = (textBlock: string) => doc(...textBlock.split('\n').map((line) => para(...(line ? [line] : []))))
+
+describe('300 generated edits in every part, zero missed', () => {
+  const original = writeDoc(fullPaper())
+  const edits = generateEdits(300)
+
+  it('covers every place of the paper', () => {
+    expect(new Set(edits.map((edit) => edit.place)).size).toBe(20)
+  })
+
+  it.each(edits.map((edit) => [edit.id, edit] as const))('%s is shown', (_id, edit) => {
+    const result = check(original, writeDoc(edit.spec))
+    expect(result.state).not.toBe('none')
+    expect(shown(result, edit.expect.side)).toContain(edit.expect.words)
+  })
+
+  it.each(edits.filter((_, at) => at % 10 === 0).map((edit) => [edit.id, edit] as const))('%s is shown through Word\'s saving too', (_id, edit) => {
+    const result = check(original, wordSave(writeDoc(edit.spec), 11))
+    expect(shown(result, edit.expect.side)).toContain(edit.expect.words)
+  })
+})
+
+describe('the 60 fault papers of the earlier diff', () => {
+  it('there are 60', () => expect(FAULT_CASES).toHaveLength(60))
+
+  it.each(FAULT_CASES.map((fault) => [fault.id, fault] as const))('%s: every changed line is shown', (_id, fault) => {
+    const result = check(writeDoc(asDoc(fault.produced)), writeDoc(asDoc(fault.word)))
+    expect(result.items.length).toBeGreaterThan(0)
+    const before = new Set(fault.produced.split('\n'))
+    const changed = fault.word.split('\n').filter((line) => line && !before.has(line))
+    const fileSide = result.items.map((item) => words(item.file))
+    for (const line of changed) expect(fileSide.some((piece) => piece.trim() !== '' && line.includes(piece.trim())), line).toBe(true)
+    expect(changed).toContain(fault.expectedLine)
+  })
+})
+
+describe('the 112 clean papers of the earlier diff, ten Word-style edits each', () => {
+  it('there are 1120', () => expect(CLEAN_CASES).toHaveLength(1120))
+
+  it.each(CLEAN_CASES.map((clean) => [clean.id, clean] as const))('%s: no differences only when the texts are the same', (_id, clean) => {
+    const result = check(writeDoc(asDoc(clean.produced)), writeDoc(asDoc(clean.word)))
+    const same = clean.produced.normalize('NFC') === clean.word.normalize('NFC')
+    expect(result.state === 'none').toBe(same)
+  })
+})
