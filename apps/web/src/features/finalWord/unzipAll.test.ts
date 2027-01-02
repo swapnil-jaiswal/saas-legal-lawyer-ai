@@ -152,4 +152,12 @@ describe('unzipAll', () => {
     expect(map?.get('word/huge.xml')).toBeNull();
     expect(Array.from(map?.get('word/small.xml') ?? [])).toEqual(Array.from(data));
   });
+
+  it('refuses a package with two entries of one name: the later copy, with other words, must not pass unseen', async () => {
+    const zip = writeZipStore([
+      { name: 'word/document.xml', data: bytesOf('<w:t>The order of Kestrov stands.</w:t>') },
+      { name: 'word/document.xml', data: bytesOf('<w:t>The order of Quillon stands.</w:t>') },
+    ]);
+    expect(await unzipAll(zip, zlibInflate)).toBeNull();
+  });
 });
