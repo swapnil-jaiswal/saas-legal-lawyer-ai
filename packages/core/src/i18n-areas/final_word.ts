@@ -77,4 +77,145 @@ export const finalWordWords: UiCatalogue = {
   'final_word.in_file': { en: 'In the file', hi: 'फ़ाइल में' },
   // translator: check
   'final_word.close': { en: 'Close the check', hi: 'जाँच बंद करें' },
+  // The screen of the full final Word check (1.64.0): both files read side by side; every difference, in order.
+  // translator: check
+  'final_word.full.reading': { en: 'Reading both files…', hi: 'दोनों फ़ाइलें पढ़ी जा रही हैं…' },
+  // translator: check
+  'final_word.full.stop': { en: 'Stop', hi: 'रोकें' },
+  // translator: check
+  'final_word.full.again': { en: 'Check again', hi: 'फिर से जाँचें' },
+  // translator: check
+  'final_word.full.stopped': { en: 'The check was stopped.', hi: 'जाँच रोक दी गई।' },
+  // translator: check
+  'final_word.full.compared': { en: 'Compared with this draft as the app would write it now', hi: 'इस ड्राफ़्ट से मिलाया गया, जैसा ऐप इसे अभी लिखेगा' },
+  // translator: check
+  'final_word.full.count': { en: '{n} differences, {s} of them small (spaces or quote marks)', hi: '{n} अंतर, इनमें {s} छोटे (रिक्त स्थान या उद्धरण चिह्न)' },
+  // translator: check
+  'final_word.full.none': { en: 'No differences: both texts are identical and every part could be read.', hi: 'कोई अंतर नहीं: दोनों पाठ एक जैसे हैं और हर भाग पढ़ा जा सका।' },
+  // translator: check
+  'final_word.full.old': { en: 'In the draft', hi: 'ड्राफ़्ट में' },
+  // translator: check
+  'final_word.full.new': { en: 'In your file', hi: 'आपकी फ़ाइल में' },
+  // translator: check
+  'final_word.full.removed': { en: 'removed', hi: 'हटाया गया' },
+  // translator: check
+  'final_word.full.added': { en: 'added', hi: 'जोड़ा गया' },
+  // translator: check
+  'final_word.full.next': { en: 'Next difference', hi: 'अगला अंतर' },
+  // translator: check
+  'final_word.full.previous': { en: 'Previous difference', hi: 'पिछला अंतर' },
+  // translator: check
+  'final_word.full.position': { en: '{i} of {n}', hi: '{n} में से {i}' },
+  // translator: check
+  'final_word.full.body': { en: 'Body, paragraph {p}', hi: 'मुख्य पाठ, अनुच्छेद {p}' },
+  // translator: check
+  'final_word.full.header': { en: 'Header {h}', hi: 'शीर्षलेख {h}' },
+  // translator: check
+  'final_word.full.footer': { en: 'Footer {f}', hi: 'पादलेख {f}' },
+  // translator: check
+  'final_word.full.footnote': { en: 'Footnote {n}', hi: 'पाद-टिप्पणी {n}' },
+  // translator: check
+  'final_word.full.endnote': { en: 'Endnote {n}', hi: 'अंत-टिप्पणी {n}' },
+  // translator: check
+  'final_word.full.comment': { en: 'Comment {n}', hi: 'टिप्पणी {n}' },
+  // translator: check
+  'final_word.full.box': { en: 'Text box {n}', hi: 'टेक्स्ट बॉक्स {n}' },
+  // translator: check
+  'final_word.full.inserted': { en: 'inserted in Word (tracked)', hi: 'Word में जोड़ा गया (ट्रैक)' },
+  // translator: check
+  'final_word.full.deleted': { en: 'marked as deleted in Word', hi: 'Word में हटाया गया चिह्नित' },
+  // translator: check
+  'final_word.full.hidden': { en: 'hidden in Word', hi: 'Word में छिपा हुआ' },
+  // translator: check
+  'final_word.full.number_added': { en: 'automatic number added', hi: 'स्वचालित संख्या जोड़ी गई' },
+  // translator: check
+  'final_word.full.number_removed': { en: 'automatic number removed', hi: 'स्वचालित संख्या हटाई गई' },
+  // translator: check
+  'final_word.full.field_changed': { en: 'field changed: {old} → {new}', hi: 'फ़ील्ड बदली: {old} → {new}' },
+  // translator: check
+  'final_word.full.part_added': { en: 'part added', hi: 'भाग जोड़ा गया' },
+  // translator: check
+  'final_word.full.part_removed': { en: 'part removed', hi: 'भाग हटाया गया' },
+  // translator: check
+  'final_word.full.comment_on': { en: 'comment on “{words}”', hi: '“{words}” पर टिप्पणी' },
+  // translator: check
+  'final_word.full.page_number': { en: '{page number}', hi: '{पृष्ठ संख्या}' },
+  // translator: check
+  'final_word.full.number_of_pages': { en: '{number of pages}', hi: '{कुल पृष्ठ}' },
+  // translator: check
+  'final_word.full.date': { en: '{date field}', hi: '{तारीख़ फ़ील्ड}' },
+  // translator: check
+  'final_word.full.time': { en: '{time field}', hi: '{समय फ़ील्ड}' },
+  // translator: check
+  'final_word.full.field': { en: '{field {code}}', hi: '{फ़ील्ड {code}}' },
+  // translator: check
+  'final_word.full.mark_date': { en: 'date', hi: 'तारीख' },
+  // translator: check
+  'final_word.full.mark_amount': { en: 'amount', hi: 'राशि' },
+  // translator: check
+  'final_word.full.mark_citation': { en: 'citation', hi: 'उद्धरण' },
+  // translator: check
+  'final_word.full.mark_number': { en: 'number', hi: 'संख्या' },
+  // translator: check
+  'final_word.full.mark_small': { en: 'small', hi: 'छोटा' },
+  // translator: check
+  'final_word.full.mark_hidden': { en: 'hidden', hi: 'छिपा' },
+  // translator: check
+  'final_word.full.not_checked': { en: 'Not checked: changes of formatting and pictures.', hi: 'जाँचा नहीं गया: फ़ॉर्मैटिंग और चित्रों के बदलाव।' },
+  // translator: check
+  'final_word.full.moved': { en: 'A paragraph that was moved shows as removed in one place and added in another.', hi: 'जो अनुच्छेद खिसकाया गया, वह एक जगह हटाया और दूसरी जगह जोड़ा दिखेगा।' },
+  // translator: check
+  'final_word.full.could_not': { en: 'Could not be checked: {where}', hi: 'जाँचा नहीं जा सका: {where}' },
+  // translator: check
+  'final_word.full.in_file': { en: '(in your file)', hi: '(आपकी फ़ाइल में)' },
+  // translator: check
+  'final_word.full.in_draft': { en: '(in the draft)', hi: '(ड्राफ़्ट में)' },
+  // translator: check
+  'final_word.full.read': { en: 'Read: {part} {n} characters', hi: 'पढ़ा गया: {part} {n} अक्षर' },
+  // translator: check
+  'final_word.full.read_title': { en: 'What was read', hi: 'क्या पढ़ा गया' },
+  // translator: check
+  'final_word.full.unused': { en: '{path}: not used in the document', hi: '{path}: दस्तावेज़ में उपयोग नहीं हुआ' },
+  // translator: check
+  'final_word.full.not_text': { en: 'Not text of the paper (not compared): {list}', hi: 'पेपर का पाठ नहीं (मिलाया नहीं गया): {list}' },
+  // translator: check
+  'final_word.full.numbering': { en: 'The automatic numbers of {n} paragraphs are not compared.', hi: '{n} अनुच्छेदों की स्वचालित संख्याएँ नहीं मिलाई गईं।' },
+  // translator: check
+  'final_word.full.old_font': { en: 'Text in the old Hindi font {font} is compared letter by letter as typed, not as Hindi.', hi: 'पुराने हिंदी फ़ॉन्ट {font} का पाठ टाइप किए अक्षरों के रूप में मिलाया गया, हिंदी के रूप में नहीं।' },
+  // translator: check
+  'final_word.full.calculated': { en: '{n} page numbers, dates and other calculated fields were read, not compared.', hi: '{n} पृष्ठ संख्याएँ, तारीखें और अन्य गणना वाले फ़ील्ड पढ़े गए, मिलाए नहीं गए।' },
+  // translator: check
+  'final_word.full.changed_since': { en: 'The draft changed in the app after the download of {time}; those changes show as differences too.', hi: '{time} के डाउनलोड के बाद ऐप में ड्राफ़्ट बदला गया; वे बदलाव भी अंतर के रूप में दिखेंगे।' },
+  // translator: check
+  'final_word.full.no_record': { en: 'This draft was not downloaded in this browser since the page was opened, so the check cannot tell whether it changed since.', hi: 'पेज खुलने के बाद यह ड्राफ़्ट इस ब्राउज़र में डाउनलोड नहीं हुआ, इसलिए नहीं बताया जा सकता कि उसके बाद यह बदला या नहीं।' },
+  // translator: check
+  'final_word.full.unlike': { en: "This file doesn't look like this draft's paper: only {n}% of the words match.", hi: 'यह फ़ाइल इस ड्राफ़्ट का पेपर नहीं लगती: केवल {n}% शब्द मिलते हैं।' },
+  // translator: check
+  'final_word.full.show_anyway': { en: 'Show the differences anyway', hi: 'फिर भी अंतर दिखाएँ' },
+  // translator: check
+  'final_word.full.pdf': { en: 'The check needs the .docx file, not a PDF.', hi: 'जाँच के लिए .docx फ़ाइल चाहिए, PDF नहीं।' },
+  // translator: check
+  'final_word.full.damaged': { en: 'The file is damaged and could not be read.', hi: 'फ़ाइल खराब है और पढ़ी नहीं जा सकी।' },
+  // translator: check
+  'final_word.full.no_document': { en: 'This file has no Word document in it.', hi: 'इस फ़ाइल में कोई Word दस्तावेज़ नहीं है।' },
+  // translator: check
+  'final_word.full.empty': { en: 'The file has no text.', hi: 'फ़ाइल में कोई पाठ नहीं है।' },
+  // translator: check
+  'final_word.full.too_long': { en: 'Too long to compare here.', hi: 'यहाँ मिलाने के लिए बहुत लंबी।' },
+  // translator: check
+  'final_word.full.internal': { en: 'Could not be checked: the check stopped with an error. Nothing is claimed.', hi: 'जाँचा नहीं जा सका: जाँच एक त्रुटि से रुक गई। कुछ भी दावा नहीं किया गया।' },
+  // translator: check
+  'final_word.full.hidden_name': { en: "A hidden name in the draft was never put back, so the draft's own file cannot be written.", hi: 'ड्राफ़्ट में छिपा नाम वापस नहीं रखा गया, इसलिए ड्राफ़्ट की अपनी फ़ाइल नहीं बन सकती।' },
+  // translator: check
+  'final_word.full.tab': { en: '[tab]', hi: '[टैब]' },
+  // translator: check
+  'final_word.full.line_break': { en: '[line break]', hi: '[पंक्ति विराम]' },
+  // translator: check
+  'final_word.full.page_break': { en: '[page break]', hi: '[पृष्ठ विराम]' },
+  // translator: check
+  'final_word.full.nbsp': { en: '[no-break space]', hi: '[अटूट रिक्त]' },
+  // translator: check
+  'final_word.full.joiner': { en: '[joiner]', hi: '[जोड़क]' },
+  // translator: check
+  'final_word.full.space': { en: '[space]', hi: '[रिक्त]' },
 }

@@ -1,4 +1,6 @@
-// The final Word check opened inside the tools panel. Every name and number is invented.
+// The full final Word check opened inside the tools panel: the wiring of its props, the draft key and the draft
+// document it is set beside. The plumbing modules are stood in for, so the case itself is what is checked. Every
+// name and number is invented.
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MatterBodyV1, Paragraph } from '@arzi/core/matter';
@@ -6,11 +8,30 @@ import { emptyMatter } from '@arzi/core/matterOps';
 import { parseCourtTemplate, unconfirmedPaths } from '@arzi/core/courtTemplate';
 import { COURT_TEMPLATE_DATA } from '@arzi/core/templateData';
 import { translate } from '@arzi/core/i18n';
+import type { PackageParts, WordCompare, WordItem } from '@arzi/core/wordFull/types';
 import type { RunExport } from '../contract45';
+import type { FullCheckOutcome } from '../features/finalWord/fullCheckTypes';
 import { createExportDeps } from './exportDeps';
-import { runExport } from '../export/runExport';
 import { UiLangProvider } from '../i18n/language';
 import { DraftToolPanel } from './DraftTools';
+
+const mocks = vi.hoisted(() => ({
+  readEditedPackage: vi.fn(),
+  readDraftPackage: vi.fn(),
+  runFullCheck: vi.fn(),
+  sinceDownload: vi.fn(),
+  downloadKey: vi.fn((_title: string, _document: string) => 'record-key'),
+}));
+
+vi.mock('../features/finalWord/packages', () => ({
+  readEditedPackage: mocks.readEditedPackage,
+  readDraftPackage: mocks.readDraftPackage,
+}));
+vi.mock('../features/finalWord/fullCheck', () => ({ runFullCheck: mocks.runFullCheck }));
+vi.mock('../features/finalWord/downloadRecord', () => ({
+  sinceDownload: mocks.sinceDownload,
+  downloadKey: mocks.downloadKey,
+}));
 
 const NOW = '2030-12-12T10:00:00.000Z';
 const parsed = parseCourtTemplate(COURT_TEMPLATE_DATA[0]);
@@ -35,115 +56,141 @@ const inputFor = (m: MatterBodyV1): Parameters<RunExport>[0] => {
       now: NOW, newId: () => `n${(n += 1)}` },
   };
 };
-const editedFile = async (): Promise<File> => {
-  let bytes: Uint8Array | null = null;
-  await runExport(inputFor(matter('Rs. 7,000/-')), {
-    ...createExportDeps({ createUrl: () => '', click: () => undefined, revokeUrl: () => undefined }),
-    gate: () => ({ canExport: true, items: [], blockedBy: [] }),
-    save: (file) => { bytes = file.bytes; },
-  });
-  if (bytes === null) throw new Error('no file');
-  return new File([bytes as Uint8Array<ArrayBuffer>], 'edited.docx');
-};
-const steps = () => createExportDeps({ createUrl: () => '', click: () => undefined, revokeUrl: () => undefined });
-/** The export steps with each preparation of the draft Word file counted. */
-const countedSteps = (reads: { count: number }) => {
-  const base = steps();
-  return {
-    ...base,
-    parts: (...args: Parameters<typeof base.parts>) => {
-      reads.count += 1;
-      return base.parts(...args);
-    },
-  };
-};
+const steps = (): Parameters<RunExport>[1] =>
+  createExportDeps({ createUrl: () => '', click: () => undefined, revokeUrl: () => undefined });
 const t = (key: string, params?: Readonly<Record<string, string | number>>) => translate('en', key, params);
 
-const panel = (m: MatterBodyV1) => (
+const DRAFT_PARTS: PackageParts = new Map([['word/document.xml', null]]);
+const FILE_PARTS: PackageParts = new Map([['word/document.xml', null], ['word/header1.xml', null]]);
+const changedItem: WordItem = {
+  index: 0,
+  kind: 'changed',
+  part: 'body',
+  paragraph: { draft: 2, file: 2 },
+  draft: [{ kind: 'text', text: 'old fee' }],
+  file: [{ kind: 'text', text: 'new fee' }],
+  marks: [],
+};
+const result = (items: WordItem[]): WordCompare => ({
+  state: items.length === 0 ? 'none' : 'differences',
+  items,
+  parts: [],
+  couldNot: [],
+  matchPercent: 100,
+  unlike: false,
+  notes: { numberedParagraphs: 0, oldFonts: [], unusedParts: [], counts: [], notText: [], calculatedFields: 0 },
+});
+const outcome = (items: WordItem[]): FullCheckOutcome => ({ kind: 'result', result: result(items), ms: 2 });
+
+const view = (m: MatterBodyV1, over: { document?: 'petition' | 'stay'; draftInput?: null;
+  documentLabel?: string } = {}) => (
   <UiLangProvider value="en">
     <DraftToolPanel t={t} tool="final_word" matter={m} title="Invented writ" court="Invented Court" nextDate={null}
-      orderNote="" annexureLabelOf={(k) => `Annexure ${k}`} draftInput={() => inputFor(m)} steps={steps()}
+      orderNote="" annexureLabelOf={(k) => `Annexure ${k}`}
+      draftInput={() => (over.draftInput === null ? null : inputFor(m))} steps={steps()}
+      {...(over.document === undefined ? {} : { document: over.document })}
+      {...(over.documentLabel === undefined ? {} : { documentLabel: over.documentLabel })}
       savePdf={vi.fn()} onFieldValues={vi.fn()} onClose={vi.fn()} />
   </UiLangProvider>
 );
 
-afterEach(cleanup);
+const choose = (file = new File(['x'], 'edited.docx')): void => {
+  fireEvent.change(screen.getByLabelText('Word file (.docx)'), { target: { files: [file] } });
+};
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
 
 describe('the final Word check in the tools panel', () => {
-  it('keeps the report on a redraw that changes nothing, and clears it when the draft text really changes', async () => {
-    const file = await editedFile();
-    const first = panel(matter('Rs. 5,000/-'));
-    const { rerender } = render(first);
-    fireEvent.change(screen.getByLabelText('Word file (.docx)'), { target: { files: [file] } });
-    const host = screen.getByTestId('draft-tool');
-    await waitFor(() => expect(host).toHaveTextContent('Amount not in the draft: Rs. 7,000'), { timeout: 10_000 });
-
-    // A redraw that changes nothing: the panel makes its reader anew, but the draft is the same.
-    rerender(panel(matter('Rs. 5,000/-')));
-    await new Promise((resolve) => { setTimeout(resolve, 50); });
-    expect(screen.getByTestId('draft-tool')).toHaveTextContent('Amount not in the draft: Rs. 7,000');
-    expect(screen.getByTestId('draft-tool')).not.toHaveTextContent('The draft changed');
-
-    // A real change of the draft text clears the report and asks to check again.
-    rerender(panel(matter('Rs. 6,000/-')));
-    await waitFor(() => {
-      expect(screen.getByTestId('draft-tool')).not.toHaveTextContent('Amount not in the draft: Rs. 7,000');
-      expect(screen.getByTestId('draft-tool')).toHaveTextContent('The draft changed. Check the file again.');
-    }, { timeout: 10_000 });
+  it('hands readFile, readDraft, sinceDownload, run, comparedWith and the draft key to the panel', async () => {
+    mocks.readEditedPackage.mockResolvedValue({ parts: FILE_PARTS });
+    mocks.readDraftPackage.mockResolvedValue({ parts: DRAFT_PARTS });
+    mocks.sinceDownload.mockResolvedValue({ kind: 'same', at: NOW });
+    mocks.runFullCheck.mockResolvedValue(outcome([changedItem]));
+    const m = matter('Rs. 5,000/-');
+    render(view(m, { document: 'stay', documentLabel: 'Stay application' }));
+    expect(screen.getByText(/set beside the draft document “Stay application”/)).toBeInTheDocument();
+    const file = new File(['x'], 'edited.docx');
+    choose(file);
+    expect(await screen.findByText('1 differences, 0 of them small (spaces or quote marks)')).toBeInTheDocument();
+    expect(mocks.readEditedPackage).toHaveBeenCalledWith(file);
+    expect(mocks.readDraftPackage).toHaveBeenCalledTimes(1);
+    const [passedInput, passedSteps] = mocks.readDraftPackage.mock.calls[0]!;
+    expect(passedInput.build.matter).toBe(m);
+    expect(passedInput.fileName).toBe('invented.docx');
+    expect(passedSteps).toBeInstanceOf(Object);
+    expect(mocks.downloadKey).toHaveBeenCalledWith('Invented writ', 'stay');
+    expect(mocks.sinceDownload).toHaveBeenCalledWith('record-key', DRAFT_PARTS);
+    expect(mocks.runFullCheck).toHaveBeenCalledTimes(1);
+    expect(mocks.runFullCheck.mock.calls[0]![0]).toBe(DRAFT_PARTS);
+    expect(mocks.runFullCheck.mock.calls[0]![1]).toBe(FILE_PARTS);
+    expect(mocks.runFullCheck.mock.calls[0]![2].signal).toBeInstanceOf(AbortSignal);
   });
 
-  it('prepares the draft Word file 0 times over ten redraws that change nothing and once on one real change', async () => {
-    const file = await editedFile();
-    const reads = { count: 0 };
-    const view = (m: MatterBodyV1) => (
-      <UiLangProvider value="en">
-        <DraftToolPanel t={t} tool="final_word" matter={m} title="Invented writ" court="Invented Court" nextDate={null}
-          orderNote="" annexureLabelOf={(k) => `Annexure ${k}`} draftInput={() => inputFor(m)} steps={countedSteps(reads)}
-          savePdf={vi.fn()} onFieldValues={vi.fn()} onClose={vi.fn()} />
-      </UiLangProvider>
-    );
-    const unchanged = matter('Rs. 5,000/-');
-    const { rerender } = render(view(unchanged));
-    fireEvent.change(screen.getByLabelText('Word file (.docx)'), { target: { files: [file] } });
-    const host = screen.getByTestId('draft-tool');
-    await waitFor(() => expect(host).toHaveTextContent('Amount not in the draft: Rs. 7,000'), { timeout: 10_000 });
+  it('uses the open document id in the record key when no other document is named', async () => {
+    mocks.readEditedPackage.mockResolvedValue({ parts: FILE_PARTS });
+    mocks.readDraftPackage.mockResolvedValue({ parts: DRAFT_PARTS });
+    mocks.sinceDownload.mockResolvedValue({ kind: 'same', at: NOW });
+    mocks.runFullCheck.mockResolvedValue(outcome([]));
+    const m = matter('Rs. 5,000/-');
+    render(view(m, { document: 'petition' }));
+    choose();
+    expect(await screen.findByText(/No differences/)).toBeInTheDocument();
+    expect(mocks.downloadKey).toHaveBeenCalledWith('Invented writ', 'petition');
+  });
 
-    const afterCheck = reads.count;
-    for (let i = 0; i < 10; i += 1) {
-      rerender(view(unchanged));
-      await new Promise((resolve) => { setTimeout(resolve, 0); });
-    }
-    expect(reads.count - afterCheck).toBe(0);
-    expect(screen.getByTestId('draft-tool')).toHaveTextContent('Amount not in the draft: Rs. 7,000');
+  it('says the draft has no template without writing its file when draftInput is null', async () => {
+    mocks.readEditedPackage.mockResolvedValue({ parts: FILE_PARTS });
+    render(view(matter('Rs. 5,000/-'), { draftInput: null }));
+    choose();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This draft has no valid court template, so its own file cannot be prepared to compare with.');
+    expect(mocks.readDraftPackage).not.toHaveBeenCalled();
+    expect(mocks.runFullCheck).not.toHaveBeenCalled();
+  });
+
+  it('keeps the result on a redraw that changes nothing, and clears it when the draft text really changes', async () => {
+    mocks.readEditedPackage.mockResolvedValue({ parts: FILE_PARTS });
+    mocks.readDraftPackage.mockResolvedValue({ parts: DRAFT_PARTS });
+    mocks.sinceDownload.mockResolvedValue({ kind: 'same', at: NOW });
+    mocks.runFullCheck.mockResolvedValue(outcome([changedItem]));
+    const m = matter('Rs. 5,000/-');
+    const { rerender } = render(view(m));
+    choose();
+    const host = screen.getByTestId('draft-tool');
+    await waitFor(() => expect(host).toHaveTextContent('old fee'), { timeout: 10_000 });
+    expect(host).toHaveTextContent('new fee');
+
+    // A redraw that changes nothing: the panel makes its props anew, but the draft is the same object.
+    rerender(view(m));
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    expect(screen.getByTestId('draft-tool')).toHaveTextContent('new fee');
     expect(screen.getByTestId('draft-tool')).not.toHaveTextContent('The draft changed');
 
+    // A real change of the draft text clears the result and asks to check again, without writing the file again.
     rerender(view(matter('Rs. 6,000/-')));
     await waitFor(() => {
-      expect(screen.getByTestId('draft-tool')).not.toHaveTextContent('Amount not in the draft: Rs. 7,000');
+      expect(screen.getByTestId('draft-tool')).not.toHaveTextContent('new fee');
       expect(screen.getByTestId('draft-tool')).toHaveTextContent('The draft changed. Check the file again.');
-    }, { timeout: 10_000 });
-    expect(reads.count - afterCheck).toBe(1);
+    });
   });
 
-  it('sets the report beside the draft as it stands when the draft changes while the file is being read', async () => {
-    const file = await editedFile();
-    const original = file.arrayBuffer.bind(file);
-    let release: () => void = () => undefined;
-    const waiting = new Promise<void>((resolve) => { release = resolve; });
-    Object.defineProperty(file, 'arrayBuffer', { value: async () => { await waiting; return original(); } });
-    const reads = { count: 0 };
-    const view = (m: MatterBodyV1) => (
-      <UiLangProvider value="en">
-        <DraftToolPanel t={t} tool="final_word" matter={m} title="Invented writ" court="Invented Court" nextDate={null}
-          orderNote="" annexureLabelOf={(k) => `Annexure ${k}`} draftInput={() => inputFor(m)} steps={countedSteps(reads)}
-          savePdf={vi.fn()} onFieldValues={vi.fn()} onClose={vi.fn()} />
-      </UiLangProvider>
-    );
-    const { rerender } = render(view(matter('Rs. 5,000/-')));
-    fireEvent.change(screen.getByLabelText('Word file (.docx)'), { target: { files: [file] } });
-    rerender(view(matter('Rs. 7,000/-')));
-    release();
-    await waitFor(() => expect(screen.getByTestId('draft-tool')).toHaveTextContent(/No changed citation/), { timeout: 10_000 });
-    expect(screen.getByTestId('draft-tool')).not.toHaveTextContent('Amount not in the draft: Rs. 7,000');
+  it('reads the draft and runs the check once, whatever redraws happen while the result stays', async () => {
+    mocks.readEditedPackage.mockResolvedValue({ parts: FILE_PARTS });
+    mocks.readDraftPackage.mockResolvedValue({ parts: DRAFT_PARTS });
+    mocks.sinceDownload.mockResolvedValue({ kind: 'same', at: NOW });
+    mocks.runFullCheck.mockResolvedValue(outcome([changedItem]));
+    const m = matter('Rs. 5,000/-');
+    const { rerender } = render(view(m));
+    choose();
+    await screen.findByRole('list');
+    const reads = mocks.readDraftPackage.mock.calls.length;
+    const runs = mocks.runFullCheck.mock.calls.length;
+    rerender(view(m));
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    expect(mocks.readDraftPackage.mock.calls.length).toBe(reads);
+    expect(mocks.runFullCheck.mock.calls.length).toBe(runs);
   });
 });

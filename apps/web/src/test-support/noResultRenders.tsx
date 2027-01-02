@@ -123,8 +123,11 @@ export const RENDER_CASES: readonly RenderCase[] = [
   {
     id: 'finalWord',
     render: async (t, lang) => {
+      const parts = new Map<string, Uint8Array | null>()
       wrap(lang, <FinalWordPanel readFile={vi.fn(async () => ({ refusal: 'not_read' as const }))}
-        readDraft={vi.fn(async () => ({ text: 'Invented draft.' }))} onClose={vi.fn()} />)
+        readDraft={vi.fn(async () => ({ parts }))}
+        sinceDownload={vi.fn(async () => ({ kind: 'same' as const, at: '' }))}
+        run={vi.fn(async () => ({ kind: 'could_not' as const }))} onClose={vi.fn()} />)
       fireEvent.change(screen.getByLabelText(t('final_word.file')), { target: { files: [new File(['x'], 'invented.docx')] } })
       await screen.findByText(t('final_word.not_read'))
     },

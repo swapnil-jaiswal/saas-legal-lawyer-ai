@@ -1,10 +1,10 @@
-// The check of the final Word file (apps/web/src/features/finalWord), in the browser at 1280 x 800 and 375 x 812, in
-// English and in Hindi. Only the outside world is faked (fixtures/flow.ts); the app, its export and its panel are the
-// real ones. The edited file is the draft's own .docx download, changed inside the test with the repository's zip
-// writer and reader: one paragraph wording only, one paragraph removed, one citation changed and one date changed.
-// Each screen is checked for no sideways scroll, no cut-off text, no control over another and 44 px tap targets. The
-// spec skips itself unless VITE_FINAL_WORD_CHECK is 'on'. Screenshots are written only when FINAL_WORD_SHOTS names a
-// folder. Invented names and words only.
+// The full final Word check (apps/web/src/features/finalWord), in the browser at 1280 x 800 and 390 x 844, in English
+// and in Hindi. Only the outside world is faked (fixtures/flow.ts); the app, its export and its panel are the real
+// ones. The edited file is the draft's own .docx download, changed inside the test with the repository's zip writer
+// and reader: one paragraph wording only, one paragraph removed, one citation-like date changed, a tracked deletion
+// added and a comment added in a comments part of its own. Each screen is checked for no sideways scroll, no cut-off
+// text, no control over another and 44 px tap targets. The spec skips itself unless VITE_FINAL_WORD_CHECK is 'on'.
+// Screenshots are written only when FINAL_WORD_SHOTS names a folder. Invented names and words only.
 import { readFile } from 'node:fs/promises';
 import { inflateRawSync } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
@@ -14,7 +14,7 @@ import { fakeWorld, openNewDraft, openSettings, openStep, openTab, signIn } from
 
 const SHOTS = process.env.FINAL_WORD_SHOTS ?? '';
 const WIDE = { width: 1280, height: 800 };
-const PHONE = { width: 375, height: 812 };
+const PHONE = { width: 390, height: 844 };
 const TITLE = 'Invented final word draft';
 const NAME_A = ['Zorvan', 'Quillfeather'].join(' ');
 const NAME_B = ['Mirel', 'Tandakar'].join(' ');
@@ -41,6 +41,12 @@ const PARTS = [
   'word/settings.xml', 'word/numbering.xml', 'word/fontTable.xml', 'word/webSettings.xml', 'word/theme/theme1.xml',
   'docProps/core.xml', 'docProps/app.xml',
 ];
+
+// A comments part of its own, added to the edited file: one comment, invented words.
+const COMMENTS_XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+  + '<w:comments xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+  + '<w:comment w:id="77" w:author="Invented Author" w:date="2030-03-13T10:00:00Z"><w:p><w:r>'
+  + '<w:t>Invented comment words</w:t></w:r></w:p></w:comment></w:comments>';
 
 const en = (key: string): string => translate('en', key);
 const hi = (key: string): string => translate('hi', key);
@@ -98,10 +104,10 @@ const auditScript = `(() => {
   }
 
   const cands = [];
-  for (const el of root.querySelectorAll('button, select, textarea, input, label, p, h1, h2, h3, h4, li, span, strong, blockquote')) {
+  for (const el of root.querySelectorAll('button, select, textarea, input, label, p, h1, h2, h3, h4, li, span, strong, blockquote, summary')) {
     if (el.tagName === 'INPUT' && (el.type === 'radio' || el.type === 'checkbox')) continue;
     if (!shown(el)) continue;
-    if (!(el.matches('button, select, textarea, input, label') || ownText(el))) continue;
+    if (!(el.matches('button, select, textarea, input, label, summary') || ownText(el))) continue;
     cands.push(el);
   }
   // An inline piece that wraps has one box per line, so each line is compared, not the box round the whole piece.
@@ -179,18 +185,6 @@ const documentXml = async (zip: Uint8Array): Promise<string> => {
   return text;
 };
 
-/** Changes the file's document part with edit and writes every part back, with the repository's zip writer. */
-const rewrite = async (zip: Uint8Array, edit: (xml: string) => string): Promise<Uint8Array> => {
-  const encoder = new TextEncoder();
-  const entries: { name: string; data: Uint8Array }[] = [];
-  for (const name of PARTS) {
-    const data = await readZipEntry(zip, name, inflate);
-    if (data === null) continue;
-    entries.push({ name, data: name === 'word/document.xml' ? encoder.encode(edit(textOf(data) ?? '')) : data });
-  }
-  return writeZipStore(entries);
-};
-
 /** Puts other text where one stood; the test fails if the words are not in the file. */
 const replaceWords = (xml: string, from: string, to: string): string => {
   if (!xml.includes(from)) throw new Error(`the draft's file has no "${from}"`);
@@ -206,13 +200,37 @@ const removeParagraph = (xml: string, words: string): string => {
   return xml.slice(0, start) + xml.slice(end);
 };
 
-/** The edited file: a wording change, a removed date paragraph and a changed date. */
-const editedFrom = (zip: Uint8Array): Promise<Uint8Array> => rewrite(zip, (xml) => {
-  let out = replaceWords(xml, 'Invented Side', 'Invented Client');
-  out = removeParagraph(out, '12 March 2030');
-  out = replaceWords(out, 'sitting of 3 March 2026', 'sitting of 13 March 2026');
-  return out;
-});
+/** Adds one paragraph that holds a tracked deletion, before the section properties at the end of the body. */
+const addTrackedDeletion = (xml: string): string => {
+  const at = xml.indexOf('<w:sectPr');
+  if (at < 0) throw new Error("the draft's file has no section properties");
+  const paragraph = '<w:p><w:r><w:t xml:space="preserve">Invented sentence </w:t></w:r>'
+    + '<w:del w:id="901" w:author="Invented Author" w:date="2030-03-13T10:00:00Z"><w:r>'
+    + '<w:delText>invented deleted words</w:delText></w:r></w:del>'
+    + '<w:r><w:t xml:space="preserve"> stands.</w:t></w:r></w:p>';
+  return xml.slice(0, at) + paragraph + xml.slice(at);
+};
+
+/** The edited file: a wording change, a removed date paragraph, a changed date, a tracked deletion and a comment. */
+const editedFrom = async (zip: Uint8Array): Promise<Uint8Array> => {
+  const encoder = new TextEncoder();
+  const entries: { name: string; data: Uint8Array }[] = [];
+  for (const name of PARTS) {
+    const data = await readZipEntry(zip, name, inflate);
+    if (data === null) continue;
+    if (name !== 'word/document.xml') {
+      entries.push({ name, data });
+      continue;
+    }
+    let xml = replaceWords(textOf(data) ?? '', 'Invented Side', 'Invented Client');
+    xml = removeParagraph(xml, '12 March 2030');
+    xml = replaceWords(xml, 'sitting of 3 March 2026', 'sitting of 13 March 2026');
+    xml = addTrackedDeletion(xml);
+    entries.push({ name, data: encoder.encode(xml) });
+  }
+  entries.push({ name: 'word/comments.xml', data: encoder.encode(COMMENTS_XML) });
+  return writeZipStore(entries);
+};
 
 /** Opens the check from the More menu of the draft. */
 const openCheck = async (page: Page, label: string, moreLabel: string): Promise<void> => {
@@ -230,33 +248,63 @@ const choose = async (page: Page, label: string, file: { name: string; mimeType:
 
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
+// The count line is the same sentence in both languages; only the numbers change.
+const COUNT_EN = /\d+ differences, \d+ of them small \(spaces or quote marks\)/;
+const COUNT_HI = /\d+ अंतर, इनमें \d+ छोटे \(रिक्त स्थान या उद्धरण चिह्न\)/;
+
 test.describe('the check of the final Word file', () => {
   test.skip(process.env.VITE_FINAL_WORD_CHECK !== 'on', 'the check of the final Word file is switched off unless VITE_FINAL_WORD_CHECK is on');
   test.use({ deviceScaleFactor: 2 });
 
-  test('1280 with the mouse: the edited file gives the differences, and the draft is unchanged after the check', async ({ page }) => {
+  for (const width of [WIDE.width, PHONE.width]) {
+  test(`${width} in English: every change, the deleted words and the comment are listed, Next and Previous move, and the draft is unchanged`, async ({ page }) => {
     test.setTimeout(300_000);
-    await makeDraft(page, WIDE.width);
+    await makeDraft(page, width);
     const original = await documentXml(await downloadDocx(page));
     const edited = await editedFrom(await downloadDocx(page));
 
     await openCheck(page, en('final_word.open'), 'More');
     await choose(page, en('final_word.file'), { name: 'edited-invented.docx', mimeType: DOCX, buffer: Buffer.from(edited) });
-    const list = page.getByTestId('draft-tool').getByRole('list');
-    await expect(page.getByText(/Look at these places \(\d+\)/)).toBeVisible({ timeout: 20_000 });
-    await expect(list).toContainText('Date no longer in the file: 12 March 2030');
-    await expect(list).toContainText('Date no longer in the file: 3 March 2026');
-    await expect(list).toContainText('Date not in the draft: 13 March 2026');
-    await expect(list, 'a changed wording is not a finding').not.toContainText('Invented Client');
-    await expect(list, 'the removed paragraph is named by its date only').not.toContainText('Invented Town');
-    await check(page, WIDE.width, 'the findings');
-    await shot(page, 'final-word-en-1280');
+    const panel = page.getByTestId('draft-tool');
+    const count = panel.getByText(COUNT_EN);
+    await expect(count).toBeVisible({ timeout: 20_000 });
+    await expect(panel.getByText(en('final_word.full.not_checked'))).toBeVisible();
+    await expect(panel.getByText(en('final_word.full.moved'))).toBeVisible();
+
+    const list = panel.getByRole('list');
+    await expect(list).toContainText('Invented Side');
+    await expect(list).toContainText('Invented Client');
+    await expect(list).toContainText('12 March 2030');
+    await expect(list).toContainText('3 March 2026');
+    await expect(list).toContainText('13 March 2026');
+    await expect(list).toContainText('Invented sentence');
+    await expect(list).toContainText('invented deleted words');
+    await expect(list).toContainText(en('final_word.full.deleted'));
+    await expect(list).toContainText('Invented comment words');
+    await expect(list).toContainText('comment on');
+    await expect(list).toContainText(en('final_word.full.old'));
+    await expect(list).toContainText(en('final_word.full.new'));
+
+    // Next and Previous move the focus to the item and the live region says which of how many it is.
+    const status = panel.getByRole('status');
+    await panel.getByRole('button', { name: en('final_word.full.next') }).click();
+    await expect(status).toContainText('Body, paragraph');
+    await expect(status).toContainText('1 of ');
+    expect(await page.evaluate<string>("document.activeElement?.tagName ?? 'NONE'")).toBe('LI');
+    await panel.getByRole('button', { name: en('final_word.full.next') }).click();
+    await expect(status).toContainText('2 of ');
+    await panel.getByRole('button', { name: en('final_word.full.previous') }).click();
+    await expect(status).toContainText('1 of ');
+
+    await check(page, width, 'the differences');
+    await shot(page, `final-word-en-${width}`);
 
     await page.getByRole('button', { name: en('final_word.close'), exact: true }).click();
     await expect(page.getByTestId('draft-tool')).toBeHidden();
     // Closing the check writes nothing: the draft's file is the same as before.
     expect(await documentXml(await downloadDocx(page))).toBe(original);
   });
+  }
 
   test('the unchanged download gives no differences', async ({ page }) => {
     test.setTimeout(240_000);
@@ -264,27 +312,31 @@ test.describe('the check of the final Word file', () => {
     const unchanged = await downloadDocx(page);
     await openCheck(page, en('final_word.open'), 'More');
     await choose(page, en('final_word.file'), { name: 'unchanged-invented.docx', mimeType: DOCX, buffer: Buffer.from(unchanged) });
-    await expect(page.getByText(en('final_word.none'))).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByText(/Look at these places/)).toHaveCount(0);
+    const panel = page.getByTestId('draft-tool');
+    await expect(panel.getByText(en('final_word.full.none'))).toBeVisible({ timeout: 20_000 });
+    await expect(panel.getByRole('list')).toHaveCount(0);
+    await expect(panel.getByText(en('final_word.full.not_checked'))).toBeVisible();
   });
 
-  test('a file that is not a Word file, an older .doc and an empty file are each refused with their own message', async ({ page }) => {
+  test('a file that is not a Word file, an older .doc and an empty file are each refused with their own words', async ({ page }) => {
     test.setTimeout(240_000);
     await makeDraft(page, WIDE.width);
     await openCheck(page, en('final_word.open'), 'More');
     const field = en('final_word.file');
+    const panel = page.getByTestId('draft-tool');
 
     await choose(page, field, { name: 'plain-invented.docx', mimeType: DOCX, buffer: Buffer.from('Invented plain words, not a zip file.') });
-    await expect(page.getByTestId('draft-tool').getByRole('alert')).toHaveText(en('final_word.not_read'));
+    await expect(panel.getByRole('alert')).toHaveText(/The file is damaged and could not be read\.|This file could not be read\./);
 
     await choose(page, field, { name: 'old-invented.doc', mimeType: 'application/msword', buffer: Buffer.concat([
       Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), Buffer.from('WordDocument', 'utf16le'),
       Buffer.from([0xec, 0xa5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])]) });
-    await expect(page.getByTestId('draft-tool').getByRole('alert')).toHaveText(en('final_word.old_doc'));
+    await expect(panel.getByRole('alert')).toHaveText(en('final_word.old_doc'));
 
     await choose(page, field, { name: 'empty-invented.docx', mimeType: DOCX, buffer: Buffer.alloc(0) });
-    await expect(page.getByTestId('draft-tool').getByRole('alert')).toHaveText(en('final_word.not_read'));
-    await expect(page.getByText(en('final_word.none'))).toHaveCount(0);
+    await expect(panel.getByRole('alert')).toBeVisible();
+    await expect(panel.getByText(en('final_word.full.none'))).toHaveCount(0);
+    await expect(panel.getByRole('list')).toHaveCount(0);
   });
 
   test('keyboard only at 1280: focus goes into the check, stays visible, and comes back on closing', async ({ page }) => {
@@ -305,10 +357,10 @@ test.describe('the check of the final Word file', () => {
 
     // Focus is on the file box; the file is attached to it. The keyboard's Enter did not open a chooser in this browser.
     await page.getByLabel(en('final_word.file'), { exact: true }).setInputFiles({ name: 'unchanged-invented.docx', mimeType: DOCX, buffer: Buffer.from(unchanged) });
-    await expect(page.getByText(en('final_word.none'))).toBeVisible({ timeout: 20_000 });
+    await expect(panel.getByText(en('final_word.full.none'))).toBeVisible({ timeout: 20_000 });
 
     // Tab reaches Close, and Enter closes the check.
-    for (let i = 0; i < 10; i += 1) {
+    for (let i = 0; i < 12; i += 1) {
       if (await page.getByRole('button', { name: en('final_word.close'), exact: true }).evaluate((el) => el === el.ownerDocument.activeElement)) break;
       await page.keyboard.press('Tab');
     }
@@ -320,20 +372,8 @@ test.describe('the check of the final Word file', () => {
     expect(await page.evaluate<number>('document.documentElement.scrollWidth')).toBeLessThanOrEqual(WIDE.width);
   });
 
-  test('375 in English: the findings fit and the audit finds nothing', async ({ page }) => {
-    test.setTimeout(300_000);
-    await makeDraft(page, PHONE.width);
-    const original = await downloadDocx(page);
-    const edited = await editedFrom(original);
-    await openCheck(page, en('final_word.open'), 'More');
-    await choose(page, en('final_word.file'), { name: 'edited-invented.docx', mimeType: DOCX, buffer: Buffer.from(edited) });
-    await expect(page.getByText(/Look at these places \(\d+\)/)).toBeVisible({ timeout: 20_000 });
-    await check(page, PHONE.width, 'the findings');
-    await shot(page, 'final-word-en-375');
-  });
-
   for (const width of [WIDE.width, PHONE.width]) {
-  test(`${width} in Hindi: the findings are in Hindi and the audit finds nothing`, async ({ page }) => {
+  test(`${width} in Hindi: the differences are in Hindi and the audit finds nothing`, async ({ page }) => {
     test.setTimeout(300_000);
     await makeDraft(page, width);
     const edited = await editedFrom(await downloadDocx(page));
@@ -347,10 +387,21 @@ test.describe('the check of the final Word file', () => {
     await page.getByRole('button', { name: TITLE }).click();
     await openCheck(page, hi('final_word.open'), hi('polish_shell.more'));
     await choose(page, hi('final_word.file'), { name: 'edited-invented.docx', mimeType: DOCX, buffer: Buffer.from(edited) });
-    await expect(page.getByText(/इन जगहों को देखें/)).toBeVisible({ timeout: 20_000 });
-    await check(page, width, 'the findings in Hindi');
-    const panelText = await page.getByTestId('draft-tool').innerText();
-    for (const key of ['final_word.open', 'final_word.intro', 'final_word.limits', 'final_word.file', 'final_word.close']) {
+    const panel = page.getByTestId('draft-tool');
+    await expect(panel.getByText(COUNT_HI)).toBeVisible({ timeout: 20_000 });
+    const list = panel.getByRole('list');
+    await expect(list).toContainText(hi('final_word.full.old'));
+    await expect(list).toContainText(hi('final_word.full.new'));
+    await expect(list).toContainText(hi('final_word.full.deleted'));
+    await expect(list).toContainText('Invented comment words');
+    await expect(panel.getByText(hi('final_word.full.not_checked'))).toBeVisible();
+    await panel.getByRole('button', { name: hi('final_word.full.next') }).click();
+    await expect(panel.getByRole('status')).toContainText('में से');
+    await check(page, width, 'the differences in Hindi');
+    const panelText = await panel.innerText();
+    for (const key of ['final_word.open', 'final_word.intro', 'final_word.file', 'final_word.close',
+      'final_word.full.compared', 'final_word.full.not_checked', 'final_word.full.moved', 'final_word.full.next',
+      'final_word.full.previous', 'final_word.full.old', 'final_word.full.new', 'final_word.full.deleted']) {
       expect(panelText, `the English of ${key} is not on the panel`).not.toContain(en(key));
     }
     if (width === WIDE.width) await shot(page, 'final-word-hi-1280');

@@ -18,7 +18,9 @@ import { readHindiLinesSetting } from './hindiLinesSetting';
 import { ClientQuestionsPanel } from '../features/clientQuestions/ClientQuestionsPanel';
 import { readClientQuestionsSetting } from '../features/clientQuestions/clientQuestionsSetting';
 import { FinalWordPanel } from '../features/finalWord/FinalWordPanel';
-import { readDraftAsFile, readEditedFile } from '../features/finalWord/finalWordReaders';
+import { downloadKey, sinceDownload } from '../features/finalWord/downloadRecord';
+import { runFullCheck } from '../features/finalWord/fullCheck';
+import { readDraftPackage, readEditedPackage } from '../features/finalWord/packages';
 import { readFinalWordSetting } from '../features/finalWord/finalWordSetting';
 import { HearingSheetPanel } from '../features/hearingSheet/HearingSheetPanel';
 import { readHearingSheetSetting } from '../features/hearingSheet/hearingSheetSetting';
@@ -211,13 +213,21 @@ export const DraftToolPanel: FC<DraftToolPanelProps> = (p) => {
           objectKey(input?.build.template),
           input?.build.paperSize ?? '',
         ].join('\u0000');
-        return <FinalWordPanel readFile={readEditedFile} comparedWith={p.documentLabel} draftKey={draftKey} onClose={p.onClose}
+        // The download record is kept for this page under the draft's title and this document's id, the same pair the
+        // export writes it under (useExport.ts): the tools panel is not given the draft's own id.
+        const recordKey = downloadKey(p.title, p.document ?? '');
+        return <FinalWordPanel
+          readFile={readEditedPackage}
           readDraft={async () => {
             const now = p.draftInput();
             if (now === null) return { refusal: 'no_template' as const };
-            const text = await readDraftAsFile(now, p.steps);
-            return text === null ? { refusal: 'not_read' as const } : { text };
-          }} />;
+            return readDraftPackage(now, p.steps);
+          }}
+          sinceDownload={(parts) => sinceDownload(recordKey, parts)}
+          run={runFullCheck}
+          comparedWith={p.documentLabel}
+          draftKey={draftKey}
+          onClose={p.onClose} />;
       }
       case 'client_questions':
         return <ClientQuestionsPanel questions={p.matter.questions}

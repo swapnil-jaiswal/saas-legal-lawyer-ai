@@ -1,5 +1,6 @@
-/* The panel of the final Word file check. Controls are at least 44px high, and long words wrap so a 360px screen
-   does not scroll sideways. */
+/* The panel of the full final Word check. Controls are at least 44px high, long words wrap so a narrow screen
+   never scrolls sideways, the two sides of a difference stand side by side from 600px and stack below it, and each
+   item is skipped by the browser until it comes near the screen so a list of three thousand stays smooth. */
 .final-word {
   box-sizing: border-box;
   max-width: 100%;
@@ -24,12 +25,12 @@
   font: inherit;
 }
 
+.final-word__btn,
 .final-word__close {
   box-sizing: border-box;
   max-width: 100%;
   min-width: 44px;
   min-height: 44px;
-  margin-top: 16px;
   padding: 10px 14px;
   font: inherit;
   font-size: 0.9375rem;
@@ -40,22 +41,159 @@
   cursor: pointer;
 }
 
+.final-word__btn {
+  margin: 6px 8px 6px 0;
+}
+
+.final-word__close {
+  margin-top: 16px;
+}
+
+.final-word__couldNotLine {
+  margin: 0 0 6px;
+  font-weight: 600;
+}
+
+.final-word__count {
+  font-weight: 600;
+}
+
+.final-word__read {
+  margin: 8px 0;
+}
+
+.final-word__read summary {
+  min-height: 44px;
+  padding: 10px 0;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.final-word__readLine {
+  margin: 2px 0 2px 12px;
+  font-size: 0.9375rem;
+}
+
+.final-word__nav {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 12px 0 0;
+}
+
+.final-word__live {
+  margin: 4px 0;
+  min-height: 1.2em;
+  font-size: 0.9375rem;
+}
+
 .final-word__list {
   box-sizing: border-box;
   margin: 8px 0 0;
-  padding-left: 20px;
+  padding-left: 0;
+  list-style: none;
   min-width: 0;
 }
 
 .final-word__item {
+  box-sizing: border-box;
   margin: 0 0 12px;
+  padding: 10px 0 12px;
+  min-width: 0;
+  border-top: 1px solid var(--line, #e2dcd0);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 140px;
+}
+
+.final-word__item:focus {
+  outline: 2px solid var(--focus, #2d5bd7);
+  outline-offset: 2px;
+}
+
+.final-word__where {
+  margin: 0 0 2px;
+  font-weight: 600;
+}
+
+.final-word__kind {
+  margin: 0 0 2px;
+}
+
+.final-word__marks {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 2px 0 6px;
+}
+
+.final-word__chip {
+  display: inline-block;
+  margin: 0 4px 0 0;
+  padding: 1px 6px;
+  font-size: 0.8125rem;
+  border: 1px solid var(--line, #e2dcd0);
+  border-radius: 999px;
+  background: var(--chip, #f4f1ea);
+}
+
+/* Old above new on a narrow screen, and old beside new from 600px up. */
+.final-word__sides {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
 }
 
-.final-word__item blockquote {
+.final-word__side + .final-word__side {
+  margin-top: 10px;
+}
+
+@media (min-width: 600px) {
+  .final-word__sides {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .final-word__side + .final-word__side {
+    margin-top: 0;
+    margin-left: 10px;
+  }
+}
+
+.final-word__side {
   box-sizing: border-box;
-  margin: 6px 0 0;
-  padding: 6px 10px;
-  border-left: 3px solid var(--line, #e2dcd0);
+  min-width: 0;
+}
+
+.final-word__sideLabel {
+  margin: 0 0 2px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--muted, #6b6459);
+}
+
+.final-word__text {
+  margin: 0;
+  min-width: 0;
   overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.final-word__removed {
+  text-decoration: line-through;
+}
+
+.final-word__added {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.final-word__context {
+  color: var(--muted, #6b6459);
+}
+
+.final-word__marker {
+  color: var(--muted, #6b6459);
+  font-style: italic;
+}
+
+.final-word__pieceNote {
+  color: var(--muted, #6b6459);
+  font-size: 0.8125rem;
 }
