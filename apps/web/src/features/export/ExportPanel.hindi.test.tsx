@@ -58,7 +58,8 @@ const dataOf = (p: ExportPanelProps): string[] => [
   ...p.exportWarnings.map((warning) => warning.text),
   ...(p.error === null ? [] : [p.error]),
   ...(p.lastExportAt === null ? [] : [new Date(p.lastExportAt).toLocaleString()]),
-  // The unit of a paper size and the word Word are fixed signs, not words: the sentence around them reads in Hindi.
+  // The unit of a paper size, the word Word and the keys pressed in Word are fixed signs, not words: the sentence
+  // around them reads in Hindi.
   'mm',
   'Word',
   'Ctrl+A',
@@ -326,5 +327,11 @@ describe('the check and download layout in Hindi', () => {
     expect(receipt).toHaveTextContent('डाउनलोड शुरू हो गया है। फ़ाइल Downloads में देखें।')
     expect(receipt).toHaveTextContent('यह दस्तावेज़ न्यायालय में दाख़िल नहीं हुआ है।')
     expect(englishLeft(view.container, dataOf({ ...p, lastExportAt: LAST }))).toEqual([])
+  })
+
+  it('reports a bare English Ctrl left on a Hindi screen as English', () => {
+    const p = props()
+    const { container } = renderHindi(<p>Ctrl के साथ</p>)
+    expect(englishLeft(container, dataOf(p))).toEqual(['Ctrl के साथ'])
   })
 })

@@ -87,7 +87,7 @@ describe('exportGate: a blank court line in the cause-title heading stops the do
   })
 
   it('warns a writ petition whose court is filled and whose bench is empty, when the template drops the empty bench line', () => {
-    const g = gate('petition', matterFor('petition', { caseDetails: { ...DETAILS, bench: '' } }))
+    const g = gate('petition', matterFor('petition', { caseDetails: { ...DETAILS, bench: '', earlierPetition: 'none_filed' } }))
     const details = detailsItem(g)
     expect(details?.status).toBe('warn')
     expect(details?.detail).toContain('bench')
@@ -118,7 +118,7 @@ describe('exportGate: a blank court line in the cause-title heading stops the do
 
   it('warns a Hindi writ petition whose court is filled and whose bench holds only an invisible mark', () => {
     const g = gate('petition', matterFor('petition',
-      { draftLanguage: 'hi', caseDetails: { ...DETAILS, bench: '\u200B' } }))
+      { draftLanguage: 'hi', caseDetails: { ...DETAILS, bench: '\u200B', earlierPetition: 'none_filed' } }))
     const details = detailsItem(g)
     expect(details?.status).toBe('warn')
     expect(details?.detail).toContain('bench')
@@ -164,7 +164,7 @@ describe('exportGate: a blank court line in the cause-title heading stops the do
 
   it('passes a writ petition whose court is filled and whose case number is empty', () => {
     const { caseNumber: _unused, ...withoutNumber } = DETAILS
-    const g = gate('petition', matterFor('petition', { caseDetails: withoutNumber }))
+    const g = gate('petition', matterFor('petition', { caseDetails: { ...withoutNumber, earlierPetition: 'none_filed' } }))
     const details = detailsItem(g)
     expect(details?.status).toBe('warn')
     expect(details?.detail).toContain('case number')

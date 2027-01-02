@@ -231,3 +231,24 @@ describe('a note changed on another device reaches the open draft', () => {
     expect(hook.result.current.saving).toBe(false);
   });
 });
+
+describe('words typed while the other version is being taken up', () => {
+  it('stay on the screen and are not written over', async () => {
+    const fake = fakeStore([mine()]);
+    const { result } = mountHook(fake.store, mine());
+    fake.rows.set('d1', theirs());
+    const readAll = fake.store.all.getMockImplementation()!;
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    fake.store.all.mockImplementationOnce(async () => { await held; return readAll(); });
+    let reading: Promise<void> = Promise.resolve();
+    await act(async () => {
+      reading = result.current.reload();
+      await waitFor(() => expect(fake.store.all).toHaveBeenCalled());
+      result.current.edit({ ...result.current.matter, bareFacts: 'Typed while the drafts were read.' });
+      release();
+      await reading;
+    });
+    expect(result.current.matter.bareFacts).toBe('Typed while the drafts were read.');
+  });
+});

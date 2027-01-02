@@ -193,7 +193,7 @@ const sendMatter = async (page: Page): Promise<void> => {
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
   await page.getByRole('button', { name: 'Check what will be sent' }).click();
   await expect(page.getByRole('dialog').getByRole('heading', { name: 'This is what will be sent' })).toBeVisible();
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).first().click();
   await openTab(page, 'Entry');
   await openStep(page, 'Check facts and dates');
   await expect.poll(async () => page.getByRole('list', { name: 'Facts' }).getByRole('button', { name: 'Confirm' }).count(),
@@ -228,7 +228,7 @@ const draftFacts = async (page: Page): Promise<void> => {
   if (await editSections.isVisible()) await editSections.click();
   const card = page.getByRole('region', { name: 'Facts', exact: true });
   await card.getByRole('button', { name: 'Draft this section' }).click();
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect(card).toContainText(NAME_A);
 };
 

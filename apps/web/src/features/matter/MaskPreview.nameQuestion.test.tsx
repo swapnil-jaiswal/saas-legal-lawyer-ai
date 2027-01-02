@@ -1,7 +1,7 @@
 // The person-name question on the sheet before the facts are read: a single word that may be a name is asked about, and
 // in a new draft nothing is sent until each word is answered. Invented names only.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { MaskPreview as Preview } from '@arzi/core/masking';
 import { MaskPreview } from './MaskPreview';
@@ -50,6 +50,29 @@ describe('the person-name question before the facts are read', () => {
     expect(confirmBtn()).toBeDisabled();
     rerender(<MaskPreview {...props} possibleNames={NONE} preview={{ ...preview, masked: '[[PARTY_2]] signed the receipt. [[PARTY_1]] delivered it.' }} />);
     expect(confirmBtn()).toBeEnabled();
+  });
+
+  it('says hidden for a word the text really holds, and not hidden for one that still stands inside another word', async () => {
+    const said = (): string => within(
+      screen.getByRole('heading', { name: 'Hide another word' }).closest('section') as HTMLElement,
+    ).getByRole('status').textContent;
+    const props = makeProps();
+    const first = render(<MaskPreview {...props} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Hide Renu' }));
+    expect(said()).toBe('"Renu" is hidden now.');
+    first.unmount();
+
+    const second = render(<MaskPreview {...makeProps({
+      preview: { ...preview, masked: 'Renu2 went home', spans: [] }, holdsWord: vi.fn(() => false),
+    })} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Hide Renu' }));
+    expect(said()).toContain('It was not found in this text');
+    expect(said()).not.toBe('"Renu" is hidden now.');
+    second.unmount();
+
+    render(<MaskPreview {...makeProps({ preview: { ...preview, masked: 'Renu2 went home', spans: [] } })} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Hide Renu' }));
+    expect(said()).toContain('It was not found in this text');
   });
 
   it('asks in an older draft too and sends as before', async () => {

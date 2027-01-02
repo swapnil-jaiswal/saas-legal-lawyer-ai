@@ -30,7 +30,7 @@ describe('SendPreview: the focus after Confirm and send', () => {
     const open = screen.getByRole('button', { name: 'Draft this section' });
     open.focus();
     fireEvent.click(open);
-    const confirm = screen.getByRole('button', { name: 'Confirm and send' });
+    const confirm = screen.getAllByRole('button', { name: 'Confirm and send' })[0]!;
     confirm.focus();
     fireEvent.click(confirm);
     expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Grounds' }));

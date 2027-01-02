@@ -13,7 +13,7 @@ import type { DocSectionDef, DocTypeDefinition, ResolvedSlot, SectionKey } from 
 import { affidavitVerificationClauseOf, petitionGroundsRoman, revisionInForce } from './sections';
 import type { VerificationClausePart } from './sections';
 import { CHRONOLOGY_COLUMN_FIELD, chronologyDateText, printedChronology, unconfirmedChronology } from './printedTexts';
-import { earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
+import { earlierPetitionAnswerPrinted, earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { ALL_DEFINITIONS, requiredDateKind } from './doctypes';
 import { isIsoDate } from './drafts';
 import { appealDateRows, appealParticularsView } from './doctypes/appeals';
@@ -851,11 +851,13 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
       if (required && !broken) warnings.push({ code: 'section_missing', detail: sectionId });
       return null;
     }
-    // An optional section, and one marked to print only with text, stays out of the file (heading included) while
-    // empty. The emptiness check reads the stored paragraphs without allocating ids, so the heading keeps its id first.
-    if ((!required || (sectionDefs.get(sectionId) !== undefined
-      && sectionPrintsOnlyWithText(definition, sectionDefs.get(sectionId)!, m)))
-      && !revision.paragraphs.some(paragraphPrints)) return null;
+    // An optional section, one marked to print only with text, and in a new draft any section, stays out of the file
+    // (heading included) while empty; an old draft keeps the heading it prints today over a required section. The
+    // emptiness check reads the stored paragraphs without allocating ids, so the heading keeps its id first.
+    const keepEmptyHeading = !isNewPaperLayout(m) && required
+      && !(sectionDefs.get(sectionId) !== undefined
+        && sectionPrintsOnlyWithText(definition, sectionDefs.get(sectionId)!, m));
+    if (!keepEmptyHeading && !revision.paragraphs.some(paragraphPrints)) return null;
     const blocks: DocBlock[] = [];
     const title = headingTitle(sectionId);
     if (title !== null) blocks.push(heading(title, sectionId, `${sectionId}_heading`));
@@ -1042,8 +1044,9 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     if (statement !== 'unset') return partSection('earlier_proceedings', null);
     warnings.push({ code: 'earlier_petition_unset', detail: null });
     const refs = earlierPetitionRefsPrinted(m);
-    // An old draft prints the recorded references alone, as 1.57.0 did; a new draft also prints the answer written.
-    const said = isNewPaperLayout(m) ? m.interview.filter((given) => given.key === 'earlier_proceedings'
+    // An old draft prints the recorded references alone, as 1.57.0 did; a new draft also prints the answer written,
+    // but never a bare no.
+    const said = isNewPaperLayout(m) && earlierPetitionAnswerPrinted(m) ? m.interview.filter((given) => given.key === 'earlier_proceedings'
       && !given.notApplicable && hasVisibleText(given.answer)) : [];
     if (refs.length === 0 && said.length === 0) return null;
     const align = t.parts.earlierProceedings.align;

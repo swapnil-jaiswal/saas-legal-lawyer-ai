@@ -5,7 +5,7 @@
 import type { MessageKey, MessageFor } from './signatures45';
 import type { UiLang } from './signaturesNext';
 import { DOCUMENT_USED_UP_WORDS } from './reading/docUsedUp';
-import { hindiMessageFor } from './messagesHi';
+import { hindiMessageFor, HINDI_EARLIER_PETITION_STOP_TEXTS } from './messagesHi';
 
 const TEXTS: Readonly<Record<MessageKey, string>> = {
   // Requests the relay turned down.
@@ -74,7 +74,9 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   notice_side_words: 'The notice body calls the sides the petitioner and the respondent. Replace them with my client or I and you after seeing the changes.',
   notice_court_words: 'The notice, its subject or its body, speaks to a court. A notice is addressed to a person, not to a court: remove or rewrite the court words named here.',
   registry_defects: 'The defect list has checks that are not done. Do them, then export again.',
-  details_missing: 'Some details are empty. Fill them in under Brief: court details in Case details, the deponent\'s age, parentage and address in Parties, or a blank line prints.',
+  // The gate names the blank places per file; the shared message says where the fields live and never names a
+  // document whose fields a different file does not print.
+  details_missing: 'Some details are missing. Fill them under Brief: court and counsel in Case details; age, parentage and address in Parties.',
   filed_under_missing: 'The provision this document is filed under is not filled in. Enter it in Filed under, then export again.',
   required_answer_missing: 'A required answer for this document type is empty. Fill in the answers named here, then export again.',
   required_date_missing: 'A required date for this document type is empty. Fill in the dates named here. A date of the paper itself prints as a line to fill in by hand.',
@@ -119,9 +121,24 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
 
 const UNKNOWN = 'Something went wrong. Try again, and tell the person who runs the app if it repeats.';
 
-export const messageFor: MessageFor = (key) => TEXTS[key] ?? UNKNOWN;
+export type EarlierPetitionStopKey = 'earlier_petition_none_filed' | 'earlier_petition_no_statement';
+const EXTRA_TEXTS: Readonly<Record<EarlierPetitionStopKey, string>> = {
+  earlier_petition_none_filed: "Case details says 'none filed' and Earlier proceedings has an earlier case or answer. Undo 'none filed' or empty the other.",
+  earlier_petition_no_statement: "Earlier petition: Case details, earlier petition and Earlier proceedings, written answer must agree. Change the choice, answer or recorded case.",
+};
+const textFor = (key: MessageKey | EarlierPetitionStopKey): string =>
+  key === 'earlier_petition_none_filed' || key === 'earlier_petition_no_statement'
+    ? EXTRA_TEXTS[key] : (TEXTS[key] ?? UNKNOWN);
+
+export const messageFor: MessageFor = (key) => textFor(key);
 
 /** The message for one key in the interface language: English as written here, Hindi from messagesHi.ts. */
-export type MessageIn = (lang: UiLang, key: MessageKey) => string;
+export type MessageIn = (lang: UiLang, key: MessageKey | EarlierPetitionStopKey) => string;
 
-export const messageIn: MessageIn = (lang, key) => (lang === 'hi' ? hindiMessageFor(key) : messageFor(key));
+export const messageIn: MessageIn = (lang, key) => {
+  if (lang !== 'hi') return textFor(key);
+  if (key === 'earlier_petition_none_filed' || key === 'earlier_petition_no_statement') {
+    return HINDI_EARLIER_PETITION_STOP_TEXTS[key];
+  }
+  return hindiMessageFor(key);
+};

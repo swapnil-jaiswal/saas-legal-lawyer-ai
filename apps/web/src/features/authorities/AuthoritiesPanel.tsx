@@ -11,7 +11,7 @@ import type { AuthorityEntry } from '@arzi/core/citations';
 import { showInLang, useT } from '../../i18n/language';
 import { useTouchScreen } from '../dictation/dictationScreen';
 import { useWide } from '../../ui/useWide';
-import { IkCreditMark } from './IkNotice';
+import { IkCreditMark, safeHref } from './IkNotice';
 import { CheckedTick, useChecked } from '../matter/CheckedTick';
 import { warningKeys } from '../matter/MaskPreview';
 import type { HeldText } from './heldText';
@@ -124,13 +124,18 @@ const noticeStyle: CSSProperties = { margin: '6px 0', color: 'var(--ok)', overfl
 const emptyStyle: CSSProperties = { margin: 0 };
 
 /** The Indian Kanoon attribution. Its wording and address come from the response or the prop, never from here. */
-const Attribution = ({ attribution }: { attribution: IkAttribution }) => (
-  <p style={attributionStyle}>
-    <a href={attribution.url} target="_blank" rel="noreferrer" style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }}>
-      {attribution.text}
-    </a>
-  </p>
-);
+const Attribution = ({ attribution }: { attribution: IkAttribution }) => {
+  const href = safeHref(attribution.url);
+  return (
+    <p style={attributionStyle}>
+      {href === null ? <span>{attribution.text}</span> : (
+        <a href={href} target="_blank" rel="noreferrer noopener" style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }}>
+          {attribution.text}
+        </a>
+      )}
+    </p>
+  );
+};
 
 const badgeTone = (identity: AuthorityEntry['identity']): string => {
   switch (identity) {
@@ -184,7 +189,7 @@ type AuthoritiesHeldProps = Omit<AuthoritiesPanelProps, 'onSearch'> & {
    * marker is the only way an advocate can clear a citation that holds the download back.
    */
   ikNotConnected?: boolean;
-  /** The judgment whose marked passage is not yet in the petition: offers "Revise Grounds using this passage" beside the badge. */
+  /** The judgment whose marked passage is not yet in the petition: offers a plain link to its marked passages beside the badge. */
   reviseGroundsId?: string | null;
   onReviseGrounds?(authorityId: string, title: string): void;
 };
@@ -230,6 +235,8 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
   const [searchError, setSearchError] = useState<Line | RelayFault | null>(null);
   const [searching, setSearching] = useState(false);
   const [hitNotice, setHitNotice] = useState<Line | null>(null);
+  // True once a judgment was added in this panel: the line under the list says only marked passages are used.
+  const [passageOfferOn, setPassageOfferOn] = useState(false);
 
   const held = searchHold?.(query) ?? null;
   const ticket = held === null ? null : heldTicket(held, [query]);
@@ -384,7 +391,10 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
       if (answer.ok) {
         const already = (answer as { alreadyListed?: boolean }).alreadyListed === true;
         // Only the address that was looked up is cleared: another typed while it ran stays in the box.
-        if (!already) setLink((typed) => (typed.trim() === url ? '' : typed));
+        if (!already) {
+          setLink((typed) => (typed.trim() === url ? '' : typed));
+          setPassageOfferOn(true);
+        }
         setLinkNotice({ key: already ? 'authorities.link.duplicate' : 'authorities.link.added' });
       } else {
         setLinkError(linkErrorLine(answer));
@@ -408,7 +418,8 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
   const entriesCameFromIk = entries.some((entry) => entry.authority.ikDocId.trim() !== '');
   // The search answer as one polite status line that is on the page before and after every search.
   const resultsShown = results !== null && !(searchError && results.hits.length === 0);
-  const resultsStatus = results === null || !resultsShown ? ''
+  const resultsStatus = searching ? t('authorities.search.searching')
+    : results === null || !resultsShown ? ''
     : results.hits.length > 0 ? `${t('authorities.search.results')}: ${results.hits.length}`
     : t(page === 0 ? 'authorities.search.no_results_first' : 'authorities.search.no_results');
 
@@ -438,6 +449,11 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
             // would bring the keyboard up.
             // On a touch screen that would open the keyboard over the results.
             if (wide && !touch) queryRef.current?.focus();
+            if (query.trim() === '') {
+              setHitNotice(null);
+              setSearchError({ key: 'authorities.search.empty_query' });
+              return;
+            }
             void runSearch(query, 0, ticket !== null && checked.checked ? ticket : undefined);
           }}
         >
@@ -464,7 +480,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
         )}
         {registerHasParty === false ? null : (
           <p role="status" aria-live="polite" data-search-results-status style={emptyStyle}
-            className={results !== null && resultsShown && results.hits.length === 0 ? 'muted' : 'visually-hidden'}>
+            className={searching || (results !== null && resultsShown && results.hits.length === 0) ? 'muted' : 'visually-hidden'}>
             {resultsStatus}
           </p>
         )}
@@ -535,6 +551,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
                   setHitNotice(null);
                   void (async () => {
                     await onAddHit(hit);
+                    setPassageOfferOn(true);
                     announce(t('authorities.link.added'));
                   })();
                 }}>
@@ -614,6 +631,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
                     const result = await onManualConfirm(citation, entry);
                     if (result === undefined || result.ok) {
                       setManualError(null);
+                      setPassageOfferOn(true);
                       setManualOpen(false);
                       return;
                     }
@@ -639,6 +657,9 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
           <Icon name="book-open" size={18} />
           {t('authorities.title')}
         </h2>
+        {passageOfferOn ? (
+          <p role="status" style={{ margin: '0 0 8px', fontSize: 14 }}>{t('authorities.passage_offer')}</p>
+        ) : null}
         {/* Every entry in this list was added from Indian Kanoon, so the logo stands on top of the list itself. */}
         {entriesCameFromIk ? <IkCreditMark attribution={attribution} showWords={false} /> : null}
         {listAttribution ? <Attribution attribution={listAttribution} /> : null}
@@ -689,10 +710,11 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
                   {entry.passages.length > 0 ? (
                     <span className="badge badge--ok" style={badgeStyle}>{t('authorities.passage_marked')}</span>
                   ) : null}
+                  {/* "Revise Grounds using this passage" stands once, in the Marked passages list beside the marked words;
+                      here a plain link opens that judgment so its marked passages show. */}
                   {reviseGroundsId === entry.authority.id && onReviseGrounds !== undefined ? (
-                    <button type="button" className="btn-primary"
-                      onClick={() => onReviseGrounds(entry.authority.id, entry.authority.title)}>
-                      {t('next_step.revise_grounds')}
+                    <button type="button" className="btn-quiet" onClick={() => onOpen(entry.authority.id)}>
+                      {t('authorities.see_marked_passages')}
                     </button>
                   ) : null}
                   <button type="button" onClick={() => { listHeadingRef.current?.focus({ preventScroll: true }); onRemove(entry.authority.id); }}>

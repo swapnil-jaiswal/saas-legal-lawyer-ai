@@ -19,8 +19,8 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import {
-  ACCOUNT_SUB, BARE_FACTS, expectNoNameSent, fakeWorld, NAME_A, NAME_B, NAME_PARTS, openStep, openTab,
-  readDocxPart, signIn, signedInReady, showDrafts, wordText, type World,
+  ACCOUNT_SUB, BARE_FACTS, expectNoNameSent, fakeWorld, fillRequiredSections, NAME_A, NAME_B, NAME_PARTS, openStep,
+  openTab, readDocxPart, signIn, signedInReady, showDrafts, wordText, type World,
 } from './fixtures/flow';
 
 /** An invented address for a notice party: a notice prints the sender's and addressee's addresses. */
@@ -323,6 +323,9 @@ test('keyboard only: a notice from the new-draft form to the downloaded file', a
   await expect.poll(() => modelCalls(world, 'draft_section')).toBe(1);
   await expect(card).toContainText('dismissed by');
 
+  // A new draft stops while a required section is empty; give the required sections text (the drafted one keeps its
+  // unapproved state) and leave case details blank, so the paper still stands open.
+  await fillRequiredSections(page, title, { keepCaseDetails: true });
   await openTabByKeyboard(page, 'Check and download');
   await expect(page.getByRole('heading', { name: 'Export', exact: true })).toBeVisible();
   // Filed under is prefilled for a section 106 notice, so nothing blocks the download; the drafted section is
@@ -488,7 +491,7 @@ test('a Hindi draft prints Devanagari paragraph numbers in the file and says its
   await openStep(page, 'The order and the facts');
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
   await page.getByRole('button', { name: 'Check what will be sent' }).click();
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect.poll(() => modelCalls(world, 'extract')).toBe(1);
   await openTab(page, 'Entry');
   await openStep(page, 'Check facts and dates');
@@ -504,10 +507,13 @@ test('a Hindi draft prints Devanagari paragraph numbers in the file and says its
   await openCards(page);
   const card = page.getByRole('region', { name: 'Body of the notice' });
   await card.getByRole('button', { name: 'Draft this section' }).click();
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect.poll(() => modelCalls(world, 'draft_section')).toBe(1);
   await expect(card).toContainText('dismissed by');
 
+  // A new draft stops while a required section is empty; give the required sections text (the drafted one keeps its
+  // unapproved state) and leave case details blank, so the paper still stands open.
+  await fillRequiredSections(page, title, { keepCaseDetails: true });
   await openTab(page, 'Export');
   const panel = page.locator('#panel-check');
   await expect(panel.getByText(NOTICE_TITLE)).toBeVisible();

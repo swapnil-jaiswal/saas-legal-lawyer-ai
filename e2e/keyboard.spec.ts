@@ -18,7 +18,7 @@
 // now passes on its own terms, and every test here is held to the same standard: it says what it proves.
 import { stat } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
-import { BARE_FACTS, fakeWorld, NAME_A, NAME_B, NAME_PARTS, openNewDraft, openStep, openTab, signIn, signedInReady } from './fixtures/flow';
+import { BARE_FACTS, fakeWorld, fillRequiredSections, NAME_A, NAME_B, NAME_PARTS, openNewDraft, openStep, openTab, signIn, signedInReady } from './fixtures/flow';
 
 // The fake sign-in button is the first tab stop of the sign-in screen, so the whole path starts with one Tab.
 const SIGN_IN_BUTTON = /Sign in with Google \(test\)/;
@@ -327,10 +327,14 @@ test('keyboard only: sign in, enter a matter and download the Word file', async 
   await expect(page.getByRole('list', { name: 'Facts' }).getByText('Confirmed').first()).toBeVisible();
 
   // 8. The check and download stage, reached by arrow keys on the tab list, and the download pressed with Enter.
+  //    A new draft stops while a required section is empty; give the required sections text, leaving one of them
+  //    drafted and not approved, so the paper still stands open. Blank case details do not keep a paper open.
+  await fillRequiredSections(page, title, { leaveOneUnapproved: true });
   await openTabByKeyboard(page, 'Check and download');
   await expect(page.getByRole('heading', { name: 'Export', exact: true })).toBeVisible();
-  // The paper still stands open (case details left blank), so the screen offers the deliberate "Download anyway",
-  // which asks once before it makes the file; a ready paper offers the plain "Download Word file" instead.
+  // The paper still stands open (one filled section is not approved yet), so the screen offers the deliberate
+  // "Download anyway", which asks once before it makes the file; a ready paper offers the plain "Download Word file"
+  // instead.
   const toDownload = await walkTo(page, /^button "Download anyway"$/, { max: 60 });
   await expect(page.getByRole('button', { name: 'Download Word file', exact: true })).toHaveCount(0);
   expect(toDownload.stops.some((stop) => /"Back up"/.test(stop.what)),
@@ -425,7 +429,7 @@ test('the send preview takes the focus and gives it back on Escape', async ({ pa
   await openStep(page, 'The order and the facts');
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
   await openTab(page, 'Preview');
-  await page.getByRole('dialog').getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect(page.getByRole('dialog')).toBeHidden();
   await openStep(page, 'Check facts and dates');
   await page.getByRole('list', { name: 'Facts' }).getByRole('button', { name: 'Confirm' }).first().click();
@@ -608,7 +612,7 @@ const sendMaskedPreview = async (page: Page): Promise<void> => {
   await page.getByRole('button', { name: 'Check what will be sent' }).click();
   const sheet = page.getByRole('dialog');
   await expect(sheet).toBeVisible();
-  await sheet.getByRole('button', { name: 'Confirm and send' }).click();
+  await sheet.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect(page.getByRole('dialog')).toBeHidden();
 };
 
@@ -647,31 +651,37 @@ test('the buttons of a sheet stand still from its first frame', async ({ page })
   await signIn(page);
   await createDraftWithMatter(page, 'Invented steady sheet writ');
   await openStep(page, 'The order and the facts');
-  // Where the button stands in every frame of the opening and what a press at the sheet's left edge and on the button
-  // would reach, read in the page itself so that no frame is missed.
-  await page.evaluate(`(() => {
-    window.__places = [];
-    window.__missed = 0;
-    const look = () => {
-      const button = document.querySelector('.side-sheet [data-send-actions] .btn-primary');
-      if (button !== null) {
-        const b = button.getBoundingClientRect();
-        const sheet = button.closest('.side-sheet');
-        const s = sheet.getBoundingClientRect();
-        window.__places.push(Math.round(b.left) + ',' + Math.round(b.top) + ',' + Math.round(s.left) + ',' + Math.round(s.top));
-        const onButton = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
-        const atEdge = document.elementFromPoint(s.left + 6, s.top + s.height / 2);
-        if (!button.contains(onButton) || !sheet.contains(atEdge)) window.__missed += 1;
-      }
-      if (window.__places.length < 20) requestAnimationFrame(look);
-    };
-    requestAnimationFrame(look);
-  })()`);
-  await page.getByRole('button', { name: 'Check what will be sent' }).click();
-  await expect.poll(() => page.evaluate<number>('window.__places.length')).toBe(20);
-  const places = await page.evaluate<string[]>('window.__places');
-  expect(new Set(places).size, places.join(' ')).toBe(1);
-  expect(await page.evaluate<number>('window.__missed'), 'frames in which a press would miss the sheet').toBe(0);
+  const check = async (width: number, height: number): Promise<void> => {
+    await page.setViewportSize({ width, height });
+    // Where the button stands in every frame of the opening and what a press at the sheet's left edge and on the button
+    // would reach, read in the page itself so that no frame is missed.
+    await page.evaluate(`(() => {
+      window.__places = [];
+      window.__missed = 0;
+      const look = () => {
+        const button = document.querySelector('.side-sheet [data-send-actions] .btn-primary');
+        if (button !== null) {
+          const b = button.getBoundingClientRect();
+          const sheet = button.closest('.side-sheet');
+          const s = sheet.getBoundingClientRect();
+          window.__places.push(Math.round(b.left) + ',' + Math.round(b.top) + ',' + Math.round(s.left) + ',' + Math.round(s.top));
+          const onButton = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+          const atEdge = document.elementFromPoint(s.left + 6, s.top + s.height / 2);
+          if (!button.contains(onButton) || !sheet.contains(atEdge)) window.__missed += 1;
+        }
+        if (window.__places.length < 20) requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    })()`);
+    await page.getByRole('button', { name: 'Check what will be sent' }).click();
+    await expect.poll(() => page.evaluate<number>('window.__places.length')).toBe(20);
+    const places = await page.evaluate<string[]>('window.__places');
+    expect(new Set(places).size, `${width}x${height}: ${places.join(' ')}`).toBe(1);
+    expect(await page.evaluate<number>('window.__missed'), 'frames in which a press would miss the sheet').toBe(0);
+    await page.locator('.side-sheet__close').click();
+  };
+  await check(1280, 860);
+  await check(375, 812);
 });
 
 // D3: after an extraction or a drafted section a visible status line says in plain words what came, with the counts
@@ -758,7 +768,7 @@ test('the result of a drafted section is announced', async ({ page }) => {
   const editSections = page.getByRole('button', { name: 'Edit sections' });
   if (await editSections.isVisible()) await editSections.click();
   await page.getByRole('button', { name: 'Draft this section' }).first().click();
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect.poll(() => world.sent.filter((s) => s.path === '/v1/model').length).toBe(2);
 
   // The section was written, and the advocate is told to read it before approving it.

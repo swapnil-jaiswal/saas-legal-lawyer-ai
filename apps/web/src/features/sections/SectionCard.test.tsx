@@ -7,7 +7,7 @@
 // for a stale section; on affidavit and verification paragraphs only, a select "Basis" with options
 // "Personal knowledge", "Records", "Legal advice".
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentType } from 'react';
 import type { SectionsScreenProps } from '../../contract';
@@ -279,5 +279,36 @@ describe('SectionCard buttons that sound alike', () => {
       const button = card(name).getByRole('button', { name: `Draft this section ${name}` });
       expect(button).toHaveAccessibleDescription('');
     }
+  });
+});
+
+describe('SectionCard says when the new version has fewer paragraphs', () => {
+  const version = (n: number, count: number) => ({
+    rev: n, createdAt: at, instruction: null, model: null, promptVersion: null,
+    paragraphs: Array.from({ length: count }, (_, i) => (
+      { id: `p${i + 1}`, text: `Ground ${i + 1}.`, factIds: [], basis: null })),
+  });
+  const fewerDraft = (before: number, after: number): SectionDraft => ({
+    sectionId: 'grounds', status: 'drafted', currentRev: 2, staleBecause: null,
+    revisions: [version(1, before), version(2, after)],
+  });
+
+  it('shows one line with the count and the Earlier versions button for one paragraph fewer', () => {
+    setup({ sections: { grounds: fewerDraft(6, 5), affidavit } });
+    expect(card('Grounds').getByText('The new version has 1 paragraph fewer than the one before.')).toBeInTheDocument();
+    expect(card('Grounds').getByRole('button', { name: 'Earlier versions' })).toBeInTheDocument();
+  });
+
+  it('counts five fewer in words', () => {
+    setup({ sections: { grounds: fewerDraft(6, 1), affidavit } });
+    expect(card('Grounds').getByText('The new version has 5 paragraphs fewer than the one before.')).toBeInTheDocument();
+  });
+
+  it('shows no such line when the new version has the same or more paragraphs', () => {
+    setup();
+    expect(card('Grounds').queryByText(/fewer than the one before/)).not.toBeInTheDocument();
+    cleanup();
+    setup({ sections: { grounds: fewerDraft(6, 7), affidavit } });
+    expect(card('Grounds').queryByText(/fewer than the one before/)).not.toBeInTheDocument();
   });
 });

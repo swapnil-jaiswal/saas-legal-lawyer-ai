@@ -9,7 +9,7 @@
 // Close button does, and the page behind stays as it was.
 // A sheet has a foot outside its scrolling body: content that must stay in reach (the send sheet's buttons) is drawn
 // there through SheetFootContext, so it never covers what scrolls above it.
-import { createContext, useEffect, useId, useRef, useState } from 'react';
+import { createContext, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { pushSheetEntry } from '../app/navHistory';
 import { isTopModalLayer, pushModalLayer } from './modalStack';
@@ -89,13 +89,34 @@ export function SideSheet({ open, title, onClose, width = 480, id, closeLabel, c
   // Top of the sheet in the viewport: the bottom of the app bar, measured when the sheet opens. Without an app bar
   // (or without layout, as in jsdom) it starts at the top of the window.
   const [top, setTop] = useState(0);
-  const [foot, setFoot] = useState<HTMLDivElement | null>(null);
+  // The foot is a DOM element made before the first render, so the send row is drawn in the foot from the first frame
+  // and never starts inside the scrolling body and moves down a frame later.
+  const foot = useMemo(() => {
+    if (typeof document === 'undefined') return null;
+    const element = document.createElement('div');
+    element.className = 'side-sheet__foot';
+    Object.assign(element.style, footStyle);
+    return element;
+  }, []);
+  const attachSheet = useCallback((node: HTMLDivElement | null): void => {
+    sheetRef.current = node;
+    if (node !== null && foot !== null && foot.parentNode !== node) node.appendChild(foot);
+  }, [foot]);
 
   // Below 1024 px the open sheet has its own history entry: Back closes it and goes nowhere else. Closed any other way,
   // the entry is stepped back over, so the trail keeps no dead step.
   useEffect(() => {
     if (!open || wide) return undefined;
     return pushSheetEntry(() => onCloseRef.current());
+  }, [open, wide]);
+
+  // The top is measured from the app bar before the first paint, so the sheet never opens at the top of the window
+  // and jumps down under the app bar a frame later.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const bar = document.querySelector('.app-layout__header');
+    const bottom = bar === null ? 0 : Math.round(bar.getBoundingClientRect().bottom);
+    setTop(Math.max(0, bottom));
   }, [open, wide]);
 
   // On a wide screen the sheet is not a modal layer: its heading takes the focus and the opener gets it back when
@@ -108,9 +129,6 @@ export function SideSheet({ open, title, onClose, width = 480, id, closeLabel, c
     const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     openerRef.current = active;
     openerShown.current = active !== null && !openerIsHidden(active);
-    const bar = document.querySelector('.app-layout__header');
-    const bottom = bar === null ? 0 : Math.round(bar.getBoundingClientRect().bottom);
-    setTop(Math.max(0, bottom));
     if (wide) {
       headingRef.current?.focus();
       return () => {
@@ -210,7 +228,7 @@ export function SideSheet({ open, title, onClose, width = 480, id, closeLabel, c
   if (!open) return null;
   return (
     <div
-      ref={sheetRef}
+      ref={attachSheet}
       id={id}
       role="dialog"
       aria-modal={wide ? 'false' : 'true'}
@@ -226,7 +244,6 @@ export function SideSheet({ open, title, onClose, width = 480, id, closeLabel, c
       <SheetFootContext.Provider value={foot}>
         <div className="side-sheet__body">{children}</div>
       </SheetFootContext.Provider>
-      <div ref={setFoot} className="side-sheet__foot" style={footStyle} />
     </div>
   );
 }

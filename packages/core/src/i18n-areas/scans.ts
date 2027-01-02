@@ -37,9 +37,57 @@ export const scansWords: UiCatalogue = {
   // translator: check
   'scans.picture_alt': { en: 'Page {n} with your changes', hi: 'आपके बदलावों के साथ पृष्ठ {n}' },
   // translator: check
+  'scans.picture_grey_alt': { en: 'Page {n} in grey with your changes', hi: 'धूसर में पृष्ठ {n}, आपके बदलावों के साथ' },
+  // translator: check
+  'scans.picture_bw_alt': { en: 'Page {n} in black and white with your changes', hi: 'काले और सफ़ेद में पृष्ठ {n}, आपके बदलावों के साथ' },
+  // translator: check
+  'scans.colour_page': { en: 'Colour: page {n}', hi: 'रंग: पृष्ठ {n}' },
+  // translator: check
+  'scans.colour_compare': { en: 'Black and white can lose pencil, stamps and light ink. Compare before you choose.', hi: 'काले और सफ़ेद में पेंसिल, मुहर और हल्की स्याही छूट सकती है। चुनने से पहले दोनों की तुलना करें।' },
+  // translator: check
+  'scans.kept_grey_warning': { en: 'Check faint print, stamps and signatures before you use black and white', hi: 'ब्लैक एंड व्हाइट चुनने से पहले हल्की छपाई, मुहर और हस्ताक्षर जाँच लें' },
+  // translator: check
+  'scans.all_bw': { en: 'All pages black and white', hi: 'सभी पृष्ठ काले और सफ़ेद करें' },
+  // translator: check
+  'scans.undo': { en: 'Undo', hi: 'वापस लें' },
+  // translator: check
+  'scans.colour_wait': { en: 'Wait until both pictures of the page are drawn, then choose.', hi: 'पृष्ठ के दोनों चित्र बन जाने तक रुकें, फिर चुनें।' },
+  // translator: check
+  'scans.all_colour_wait': { en: 'Wait until both pictures of every page are drawn, then choose for all.', hi: 'हर पृष्ठ के दोनों चित्र बन जाने तक रुकें, फिर सभी के लिए चुनें।' },
+  // translator: check
+  'scans.colour_changed': { en: 'Page {n} is now {colour}.', hi: 'पृष्ठ {n} अब {colour} है।' },
+  // translator: check
+  'scans.all_bw_done': { en: 'Every page is now black and white.', hi: 'अब हर पृष्ठ काला और सफ़ेद है।' },
+  // translator: check
+  'scans.undo_done': { en: 'Undo done: the colours you chose before are back.', hi: 'वापस लिया गया: पहले चुने हुए रंग फिर से हैं।' },
+  // translator: check
+  'scans.bw_warning': { en: 'Check faint print, stamps and signatures before you use black and white', hi: 'ब्लैक एंड व्हाइट चुनने से पहले हल्की छपाई, मुहर और हस्ताक्षर जाँच लें' },
+  // translator: check
+  'scans.enlarge': { en: 'See page {n} larger ({colour})', hi: 'पृष्ठ {n} बड़ा देखें ({colour})' },
+  // translator: check
   'scans.picture_wait': { en: 'Drawing the page', hi: 'पृष्ठ बनाया जा रहा है' },
   // translator: check
+  'scans.actual_size': { en: 'Actual size', hi: 'वास्तविक आकार' },
+  // translator: check
+  'scans.fit_width': { en: 'Fit to width', hi: 'चौड़ाई में फ़िट करें' },
+  // translator: check
   'scans.picture_failed': { en: 'This page could not be shown.', hi: 'यह पृष्ठ दिखाया नहीं जा सका।' },
+  // translator: check
+  'scans.make_picture_wait': { en: 'Preparing the pictures: {n} of {total} pages are still to be drawn.', hi: 'चित्र तैयार हो रहे हैं: {total} में से {n} पृष्ठ अभी बनने हैं।' },
+  // translator: check
+  'scans.make_picture_failed': { en: 'Page {n} could not be shown. Choose Grey for that page or remove it, then make the PDF.', hi: 'पृष्ठ {n} दिखाया नहीं जा सका। उस पृष्ठ के लिए धूसर चुनें या उसे हटाएँ, फिर पीडीएफ बनाएँ।' },
+  // translator: check
+  'scans.make_picture_failed_grey': { en: 'Page {n} could not be shown. Try again or remove that page, then make the PDF.', hi: 'पृष्ठ {n} दिखाया नहीं जा सका। फिर कोशिश करें या वह पृष्ठ हटाएँ, फिर पीडीएफ बनाएँ।' },
+  // translator: check
+  'scans.other_failed_bw': { en: 'The black and white picture of this page could not be made. Try again, or keep Grey.', hi: 'इस पृष्ठ का काला और सफ़ेद चित्र नहीं बन सका। फिर कोशिश करें या धूसर ही रखें।' },
+  // translator: check
+  'scans.other_failed_grey': { en: 'The grey picture of this page could not be made. Try again, or keep Black and white.', hi: 'इस पृष्ठ का धूसर चित्र नहीं बन सका। फिर कोशिश करें या काला और सफ़ेद ही रखें।' },
+  // translator: check
+  'scans.retry_other_bw': { en: 'Try again: black and white picture of page {n}', hi: 'फिर कोशिश करें: पृष्ठ {n} का काला और सफ़ेद चित्र' },
+  // translator: check
+  'scans.retry_other_grey': { en: 'Try again: grey picture of page {n}', hi: 'फिर कोशिश करें: पृष्ठ {n} का धूसर चित्र' },
+  // translator: check
+  'scans.retry_picture': { en: 'Try again', hi: 'फिर कोशिश करें' },
   // translator: check
   'scans.turn_left': { en: 'Turn left', hi: 'बाएँ घुमाएँ' },
   // translator: check
@@ -82,8 +130,6 @@ export const scansWords: UiCatalogue = {
   'scans.colour_bw': { en: 'Black and white', hi: 'काला और सफ़ेद' },
   // translator: check
   'scans.colour_grey': { en: 'Grey', hi: 'धूसर' },
-  // translator: check
-  'scans.colour_help': { en: 'Faint writing, stamps and signatures can vanish in black and white. Look at each page and choose grey if anything is missing.', hi: 'हल्की लिखावट, मुहर और हस्ताक्षर काले और सफ़ेद में ग़ायब हो सकते हैं। हर पृष्ठ देखें और कुछ छूट जाए तो धूसर चुनें।' },
   // translator: check
   'scans.paper': { en: 'Paper', hi: 'काग़ज़' },
   // translator: check
@@ -137,6 +183,12 @@ export const scansWords: UiCatalogue = {
   // translator: check
   'scans.report.size_over_bw': { en: '{size} MB, over your {limit} MB limit. Make two PDFs with fewer pages in each.', hi: '{size} एमबी, आपकी {limit} एमबी की सीमा से अधिक। कम पृष्ठों वाली दो पीडीएफ बनाएँ।' },
   // translator: check
+  'scans.report.size_over_lowered': { en: '{size} MB, over your {limit} MB limit. To try to fit, the pictures were already saved at lower quality. Choose black and white or make two PDFs with fewer pages in each. Black and white can lose pencil, stamps and light ink, so compare each page first.', hi: '{size} एमबी, आपकी {limit} एमबी की सीमा से अधिक। सीमा में लाने के लिए चित्र पहले ही कम गुणवत्ता में सहेजे जा चुके हैं। काला और सफ़ेद चुनें या कम पृष्ठों वाली दो पीडीएफ बनाएँ। काले और सफ़ेद में पेंसिल, मुहर और हल्की स्याही छूट सकती है, इसलिए पहले हर पृष्ठ की तुलना करें।' },
+  // translator: check
+  'scans.report.quality_page': { en: 'To fit your size limit, the picture of page {pages} was saved at lower quality. Look at it in the PDF before filing.', hi: 'आकार की सीमा में लाने के लिए पृष्ठ {pages} का चित्र कम गुणवत्ता में सहेजा गया। दाख़िल करने से पहले उसे पीडीएफ में देख लें।' },
+  // translator: check
+  'scans.report.quality_pages': { en: 'To fit your size limit, the pictures of pages {pages} were saved at lower quality. Look at them in the PDF before filing.', hi: 'आकार की सीमा में लाने के लिए पृष्ठों {pages} के चित्र कम गुणवत्ता में सहेजे गए। दाख़िल करने से पहले उन्हें पीडीएफ में देख लें।' },
+  // translator: check
   'scans.report.size_no_limit': { en: '{size} MB. You gave no size limit, so this was not checked.', hi: '{size} एमबी। आपने आकार की सीमा नहीं दी, इसलिए इसकी जाँच नहीं हुई।' },
   // translator: check
   'scans.report.dpi_ok': { en: 'Every page is likely 300 dpi or close to it.', hi: 'हर पृष्ठ संभवतः 300 dpi या उसके क़रीब है।' },
@@ -169,15 +221,7 @@ export const scansWords: UiCatalogue = {
   // translator: check
   'scans.report.field_pages': { en: 'Pages {pages} have filled form fields with no stored appearance, so their values are not drawn in the PDF. Open the original file to see them.', hi: 'पृष्ठ {pages} पर भरे हुए फ़ॉर्म खाने हैं जिनका कोई संग्रहीत रूप नहीं है, इसलिए उनके मान पीडीएफ में नहीं छपते। उन्हें देखने के लिए मूल फ़ाइल खोलें।' },
   // translator: check
-  'scans.report.photo_page': { en: 'Page {pages} was kept in grey because it looks like a photo, or has a shadow, grain or writing on a dark patch. Black and white could lose writing on it.', hi: 'पृष्ठ {pages} धूसर रखा गया, क्योंकि वह फ़ोटो जैसा लगता है या उस पर छाया, दाने या गहरे हिस्से पर लिखावट है। काले और सफ़ेद में उसकी लिखावट छूट सकती है।' },
-  // translator: check
-  'scans.report.photo_pages': { en: 'Pages {pages} were kept in grey because they look like photos, or have a shadow, grain or writing on a dark patch. Black and white could lose writing on them.', hi: 'पृष्ठ {pages} धूसर रखे गए, क्योंकि वे फ़ोटो जैसे लगते हैं या उन पर छाया, दाने या गहरे हिस्से पर लिखावट है। काले और सफ़ेद में उनकी लिखावट छूट सकती है।' },
-  // translator: check
-  'scans.report.colour_mixed': { en: 'The other pages are black and white. Some courts ask for black and white throughout.', hi: 'बाक़ी पृष्ठ काले और सफ़ेद हैं। कुछ न्यायालय सभी पृष्ठ काले और सफ़ेद माँगते हैं।' },
-  // translator: check
-  'scans.report.lost_page': { en: 'Page {pages} may have lost pale writing or a pale stamp in black and white. Choose Grey to keep it.', hi: 'पृष्ठ {pages} में हल्की लिखावट या हल्की मुहर काले और सफ़ेद में छूट सकती है। उसे रखने के लिए धूसर चुनें।' },
-  // translator: check
-  'scans.report.lost_pages': { en: 'Pages {pages} may have lost pale writing or a pale stamp in black and white. Choose Grey to keep them.', hi: 'पृष्ठ {pages} में हल्की लिखावट या हल्की मुहरें काले और सफ़ेद में छूट सकती हैं। उन्हें रखने के लिए धूसर चुनें।' },
+  'scans.report.colour_mixed': { en: 'Some pages are grey and some are black and white. Some courts ask for black and white throughout.', hi: 'कुछ पृष्ठ धूसर हैं और कुछ काले और सफ़ेद। कुछ न्यायालय सभी पृष्ठ काले और सफ़ेद माँगते हैं।' },
   // translator: check
   'scans.report.not_searchable': { en: 'This PDF is made of pictures. Its text can’t be searched and it is not a PDF/A file.', hi: 'यह पीडीएफ चित्रों से बनी है। इसका पाठ खोजा नहीं जा सकता और यह PDF/A फ़ाइल नहीं है।' },
   // translator: check

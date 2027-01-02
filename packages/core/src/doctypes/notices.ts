@@ -113,6 +113,7 @@ export const NOTICE_DEFINITIONS: readonly DocTypeDefinition[] = [
       { key: 'cheque_particulars', label: 'The particulars of the cheque', interviewKey: null, hidden: true,
         showStored: true },
       { key: 'cheque_amount', label: 'The amount of the cheque', interviewKey: null,
+        required: true, requiredInNewDraftsOnly: true,
         guidance: 'The figure written on the cheque.' },
       { key: 'demand_amount', label: 'The amount demanded in the notice', interviewKey: null,
         defaultFromAnswer: 'cheque_amount',

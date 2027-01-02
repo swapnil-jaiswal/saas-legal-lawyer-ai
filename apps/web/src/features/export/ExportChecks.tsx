@@ -6,6 +6,7 @@ import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { Icon } from '../../ui/Icon';
 import { Fold } from '../../ui/Fold';
 import type { CSSProperties, FC } from 'react';
+import { CHEQUE_COMPARE, CHEQUE_COMPARED } from '@arzi/core/chequeSum';
 import type { ExportGate, ExportGateItem, ExportGateItemId } from '@arzi/core/export';
 import type { PaperSize } from '@arzi/core/types';
 import type { MarginOverride, MarginOverrideKey } from '@arzi/core/margins';
@@ -14,7 +15,9 @@ import { PLACEHOLDER_TEXT, type DetailBlocker, type ExportGateSaid } from '@arzi
 import { sideOfDetail } from '@arzi/core/partySides';
 import { DETAIL_LABELS } from '@arzi/core/printedTexts';
 import { isIsoDate } from '@arzi/core/drafts';
+import { hasVisibleText } from '@arzi/core/visibleText';
 import { UI_CATALOGUE } from '@arzi/core/i18n';
+import { messageIn } from '@arzi/core/messages';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
 import type { DocTypeDefinition } from '@arzi/core/doctype';
 import type { UiLang } from '@arzi/core/signaturesNext';
@@ -86,6 +89,7 @@ const OTHER_WORD_KEY: Readonly<Record<string, string>> = {
   'addressee address': 'export_panel.detail.addressee_address',
   'Filed under': 'doctype.question.filed_under',
   'Impugned order or decree': 'export_panel.check.impugned_order_missing',
+  'earlier petition': 'export_panel.check.earlier_petition',
   'deponent age': 'parties.register.age',
   'deponent parentage': 'parties.register.parentage',
   'deponent address': 'parties.register.address',
@@ -357,6 +361,13 @@ const STATUS_KEY: Readonly<Record<ExportGateItem['status'], string>> = {
 
 /** The name of a check, in the reader's words: every id the gate can report has one. */
 export const checkName = (id: ExportGateItemId): string => `export_panel.check.${id}`;
+/**
+ * The name of one row. A new cheque notice is compared by the advocate, so its row never claims that the sums are equal,
+ * whatever its state. Only a new draft can stop here: the gate turns this stop into a warning for an old one.
+ */
+const rowName = (item: ExportGateItem): string =>
+  item.id === 'cheque_demand_amount' && (item.status === 'block' || item.detail[0] === CHEQUE_COMPARE || item.detail[0] === CHEQUE_COMPARED)
+    ? 'export_panel.check.cheque_compare' : checkName(item.id);
 
 const pageStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0 };
 
@@ -479,20 +490,20 @@ const AFFIDAVIT_OPENING_PARTICULAR = /^Affidavit opening, line \d+, deponent (ag
 
 /**
  * A case-detail line that belongs to the party register, not the Case details step: a missing side name or its
- * address, a deponent's name or particulars, or a party whose role the title does not print.
+ * address, a deponent's particulars (age, parentage and address on the party entry), or a party whose role the title
+ * does not print. The deponent's own name is a Case details field and opens the Case step at its box.
  */
 const partyDetail = (detail: string): boolean =>
   PARTY_NAME_WORDS.has(detail) || detail === 'sender address' || detail === 'addressee address'
-  || detail === 'deponent' || detail.startsWith('deponent ')
+  || detail.startsWith('deponent ')
   || AFFIDAVIT_OPENING_PARTICULAR.test(detail)
   || /^\d+ part(?:y|ies) whose role is not printed$/.test(detail);
 
-/** The party box a party detail of the case-details check names: a deponent box, a side's address box, or the side to
- *  add (the same party-add token the missing-side buttons use). */
+/** The party box a party detail of the case-details check names: a deponent's particular box, a side's address box,
+ *  or the side to add (the same party-add token the missing-side buttons use). */
 const partyDetailField = (detail: string): string | undefined => {
   const opening = AFFIDAVIT_OPENING_PARTICULAR.exec(detail);
   if (opening !== null) return `party-detail:deponent:${opening[1] ?? ''}`;
-  if (detail === 'deponent') return 'party-detail:deponent:name';
   if (detail === 'deponent age' || detail === 'deponent parentage' || detail === 'deponent address') {
     return `party-detail:deponent:${detail.slice('deponent '.length)}`;
   }
@@ -515,7 +526,17 @@ const partyDetailOf = (item: ExportGateItem, repair: Repair, blocks?: DetailBloc
   return pick === undefined ? undefined : partyDetailField(pick);
 };
 
+/** The sentence of an earlier-petition stop, or null when the row is no stop. */
+const earlierStopWords = (detail: string | undefined): string | null =>
+  detail === 'conflict_none' ? 'export_panel.earlier.conflict_none_answer'
+    : detail === 'conflict_none_record' ? 'export_panel.earlier.conflict_none_recorded'
+      : detail === 'conflict_filed_no' ? 'export_panel.earlier.conflict_filed_no' : null;
+
 const repairOfOther = ({ id, detail }: Pick<ExportGateItem, 'id' | 'detail'>): Repair | undefined => {
+  // An earlier-petition stop opens the choice in Case details; its open question and warning open the Brief answer.
+  if (id === 'earlier_petition') {
+    return earlierStopWords(detail[0]) !== null ? { target: 'entry', fold: 'case' } : undefined;
+  }
   if (id === 'placeholder_left' || id === 'token_unknown') {
     const place = detail[0] ?? '';
     const found = PLACE_REPAIRS.find(([re]) => re.test(place));
@@ -543,6 +564,20 @@ export const repairsOf = ({ id, detail }: ExportGateItem, blocks?: DetailBlocker
     }
     return out;
   }
+  // The confirmation of a new cheque notice stands beside the notice text; the cheque amount is the other place.
+  if (id === 'cheque_demand_amount' && detail[0] === CHEQUE_COMPARE) {
+    return [{ target: 'sections' }, { target: 'entry', fold: 'questions' }];
+  }
+  // Filed against a bare no: both places can be wrong, so both are named.
+  if (id === 'earlier_petition' && detail[0] === 'conflict_filed_no') {
+    return [{ target: 'entry', fold: 'case' }, { target: 'entry', fold: 'questions' }];
+  }
+  if (id === 'earlier_petition') {
+    const out: Repair[] = [];
+    if (detail.includes('Case details, earlier petition')) out.push({ target: 'entry', fold: 'case' });
+    if (detail.some((one) => one.startsWith('Earlier proceedings, '))) out.push({ target: 'entry', fold: 'questions' });
+    if (out.length > 0) return out;
+  }
   const only = repairOfOther({ id, detail });
   return only === undefined ? [] : [only];
 };
@@ -555,6 +590,7 @@ export const repairOf = (item: ExportGateItem, blocks?: DetailBlocker): Repair |
 const STEP_LABEL: Partial<Record<string, string>> = {
   case: 'stagesix_brief.step.court',
   parties: 'stagesix_brief.step.parties',
+  questions: 'stagesix_brief.step.questions',
 };
 
 /** The words a repair button names for its destination: the stage alone for one step, the stage and its Brief step for two. */
@@ -628,8 +664,9 @@ const firstEmptyAnswer = (pane: HTMLElement, words: readonly string[], date = fa
     // The Brief stage and its steps are hidden while Check is in front: only a box hidden inside its own step is skipped.
     const hidden = field?.closest('[hidden]') ?? null;
     if (field === null || (hidden !== null && hidden !== pane && pane.contains(hidden))) continue;
-    // A date box that holds a real date is filled in; a shaped non-date (2030-02-31) counts as empty, as the gate reads it.
-    if ((field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement) && field.value.trim() !== ''
+    // A date box that holds a real date is filled in; a shaped non-date (2030-02-31) counts as empty, as the gate
+    // reads it. A value holding no visible character (an unclear mark alone) is empty under the gate's own rule.
+    if ((field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement) && hasVisibleText(field.value)
       && (!date || (field instanceof HTMLInputElement && isIsoDate(field.value.trim())))) continue;
     return field;
   }
@@ -659,7 +696,7 @@ const runRepair = (item: ExportGateItem, repair: Repair, onRepair: RepairCallbac
             ? impugnedBox
             // The section 138 amounts: when the notice's own cheque amount box is empty, the Questions step's box for it;
             // otherwise the cheque amount box and the demanded amount box of the Questions step, the first one found.
-            : item.id === 'cheque_demand_amount'
+            : item.id === 'cheque_demand_amount' && repair.target !== 'sections'
               ? (pane: HTMLElement) => (item.detail[0] === 'enter_cheque_amount'
                 ? pane.querySelector<HTMLElement>('[data-question-key="cheque_amount"]') : chequeAmountBox(pane))
               : null;
@@ -672,7 +709,7 @@ const runRepair = (item: ExportGateItem, repair: Repair, onRepair: RepairCallbac
   const field = pane === null || find === null ? null : find(pane);
   // A party box named by a party detail of the case details check: the workspace opens that party's sheet.
   const fieldId = field !== null && field.id !== '' ? field.id : partyDetailOf(item, repair, blocksDetail);
-  const anchor = repairAnchorOf(item);
+  const anchor = item.id === 'cheque_demand_amount' && repair.target === 'sections' ? 'section:notice_body' : repairAnchorOf(item);
   const fold = repair.fold ?? (isDate ? 'case' : undefined);
   if (fieldId !== undefined) {
     // A named box wins over the fold: the repair lands the keyboard in the box itself (the Questions fold has its
@@ -760,7 +797,9 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; defi
     || item.id === 'cheque_demand_unclear' ? repairsOf(item, blocksDetail) : [];
   const repair = repairs[0];
   // The two amount-check sentinels are already said in the row's sentence: they are never shown as a label.
-  const detailLabels = item.id === 'cheque_demand_amount'
+  // The comparison of a new cheque notice is said in the row's sentence too.
+  const compares = item.id === 'cheque_demand_amount' && (item.detail[0] === CHEQUE_COMPARE || item.detail[0] === CHEQUE_COMPARED);
+  const detailLabels = compares ? [] : item.id === 'cheque_demand_amount'
     ? item.detail.filter((label) => label !== 'enter_cheque_amount' && label !== 'demand_amount_blank')
     : item.detail;
   const sideWord = (side: string): string => {
@@ -811,17 +850,33 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; defi
   ) : null;
   // A long list of blank case details folds behind its count, so the panel stays readable before the file is written.
   const longDetails = item.id === 'details_missing' && item.detail.length > LONG_DETAILS;
+  const earlierQuestion = item.id === 'earlier_petition' && item.status === 'warn' && item.detail.includes('question');
+  const earlierStop = item.id !== 'earlier_petition' ? null : earlierStopWords(item.detail[0]);
+  // L1's three contradictions keep their own sentence; a stop of the writ statement (nothing stated about earlier
+  // petitions) says its own message, naming both places.
+  const earlierStopKey = item.id === 'earlier_petition' && item.status === 'block' && earlierStop === null
+    ? 'earlier_petition_no_statement' : null;
   return (
     <li className={tone === '' ? undefined : tone} style={{ ...itemStyle, ...(tone === '' ? passRowStyle : needRowStyle) }}>
       <div style={headStyle}>
         <span style={{ display: 'inline-flex', color: statusColour }}>
           <Icon name={statusIcon} size={18} />
         </span>
-        <span style={nameStyle}>{t(checkName(item.id))}</span>
+        <span style={nameStyle}>{t(rowName(item))}</span>
         <span className="export-check-status" style={{ ...statusStyle, color: statusColour }}>{t(STATUS_KEY[item.status])}</span>
       </div>
       <div style={bodyStyle}>
-        {sentence === '' ? null : <p style={lineStyle}>{sentence}</p>}
+        {sentence === '' && earlierStopKey === null ? null
+          : <p style={lineStyle}>{earlierStopKey === null ? sentence : messageIn(lang, earlierStopKey)}</p>}
+        {earlierStop === null ? null : <p style={lineStyle}>{t(earlierStop)}</p>}
+        {earlierQuestion ? <p style={noteStyle}>{t('export_panel.earlier.question_note')}</p> : null}
+        {item.id === 'earlier_petition' && item.detail.includes('none_stated')
+          ? <p style={noteStyle}>{t('export_panel.earlier.none_stated')}</p> : null}
+        {earlierQuestion && onRepair !== undefined ? (
+          <button type="button" style={linkButtonStyle} onClick={() => { onRepair('entry', 'questions'); }}>
+            {t('export_panel.action.open_question_on_brief')}
+          </button>
+        ) : null}
         {/* S2-6: one line of the self-check, under the check it belongs to, so it is read with that row. */}
         {note === undefined || note === '' ? null : <p className="muted" style={noteStyle}>{note}</p>}
         {/* The details still to fill in and the places a citation, a reference or a missing name stands at are named one
@@ -1047,18 +1102,21 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
   const ready = blocked.length === 0;
   // Blanks to fill by hand: a case detail left empty prints as a line to fill in by hand. They fold under Ready and
   // never make the paper Not ready.
-  const blanks: { text: string; fold: string }[] = [];
-  const details = gate.items.find((item) => item.id === 'details_missing')?.detail ?? [];
+  const blanks: { text: string; fold: string; detail: string }[] = [];
+  const detailsItem = gate.items.find((item) => item.id === 'details_missing');
+  const details = detailsItem?.detail ?? [];
   const sideLabel = (label: string): boolean => Object.hasOwn(SIDE_WORDS, label);
   for (const label of details) {
     if (sideLabel(label)) {
       const word = detailWords(t, label).trim() || label;
       const side = lang === 'en' ? word.charAt(0).toLowerCase() + word.slice(1) : word;
       const text = t('export_panel.verdict.no_side', { side });
-      if (!blanks.some((one) => one.text === text)) blanks.push({ text, fold: 'parties' });
+      if (!blanks.some((one) => one.text === text)) blanks.push({ text, fold: 'parties', detail: label });
     } else {
       const text = t('export_panel.verdict.blank_detail', { detail: detailWords(t, label).trim() || label });
-      if (!blanks.some((one) => one.text === text)) blanks.push({ text, fold: partyDetail(label) ? 'parties' : 'case' });
+      if (!blanks.some((one) => one.text === text)) {
+        blanks.push({ text, fold: partyDetail(label) ? 'parties' : 'case', detail: label });
+      }
     }
   }
   // A blocked details_missing row already names each blank in the red panel; the fold would name the same blank twice.
@@ -1070,7 +1128,14 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
         {blanks.map((one) => (
           <li key={one.text} style={lineStyle}>
             {onRepair === undefined ? one.text : (
-              <button type="button" style={verdictLinkStyle} onClick={() => { onRepair('entry', one.fold); }}>
+              <button type="button" style={verdictLinkStyle} onClick={() => {
+                // A blank case detail opens its box with the same repair the blocking row uses, so the keyboard lands
+                // in the box itself; the party details keep their own token path.
+                if (one.fold === 'case' && detailsItem !== undefined) {
+                  runRepair({ ...detailsItem, detail: [one.detail] }, { target: 'entry', fold: 'case' },
+                    onRepair, t, lang, blocksDetail);
+                } else onRepair('entry', one.fold);
+              }}>
                 {one.text}
               </button>
             )}
@@ -1082,7 +1147,28 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
   // What still stands open, named first in plain words: a section out of date, a party renamed after a section was
   // drafted, the facts and dates not confirmed. Each a link to its own place.
   const openList = openPointSentences(t, openPoints);
-  const openRows: { key: string; text: string; act?: () => void }[] = openPoints.map((point, index) => ({
+  // A missing required detail or date that stops the download is named first, before a stale or unapproved section,
+  // and its link opens the box the blocker itself names. One line alone, and only where such a section would otherwise
+  // come first: every other missing detail stands in the list of checks just below, as before.
+  const missingFirst: { key: string; text: string; act?: () => void }[] = (gateText === undefined || openPoints.length === 0 ? [] : blocked
+    .filter((item) => MISSING_DETAIL_FIRST.includes(item.id) && item.detail[0] !== CHEQUE_COMPARE)
+    .map((item): { key: string; text: string; act?: () => void } => {
+      const repair = repairsOf(item, blocksDetail)[0];
+      return { key: `missing:${item.id}`, text: gateText(item.id),
+        act: onRepair === undefined || repair === undefined
+          ? undefined : (): void => { runRepair(item, repair, onRepair, t, lang, blocksDetail); } };
+    })
+    .filter((row) => row.text !== '').slice(0, 1));
+  // The open earlier-petition question stands in the verdict too, with its link to the Brief answer, and never stops.
+  const earlierQuestionRow = gate.items.some((item) => item.id === 'earlier_petition' && item.status === 'warn'
+    && item.detail.includes('question'))
+    ? [{ key: 'earlier_question', text: t('export_panel.earlier.question_note'),
+      ...(onRepair === undefined ? {} : { act: (): void => { onRepair('entry', 'questions'); } }) }]
+    : gate.items.some((item) => item.id === 'earlier_petition' && item.detail.includes('none_stated'))
+      ? [{ key: 'earlier_none_stated', text: t('export_panel.earlier.none_stated'),
+        ...(onRepair === undefined ? {} : { act: (): void => { onRepair('entry', 'case'); } }) }]
+      : [];
+  const openRows: { key: string; text: string; act?: () => void }[] = [...earlierQuestionRow, ...missingFirst, ...openPoints.map((point, index) => ({
     key: openList[index]?.key ?? point.key,
     text: openList[index]?.text ?? '',
     act: point.kind === 'facts'
@@ -1090,7 +1176,7 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
       : point.kind === 'cheque'
         ? onRepair === undefined ? undefined : (): void => { onRepair('entry', 'case'); }
         : onOpenSection === undefined ? undefined : (): void => { onOpenSection(point.sectionIds[0]!); },
-  }));
+  }))];
   const unconfirmed = openPoints.length === 0 ? unconfirmedSentence(t, unconfirmedFacts, unconfirmedDates) : '';
   if (unconfirmed !== '') {
     openRows.push({ key: 'facts', text: unconfirmed,
@@ -1180,6 +1266,7 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
           const rich = onChecks !== undefined;
           const sentence = rich && gateText !== undefined ? gateText(item.id) : '';
           const placesKey = PLACES[item.id];
+          const earlierStop = item.id !== 'earlier_petition' ? null : earlierStopWords(item.detail[0]);
           const repairButtons = item.id === 'cheque_demand_missing' && onAddDemand !== undefined ? (
             <button type="button" style={repairButtonStyle} onClick={onAddDemand}>
               {t('export_panel.action.add_demand')}
@@ -1201,7 +1288,7 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
           if (!rich) {
             return (
               <li key={item.id} style={blockerItemStyle}>
-                <span className="check-verdict__blocker" style={blockerNameStyle}>{t(checkName(item.id))}</span>
+                <span className="check-verdict__blocker" style={blockerNameStyle}>{t(rowName(item))}</span>
                 {repairButtons}
               </li>
             );
@@ -1212,12 +1299,18 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
                 <span style={{ display: 'inline-flex', color: 'var(--danger)' }}>
                   <Icon name="circle-x" size={18} />
                 </span>
-                <span className="check-verdict__blocker" style={blockerNameStyle}>{t(checkName(item.id))}</span>
+                <span className="check-verdict__blocker" style={blockerNameStyle}>{t(rowName(item))}</span>
                 <span className="export-check-status" style={{ ...statusStyle, color: 'var(--danger)' }}>
                   {t(STATUS_KEY.block)}
                 </span>
               </div>
-              {sentence === '' ? null : <p style={lineStyle}>{sentence}</p>}
+              {sentence === '' && !(item.id === 'earlier_petition' && item.status === 'block') ? null : (
+                <p style={lineStyle}>
+                  {earlierStop !== null ? t(earlierStop)
+                    : item.id === 'earlier_petition' && item.status === 'block'
+                      ? messageIn(lang, 'earlier_petition_no_statement') : sentence}
+                </p>
+              )}
               {placesKey === undefined || item.detail.length === 0 ? null : (
                 <ul style={{ ...listStyle, marginTop: 4 }} aria-label={t(placesKey)}>
                   {item.detail.map((label) => (
@@ -1241,6 +1334,17 @@ export const ExportVerdict: FC<{ gate: ExportGate; notesCount?: number; onChecks
  */
 export const SAID_IN_VERDICT: readonly ExportGateItemId[] = [
   'details_missing', 'format_unconfirmed', 'sections_missing', 'dates_unconfirmed',
+];
+
+/**
+ * The blocked checks that stop the download because a required detail or date is missing. The verdict names them
+ * before any stale or unapproved section, each a link to the box it names. The comparison of a cheque notice is no
+ * missing detail: a section drafted again would end it, so the sections come first.
+ */
+export const MISSING_DETAIL_FIRST: readonly ExportGateItemId[] = [
+  'details_missing', 'filed_under_missing', 'required_answer_missing', 'required_date_missing',
+  'party_role_missing', 'party_side_missing', 'impugned_order_missing', 'appeal_particulars',
+  'cheque_demand_amount',
 ];
 
 /**

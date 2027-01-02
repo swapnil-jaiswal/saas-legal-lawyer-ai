@@ -4,7 +4,7 @@
 // reload proves the left note is remembered on the draft itself, not in the tab.
 // The outside world is faked, as in the other browser tests: nothing of this screen leaves the browser.
 import { expect, test } from '@playwright/test'
-import { expectNoHorizontalScroll, fakeWorld, NAME_A, NAME_B, openNewDraft, openStep, openTab, reopenDraft, signIn } from './fixtures/flow'
+import { expectNoHorizontalScroll, fakeWorld, fillRequiredSections, NAME_A, NAME_B, openNewDraft, openStep, openTab, reopenDraft, signIn } from './fixtures/flow'
 
 /** A party with the role the cause title prints, so the file really names it: the form rebuilds the row on a change,
  *  so the name is typed last. */
@@ -32,6 +32,9 @@ test('a note before the download is read, left, remembered and linked to its pla
   await openStep(page, 'The order and the facts')
   await page.getByLabel('Bare facts').fill(`${NAME_A} asked the invented authority for the licence (invented).`)
   await page.getByLabel('Bare facts').blur()
+  // The notes list this test checks (an empty Verification, an empty list of dates) belongs to a paper that does not
+  // stop on its empty required sections: an old draft (rule 5) keeps that screen.
+  await fillRequiredSections(page, title, { oldDraft: true })
 
   await openTab(page, 'Export')
   await expectNoHorizontalScroll(page, 375, 'Export')

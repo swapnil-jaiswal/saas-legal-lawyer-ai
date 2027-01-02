@@ -81,7 +81,7 @@ const startDrafting = async (first: MatterBodyV1 = body, secondFirst = false) =>
   await press(grounds.getByRole('button', { name: /^Draft this section / }));
   const ahead = screen.queryByRole('button', { name: 'Go ahead' });
   if (ahead !== null) await press(ahead);
-  await press(button('Confirm and send'));
+  await press(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
   return fake;
 };
 const answer = async (): Promise<void> => {

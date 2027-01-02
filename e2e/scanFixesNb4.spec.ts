@@ -7,7 +7,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import {
-  BARE_FACTS, NAME_A, NAME_B, addParty, fakeWorld, openNewDraft, openStep, openTab, readDocxPart, signIn, wordText,
+  BARE_FACTS, NAME_A, NAME_B, addParty, fakeWorld, fillRequiredSections, openNewDraft, openStep, openTab, readDocxPart, signIn, wordText,
 } from './fixtures/flow';
 
 // Invented numbers, joined from parts so that no citation-shaped text sits in this file.
@@ -39,7 +39,7 @@ const enterMatter = async (page: Page): Promise<void> => {
   await page.getByRole('button', { name: 'Check what will be sent' }).click();
   const sheet = page.getByRole('dialog');
   await expect(sheet.getByRole('heading', { name: 'This is what will be sent' })).toBeVisible();
-  await sheet.getByRole('button', { name: 'Confirm and send' }).click();
+  await sheet.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect(sheet).toBeHidden();
   await openTab(page, 'Entry');
   await openStep(page, 'Check facts and dates');
@@ -57,7 +57,7 @@ const draftFactsWith = async (page: Page, text: string): Promise<void> => {
   if (await editSections.isVisible()) await editSections.click();
   const card = page.getByRole('region', { name: 'Facts', exact: true });
   await card.getByRole('button', { name: 'Draft this section' }).click();
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect(card).toContainText(NAME_A);
   await card.getByRole('button', { name: 'Edit' }).click();
   await card.getByRole('textbox', { name: 'Paragraph text' }).fill(text);
@@ -131,10 +131,14 @@ test('a list-of-dates row with only a calendar date is printed, and a row whose 
   await expect(dates.getByRole('status')).toHaveCount(1);
   await expect(dates.getByRole('status')).toHaveText(EN_WARNING);
 
+  // A new draft stops while a required section is empty; give the required sections text, leaving one drafted and
+  // not approved, then reopen it.
+  await fillRequiredSections(page, title, { leaveOneUnapproved: true });
   // The printed list holds the calendar date of row one, which the advocate wrote no words for.
   await openTab(page, 'Export');
-  // Nothing drafted yet on this paper, so it stands open: the check screen offers "Download anyway", which asks
-  // once, naming the same open points, and writes the file on "Yes, download anyway".
+  // One filled section is not approved yet, so the paper stands open: the check screen offers "Download anyway", which
+  // asks once, naming the same open points, and writes the file on "Yes, download anyway". Blank case details do not
+  // keep a paper open.
   const anyway = page.getByRole('button', { name: 'Download anyway', exact: true });
   await expect(page.getByRole('button', { name: 'Download Word file', exact: true })).toHaveCount(0);
   await expect(anyway).toBeEnabled();

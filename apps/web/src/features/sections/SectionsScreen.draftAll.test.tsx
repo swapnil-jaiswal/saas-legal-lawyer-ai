@@ -37,7 +37,7 @@ describe('SectionsScreen Draft all', () => {
 
   it('offers Draft all disabled while a call runs, and asks the registered hook to start', async () => {
     const control = { start: vi.fn(), stop: vi.fn(), goOn: vi.fn(), cancel: vi.fn(), confirm: vi.fn(),
-      previewSection: vi.fn(() => true), addJudgments: vi.fn(), withoutJudgments: vi.fn() };
+      previewSection: vi.fn(() => true), addJudgments: vi.fn(), withoutJudgments: vi.fn(), setTicked: vi.fn() };
     const off = registerDraftAll(control);
     setup();
     await userEvent.click(screen.getByRole('button', { name: 'Draft all' }));
@@ -50,12 +50,12 @@ describe('SectionsScreen Draft all', () => {
 
   it('shows the panel from the store and passes its presses to the hook', async () => {
     const control = { start: vi.fn(), stop: vi.fn(), goOn: vi.fn(), cancel: vi.fn(), confirm: vi.fn(),
-      previewSection: vi.fn(() => true), addJudgments: vi.fn(), withoutJudgments: vi.fn() };
+      previewSection: vi.fn(() => true), addJudgments: vi.fn(), withoutJudgments: vi.fn(), setTicked: vi.fn() };
     const off = registerDraftAll(control);
     setup();
     act(() => {
       setDraftAll({ ...IDLE_DRAFT_ALL, phase: 'preview', total: 1, done: 0,
-        items: [{ sectionId: 'facts', title: 'Facts', json: '{"sectionId":"facts"}', note: null, check: false }] });
+        items: [{ sectionId: 'facts', title: 'Facts', json: '{"sectionId":"facts"}', note: null, check: false, warnings: [], ticked: false }] });
     });
     expect(screen.getByText('{"sectionId":"facts"}')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Confirm and send all' }));

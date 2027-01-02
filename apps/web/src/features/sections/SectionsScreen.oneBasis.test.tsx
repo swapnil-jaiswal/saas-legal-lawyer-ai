@@ -145,3 +145,57 @@ describe('a paragraph without its own basis reads the draft-wide choice everywhe
     expect(card.getByRole('combobox', { name: 'Basis of verification' })).toHaveValue('legal_advice');
   });
 });
+
+describe('one basis applied to the paragraphs the advocate selects', () => {
+  const longOne = 'Invented paragraph one full text rests on the chosen basis and is shown whole here.';
+  const longTwo = 'Invented paragraph two full text also stands beside it without any shortening.';
+  const mixed: SectionDraft = { ...facts, revisions: [{ ...facts.revisions[0]!, paragraphs: [
+    { id: 'f1', text: longOne, factIds: ['fact-1'], basis: null },
+    { id: 'f2', text: longTwo, factIds: [], basis: 'legal_advice' },
+    { id: 'f3', text: 'Invented paragraph marked not set.', factIds: [], basis: null, basisNotSet: true },
+  ] }] };
+  const labels = new Map([['f1', '1'], ['f2', '2'], ['f3', '3']]);
+  const renderPanel = (onSetBasis = vi.fn()) => {
+    render(<SectionsScreen {...screenProps({ sections: { facts: mixed }, labels, onSetBasis })} />);
+    return onSetBasis;
+  };
+  const tick = (text: string) => screen.getByRole('checkbox', { name: new RegExp(text) });
+  const pick = () => screen.getByRole('combobox', { name: 'Basis for the selected paragraphs' });
+
+  it('shows each paragraph full text, offers no select-all control, previews and applies one basis', async () => {
+    const onSetBasis = renderPanel();
+    const sworn = within(screen.getByRole('list', { name: 'Sworn paragraphs in this document' }));
+    expect(sworn.getByText(longOne)).toBeInTheDocument();
+    expect(sworn.getByText(longTwo)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /select all/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: /select all/i })).not.toBeInTheDocument();
+    await userEvent.click(tick('Invented paragraph one'));
+    await userEvent.click(tick('Invented paragraph two'));
+    await userEvent.selectOptions(pick(), 'records');
+    expect(screen.getByText('Verification will read: are true as per records')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Apply to selected paragraphs' }));
+    expect(onSetBasis).toHaveBeenCalledWith('facts', 'f1', 'records');
+    expect(onSetBasis).toHaveBeenCalledWith('facts', 'f2', 'records');
+    expect(onSetBasis).not.toHaveBeenCalledWith('facts', 'f3', 'records');
+    expect(onSetBasis).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves an explicitly not-set paragraph alone when applying a basis to the selection', async () => {
+    const onSetBasis = renderPanel();
+    await userEvent.click(tick('Invented paragraph one'));
+    await userEvent.click(tick('Invented paragraph marked not set'));
+    await userEvent.selectOptions(pick(), 'personal_knowledge');
+    await userEvent.click(screen.getByRole('button', { name: 'Apply to selected paragraphs' }));
+    expect(onSetBasis).toHaveBeenCalledWith('facts', 'f1', 'personal_knowledge');
+    expect(onSetBasis).not.toHaveBeenCalledWith('facts', 'f3', 'personal_knowledge');
+    expect(onSetBasis).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the selection controls and resulting sentence in Hindi', async () => {
+    renderHindi(<SectionsScreen {...screenProps({ sections: { facts: mixed }, labels })} />);
+    await userEvent.click(screen.getByRole('checkbox', { name: /Invented paragraph one/ }));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'चुने हुए पैराग्राफ़ों का आधार' }), 'records');
+    expect(screen.getByText('सत्यापन में लिखा जाएगा: अभिलेखों के अनुसार सत्य हैं')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'चुने हुए पैराग्राफ़ों पर लागू करें' })).toBeInTheDocument();
+  });
+});

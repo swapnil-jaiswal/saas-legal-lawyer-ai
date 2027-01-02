@@ -2,6 +2,7 @@ import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent } from 'react';
 import type { Basis, DocumentId, ModelSectionId, SectionSpec } from '@arzi/core/matter';
 import { ONE_BASIS_SECTION, oneBasisOfSections } from '@arzi/core/oneBasis';
+import { UI_CATALOGUE } from '@arzi/core/i18n';
 import { revisionInForce } from '@arzi/core/sections';
 import { sectionAsksBasis } from '@arzi/core/buildDocument';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
@@ -36,6 +37,11 @@ const V1_DOCUMENTS: readonly NamedDocumentChoice[] = [
 
 // Only a model-built section can be drafted or revised; the others are put together by code.
 const isModelSection = (spec: SectionSpec): spec is SectionSpec & { id: ModelSectionId } => spec.source === 'model';
+
+const titleInLang = (t: ReturnType<typeof useT>, title: string): string => {
+  const key = `sections.title.${title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')}`;
+  return Object.hasOwn(UI_CATALOGUE, key) ? t(key) : title;
+};
 
 const screenStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0 };
 
@@ -88,6 +94,8 @@ export interface SectionsScreenFactProps {
   onOpenQuestions?(): void;
   /** Lines for one section's card: words left out by the checks, a counter paragraph left unanswered, nothing to answer. */
   sectionNotices?(sectionId: string): readonly SectionNotice[] | undefined;
+  /** One choice made under a section notice (the notice opening question). */
+  onNoticeChoice?(part: string, choice: 'keep' | 'print'): void;
   /** A refused draft of a section: its line stands once, at that section's card. */
   sectionError?: { sectionId: string; text: string } | null;
 }
@@ -164,6 +172,7 @@ export const SectionsScreen = ({
   hasConfirmedFact,
   onOpenEntry,
   sectionNotices,
+  onNoticeChoice,
   contradictionsFound = null,
   contradictionCoverage = 'full',
   onOpenQuestions,
@@ -187,6 +196,15 @@ export const SectionsScreen = ({
   const t = useT();
   const draftAllOn = readDraftAllSetting().enabled;
   const draftBasisId = useId();
+  const selectedBasisId = useId();
+  const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
+  const [bulkBasis, setBulkBasis] = useState<Basis | ''>('');
+  // The same section id (and paragraph id) appears in several papers, so a tick or a chosen basis for selected
+  // paragraphs belongs to the open document only and is cleared when the advocate switches paper.
+  useEffect(() => {
+    setPicked(new Set());
+    setBulkBasis('');
+  }, [document]);
   const oneBasis = oneBasisOfSections(sections);
   // Catalogue order is the order on the page: filter, never sort. The same section key appears in many definitions,
   // so the open paper's own specs are the ones the screen reads below.
@@ -213,6 +231,33 @@ export const SectionsScreen = ({
         }));
     });
   })();
+  // Every sworn paragraph the open paper asks a basis for, with its whole text: the advocate ticks the ones to
+  // change together in the same panel. No control ticks them all.
+  const selectable = (() => {
+    const asking = new Map<string, SectionSpec>();
+    for (const spec of shown) {
+      if (asking.has(spec.id) || !sectionAsksBasis(spec.document, spec.id)) continue;
+      asking.set(spec.id, spec);
+    }
+    return [...asking.values()].flatMap((spec) => {
+      const current = revisionInForce(sections[spec.id]);
+      if (current === null) return [];
+      const sectionTitle = titleInLang(t, spec.title);
+      return current.paragraphs
+        .filter((paragraph) => paragraph.text.trim() !== '')
+        .map((paragraph) => ({
+          key: `${spec.id}\u0000${paragraph.id}`,
+          sectionId: spec.id,
+          paragraphId: paragraph.id,
+          label: labels.get(paragraph.id),
+          sectionTitle,
+          text: render(paragraph.text),
+          basisNotSet: paragraph.basisNotSet === true,
+        }));
+    });
+  })();
+  const selected = selectable.filter((entry) => picked.has(entry.key));
+  const applies = selected.filter((entry) => !entry.basisNotSet);
   const basisOptions: readonly { value: Basis; labelKey: string }[] = [
     { value: 'personal_knowledge', labelKey: 'sections.basis.personal_knowledge' },
     { value: 'records', labelKey: 'sections.basis.records' },
@@ -402,6 +447,69 @@ export const SectionsScreen = ({
             <p style={{ margin: '4px 0 0', fontSize: 'var(--small-text, 13px)' }}>{t('sections.basis_draft_confirm')}</p>
           </>
         )}
+        {selectable.length === 0 ? null : (
+        <div role="group" aria-label={t('sections.basis_selected_title')}
+          style={{ marginTop: 12, borderTop: '1px solid var(--border, #ddd)', paddingTop: 8 }}>
+          <p style={{ margin: '0 0 4px', fontSize: '0.875rem', fontWeight: 600 }}>{t('sections.basis_selected_title')}</p>
+          <ul aria-label={t('sections.basis_selected_list')}
+            style={{ listStyle: 'none', margin: '0 0 8px', padding: 0, fontSize: 'var(--small-text, 13px)' }}>
+            {selectable.map((entry) => (
+              <li key={entry.key}>
+                <label style={{ display: 'flex', gap: 6, alignItems: 'flex-start' }}>
+                  <input type="checkbox" checked={picked.has(entry.key)}
+                    disabled={busy !== null || entry.basisNotSet}
+                    onChange={() => setPicked((old) => {
+                      const next = new Set(old);
+                      if (next.has(entry.key)) next.delete(entry.key);
+                      else next.add(entry.key);
+                      return next;
+                    })} />
+                  <span className="muted">{entry.sectionTitle}</span>
+                  {entry.label === undefined ? null : <span>{entry.label}</span>}
+                  <span title={entry.sectionTitle}>{entry.text}</span>
+                  {entry.basisNotSet ? <span className="muted">{t('sections.basis_selected_not_set')}</span> : null}
+                </label>
+              </li>
+            ))}
+          </ul>
+          <label style={{ display: 'block', fontSize: '0.875rem', marginBottom: 4 }} htmlFor={selectedBasisId}>
+            {t('sections.basis_selected_choose')}
+          </label>
+          <select
+            id={selectedBasisId}
+            style={{ boxSizing: 'border-box', display: 'block', width: '100%', padding: '6px 8px', fontSize: '1rem' }}
+            value={bulkBasis}
+            disabled={busy !== null}
+            onChange={(event) => {
+              const value = event.target.value;
+              setBulkBasis(value === '' ? '' : value as Basis);
+            }}
+          >
+            <option value="">{t('sections.basis_choose')}</option>
+            {basisOptions.map((option) => (
+              <option key={option.value} value={option.value}>{t(option.labelKey)}</option>
+            ))}
+          </select>
+          {bulkBasis === '' || applies.length === 0 ? null : (
+            <p style={{ margin: '4px 0 0', fontSize: 'var(--small-text, 13px)' }}>
+              {t('sections.basis_verification_words', { words: t(`sections.basis_verification.${bulkBasis}`) })}
+            </p>
+          )}
+          <button
+            type="button"
+            style={{ ...actionStyle, marginTop: 6 }}
+            disabled={busy !== null || bulkBasis === '' || applies.length === 0}
+            onClick={() => {
+              if (bulkBasis === '') return;
+              for (const entry of applies) onSetBasis(entry.sectionId, entry.paragraphId, bulkBasis);
+              setPicked(new Set());
+              setBulkBasis('');
+            }}
+          >
+            {t('sections.basis_selected_apply')}
+          </button>
+        </div>
+        )}
       </div>
 
       <div style={toolbarStyle}>
@@ -463,6 +571,7 @@ export const SectionsScreen = ({
               spec={spec}
               draft={sections[spec.id]}
               notices={sectionNotices?.(spec.id)}
+              {...(onNoticeChoice === undefined ? {} : { onNoticeChoice })}
               labels={labels}
               render={render}
               busy={busy === spec.id}

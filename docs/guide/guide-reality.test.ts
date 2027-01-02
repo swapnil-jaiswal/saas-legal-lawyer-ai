@@ -12,7 +12,7 @@ import { emptyMatter } from '@arzi/core/matterOps';
 import { templatePrintsBlankBenchLine, templatePrintsCaseDetail } from '@arzi/core/printedTexts';
 import { COURT_TEMPLATE_DATA } from '@arzi/core/templateData';
 import type { CourtTemplateV1 } from '@arzi/core/courtFormat';
-import type { MatterBodyV1, Party } from '@arzi/core/matter';
+import type { MatterBodyV1, Paragraph, Party, SectionDraft, SectionId } from '@arzi/core/matter';
 import { switchOn } from '../../apps/web/src/app/trySwitch';
 import { readReferencePapersSetting } from '../../apps/web/src/app/referencePapersSetting';
 
@@ -125,11 +125,27 @@ describe('a blank court or bench on the first petition', () => {
     advocateName: 'Invented Advocate', advocateEnrolment: 'ENR-1', counselFor: 'Invented Side',
     deponent: 'Zorvan Quillfeather', place: 'Invented Town', date: 'Invented date line' };
   const party = (id: string, role: Party['role'], order: number, name: string): Party =>
-    ({ id, role, order, name, address: 'Invented Address', aliases: [], description: '' });
+    ({ id, role, order, name, address: 'Invented Address', age: '40', parentage: 'son of Invented Father',
+      aliases: [], description: '' });
+  // Every required section of the petition holds invented text, so the only blank this fixture tests is the
+  // court or the bench and the new-draft stop on an empty required section never stands in its way.
+  const filled = (sectionId: SectionId, text: string, basis: Paragraph['basis'] = null): SectionDraft =>
+    ({ sectionId, status: 'approved', currentRev: 1, staleBecause: null,
+      revisions: [{ rev: 1, createdAt: '2031-01-01T00:00:00.000Z',
+        paragraphs: [{ id: `${sectionId}-1`, text, factIds: [], basis }], instruction: null, model: null, promptVersion: null }] });
   const petition = (caseDetails: Record<string, string>): MatterBodyV1 => ({
     ...emptyMatter(), paperLayout: 2, docTypeId: 'petition',
     parties: [party('p-1', 'petitioner', 1, 'Zorvan Quillfeather'), party('r-1', 'respondent', 2, 'Mirel Tandakar')],
-    caseDetails,
+    sections: {
+      synopsis: filled('synopsis', 'Invented synopsis.'),
+      facts: filled('facts', 'Invented facts.', 'records'),
+      grounds: filled('grounds', 'Invented grounds.'),
+      prayer: filled('prayer', 'Invented prayer.'),
+      affidavit: filled('affidavit', 'Invented affidavit.', 'personal_knowledge'),
+      verification: filled('verification', 'Invented verification.', 'personal_knowledge'),
+    },
+    // A new petition that says nothing about an earlier petition stops (1.60.0): the answer is chosen here.
+    caseDetails: { earlierPetition: 'none_filed', ...caseDetails },
   } as MatterBodyV1);
   const gate = (m: MatterBodyV1, tpl: CourtTemplateV1) => exportGate({
     matter: m, template: tpl, unconfirmed: [], citationGate: { allowed: true, blocking: [], unlisted: 0 },

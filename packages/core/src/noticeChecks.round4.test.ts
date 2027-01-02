@@ -1,5 +1,6 @@
 // Check-screen faults of a notice: with an advocate named and the opening sentence already in the body, the paper
 // prints no sender address, so a sender with no address is not blocked. Invented data only.
+import { withChequeDemandConfirmed } from './chequeSum'
 import { describe, expect, it } from 'vitest'
 import { buildCaseDocument } from './buildDocument'
 import { buildPart } from './parts'
@@ -29,12 +30,12 @@ const make = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
     party('a1', 'respondent', 2, 'Mirel Tandakar', { address: '22 Station Road, Invented Town' }),
   ],
   dateValues: { cheque_date: '2026-10-01', return_memo_date: '2026-10-22', notice_date: '2026-11-10' },
-  docAnswers: { filed_under: 'Section 138 of the Negotiable Instruments Act' },
+  docAnswers: { cheque_amount: '50,000', filed_under: 'Section 138 of the Negotiable Instruments Act' },
   caseDetails: { advocateName: 'A. Counsel', advocateEnrolment: 'UP/12345/2020', counselFor: 'the sender',
     place: 'Lucknow', date: '2026-11-10' },
   sections: {
     notice_subject: sec('notice_subject', ['Payment of the cheque amount.']),
-    notice_body: sec('notice_body', ['Under instructions from and on behalf of my client, Zorvan Quillfeather, I hereby serve upon you the following notice:', 'Pay within fifteen days.']),
+    notice_body: sec('notice_body', ['Under instructions from and on behalf of my client, Zorvan Quillfeather, I hereby serve upon you the following notice:', 'You are hereby called upon to pay Rs. 50,000 within 15 days of receipt of this notice.']),
   } as MatterBodyV1['sections'], ...over,
 })
 const build = (m: MatterBodyV1): CaseDocument => {
@@ -59,7 +60,7 @@ describe('a notice with an advocate named and no sender address', () => {
     expect(paper.some((line) => line.includes('________'))).toBe(false)
     expect(paper).toContain('A. Counsel')
     expect(paper).toContain('Place: Lucknow')
-    const gate = gateOf(m)
+    const gate = gateOf(withChequeDemandConfirmed(m, true))
     expect(gate.items.find((one) => one.id === 'details_missing')).toMatchObject({ status: 'pass', detail: [] })
     expect(gate.canExport).toBe(true)
   })

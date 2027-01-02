@@ -90,9 +90,9 @@ const decodeInBrowser = async (bytes: Uint8Array, type: string, width: number, h
   const { canvas, context } = whiteCanvas(width, height)
   try {
     context.drawImage(bitmap, 0, 0, width, height)
-    bitmap.close()
     return { width, height, rgba: context.getImageData(0, 0, width, height).data }
   } finally {
+    bitmap.close()
     canvas.width = 0
     canvas.height = 0
   }

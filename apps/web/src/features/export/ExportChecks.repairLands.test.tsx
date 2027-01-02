@@ -25,7 +25,9 @@ const item = (id: ExportGateItemId, status: ExportGateItem['status'], detail: re
   ({ id, status, detail });
 const gateOf = (items: readonly ExportGateItem[]): ExportGate =>
   ({ canExport: items.every((one) => one.status !== 'block'), items, blockedBy: [] });
-const checkName = (id: ExportGateItemId): string => UI_CATALOGUE[`export_panel.check.${id}`]?.en ?? '';
+// A stop of the cheque amount exists in new drafts only, where the row never claims that the sums are equal.
+const checkName = (id: ExportGateItemId): string =>
+  UI_CATALOGUE[`export_panel.check.${id === 'cheque_demand_amount' ? 'cheque_compare' : id}`]?.en ?? '';
 
 /** The repair arguments one press of the row's Fix this link hands to the workspace. */
 const pressFix = (id: ExportGateItemId, detail: readonly string[], blocks?: (line: string) => boolean): unknown[] => {
@@ -49,7 +51,7 @@ for (const definition of ALL_DEFINITIONS) {
 }
 
 const CASE_DETAILS: readonly string[] = [
-  ...DETAIL_LABELS.map((one) => one.label).filter((label) => label !== 'deponent'),
+  ...DETAIL_LABELS.map((one) => one.label),
   'stay application number',
 ];
 
@@ -67,7 +69,6 @@ const PARTY_DETAILS: readonly (readonly [string, string])[] = [
   ...[...sideWords.entries()].map(([word, role]) => [word, `party-add:${role}`] as const),
   ['sender address', 'party-detail:petitioner:address'],
   ['addressee address', 'party-detail:respondent:address'],
-  ['deponent', 'party-detail:deponent:name'],
   ['deponent age', 'party-detail:deponent:age'],
   ['deponent parentage', 'party-detail:deponent:parentage'],
   ['deponent address', 'party-detail:deponent:address'],
@@ -264,6 +265,20 @@ describe('every other repair id lands on its named place', () => {
     expect(repairsOf(item(id, 'block', []))).toEqual([]);
     render(<ExportChecks gate={gateOf([item(id, 'block', [])])} gateText={gateText} onRepair={vi.fn()} />);
     expect(screen.queryByRole('button', { name: /^Fix this in / })).toBeNull();
+  });
+
+  it('an earlier petition stop with both named places offers the Case details and Brief answer repairs', () => {
+    const detail = ['Case details, earlier petition', 'Earlier proceedings, written answer'];
+    expect(repairsOf(item('earlier_petition', 'block', detail))).toEqual([
+      { target: 'entry', fold: 'case' },
+      { target: 'entry', fold: 'questions' },
+    ]);
+    expect(repairsOf(item('earlier_petition', 'block', ['Earlier proceedings, row 1']))).toEqual([
+      { target: 'entry', fold: 'questions' },
+    ]);
+    expect(repairsOf(item('earlier_petition', 'block', ['Case details, earlier petition']))).toEqual([
+      { target: 'entry', fold: 'case' },
+    ]);
   });
 
   it('a placeholder or name code at a party place keeps the place table', () => {

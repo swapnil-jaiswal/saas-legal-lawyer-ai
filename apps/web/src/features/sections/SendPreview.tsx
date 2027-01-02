@@ -8,6 +8,9 @@ import { MAX_POSSIBLE_NAME_MARKS } from '@arzi/core/possibleNames';
 import { previewMask } from '@arzi/core/masking';
 import type { PrintedLabelSource } from '@arzi/core/contextRefs';
 import { screenDateBy } from '@arzi/core/screenDate';
+import type { DocTypeDefinition } from '@arzi/core/doctype';
+import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
+import { V1_DEFINITIONS } from '@arzi/core/doctypes/v1';
 import { CheckedTick, useChecked } from '../matter/CheckedTick';
 import { HiddenWordsNotice, VisibleNameNotice, problemKeys, warningKeys, type HideNamePartProps } from '../matter/MaskPreview';
 import { textOfBody } from '../../drafting/bodyText';
@@ -75,6 +78,58 @@ const todayInBody = (json: string): string | null => {
   }
 };
 
+/** The definition a request body belongs to: its docType when it carries one, else the version 1 definition
+ *  that holds its section. Null when the body names no section this build has a definition for. */
+const definitionOfBody = (parsed: Record<string, unknown>): DocTypeDefinition | null => {
+  const sectionId = parsed.sectionId;
+  if (typeof sectionId !== 'string' || sectionId.trim() === '') return null;
+  const docType = parsed.docType;
+  const pool = typeof docType === 'string' && docType.trim() !== ''
+    ? ALL_DEFINITIONS.filter((one) => one.id === docType)
+    : V1_DEFINITIONS;
+  return pool.find((one) => one.sections.some((section) => section.key === sectionId)) ?? null;
+};
+
+/** The model sections of one definition in the order a draft takes them: each after the model sections it
+ *  reads as context, earlier definition row first among those ready together (the order Draft all follows). */
+const modelSectionOrder = (definition: DocTypeDefinition): string[] => {
+  const model = definition.sections.filter((section) => section.source === 'model');
+  const keys = new Set(model.map((section) => section.key));
+  const remaining = model.map((section, index) => ({
+    key: section.key, index, weight: section.contextFrom.length,
+    deps: section.contextFrom.filter((dep) => keys.has(dep) && dep !== section.key),
+  }));
+  const out: string[] = [];
+  while (remaining.length > 0) {
+    const ready = remaining.filter((one) => one.deps.every((dep) => out.includes(dep)));
+    if (ready.length === 0) break;
+    ready.sort((a, b) => a.weight - b.weight || a.index - b.index);
+    const next = ready[0]!;
+    out.push(next.key);
+    remaining.splice(remaining.indexOf(next), 1);
+  }
+  for (const section of remaining) out.push(section.key);
+  return out;
+};
+
+/** True when the request body asks for a section after the first section of its draft: the second section or
+ *  a later one. The section's place in its document decides it, read from the body's own docType and sectionId,
+ *  never whether its context happens to hold text. Read from the body itself, so the sheet needs no section list
+ *  of its own. */
+const carriesEarlierSection = (json: string): boolean => {
+  try {
+    const parsed: unknown = JSON.parse(json);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return false;
+    const record = parsed as Record<string, unknown>;
+    const definition = definitionOfBody(record);
+    if (definition === null) return false;
+    const order = modelSectionOrder(definition);
+    return order.indexOf(record.sectionId as string) > 0;
+  } catch {
+    return false;
+  }
+};
+
 /** True when the body being previewed asks for its text in Hindi, read from the body itself. */
 const asksForHindi = (json: string): boolean => {
   try {
@@ -135,16 +190,15 @@ export interface SendPreviewProps extends HideNamePartProps {
   onConfirm(): void;
   onCancel(): void;
   onRefresh(): void;
-  /** From the second section of a draft on: "Confirm and send" sits at the top too, so the advocate need not scroll
-   *  to the end of a long sheet. One handler for both; only the top one is in the tab order and
-   *  read by a screen reader, so the same action is not named twice. */
+  /** Kept for callers that still pass it; the sheet now reads from the request body itself whether it is for the
+   *  second section of a draft or a later one. */
   topConfirm?: boolean;
 }
 
 export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, busyReason, omitted, onConfirm,
   onCancel, onRefresh, visibleParts, parties, docType, contextLabels, onHidePart, suggestedNotInRegister = [], onAddName,
   possibleNames = [], possibleNamesTotal, hiddenWords = [], onHideWord, onShowWord,
-  factsLeftOut = 0, onOpenFacts, topConfirm = false }: SendPreviewProps) => {
+  factsLeftOut = 0, onOpenFacts }: SendPreviewProps) => {
   const headingId = useId();
   const suggestionsId = useId();
   const boxRef = useRef<HTMLDivElement>(null);
@@ -156,6 +210,13 @@ export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, b
   const [possibleProblem, setPossibleProblem] = useState<HideProblem | null>(null);
   const shownPossible = possibleNames.slice(0, MAX_POSSIBLE_NAME_MARKS);
   const morePossible = Math.max(0, (possibleNamesTotal ?? possibleNames.length) - shownPossible.length);
+  // From the second section of a draft on, "Confirm and send" sits at the top too, so the advocate need not scroll
+  // to the end of a long sheet. Which section it is comes from the request body itself. The top button stays away
+  // while a possible name is listed in either list (the words in the text and the names from the answers): a
+  // possible name is a new mark the advocate must pass first, so while one is listed "Confirm and send" stands at
+  // the foot alone. An out-of-date preview (where the foot offers to make it again) and a running call (whose
+  // reason the foot shows) have no top button either.
+  const fromSecondSection = useMemo(() => carriesEarlierSection(json), [json]);
 
   // A number that looks like a phone or an Aadhaar number is named here by its kind, never by its digits. The map
   // carries hidden words, so the end of a hidden landline is reported here too, and the tick covers that warning.
@@ -164,6 +225,10 @@ export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, b
   // the masking preview offers it, and the tick covers it too.
   const checked = useChecked((visibleParts?.length ?? 0) + numbers.length + suggestedNotInRegister.length === 0 ? null
     : JSON.stringify([json, visibleParts ?? [], numbers, suggestedNotInRegister]));
+  // The top button stays away while the tick waits for a reason the foot names, as it does for a possible name,
+  // an out-of-date preview and a running call.
+  const topShown = fromSecondSection && shownPossible.length === 0 && suggestedNotInRegister.length === 0
+    && !outOfDate && !busy && !checked.waits;
 
   // Focus goes into the panel when it opens and back to the button that opened it when it goes away. After "Confirm and
   // send" that button is disabled or gone, so the part of the screen it stood in takes the focus instead.
@@ -207,7 +272,7 @@ export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, b
         <Icon name="shield-check" size={18} />
         {t('sections.preview.heading')}
       </h3>
-      {topConfirm ? (
+      {topShown ? (
         <div style={barStyle}>
           <button type="button" className="btn-primary" style={actionStyle} onClick={onConfirm}
             disabled={outOfDate || busy || checked.waits}>
@@ -303,8 +368,7 @@ export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, b
       {outOfDate ? null : <CheckedTick state={checked} t={t} />}
       <div style={barStyle}>
         <button type="button" className="btn-primary" style={actionStyle} onClick={onConfirm}
-          disabled={outOfDate || busy || checked.waits}
-          {...(topConfirm ? { tabIndex: -1, 'aria-hidden': true } : {})}>
+          disabled={outOfDate || busy || checked.waits}>
           <Icon name="check" size={18} />
           {t('sections.preview.confirm')}
         </button>

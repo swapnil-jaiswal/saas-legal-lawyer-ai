@@ -166,7 +166,9 @@ describe('Review 12, 1: an open box of the section is read-only while its reques
     await press(screen.getByRole('button', { name: 'Edit sections' }));
     expect(boxIn('Grounds').value).toBe(GROUNDS_P1);
     await redraft('Grounds', 'Shorter');
-    await press(await screen.findByRole('button', { name: 'Confirm and send' }));
+    // Grounds is the second section of the draft (Facts is drafted before it): Confirm and send stands at the top too.
+    expect(screen.getAllByRole('button', { name: 'Confirm and send' })).toHaveLength(2);
+    await press((await screen.findAllByRole('button', { name: 'Confirm and send' }))[0]!);
     await waitFor(() => expect(sentBodies).toHaveLength(1));
     expect(release).not.toBeNull();
   };
@@ -241,7 +243,7 @@ describe('Review 12, 2: the answer at Confirm and send is bound to the preview t
     await screen.findByRole('region', { name: 'What will be sent' });
     await press(region('Grounds').getByRole('button', { name: 'Edit' }));
     fireEvent.change(boxIn('Grounds'), { target: { value: MINE } });
-    await press(screen.getByRole('button', { name: 'Confirm and send' }));
+    await press(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
     expect(screen.getByRole('button', { name: 'Discard changes' })).toBeTruthy();
     expect(sentBodies).toHaveLength(0);
   };
@@ -258,6 +260,8 @@ describe('Review 12, 2: the answer at Confirm and send is bound to the preview t
     });
     await wait();
     expect(previewShown()).toBe(true);
+    // Facts is the first section of the draft: Confirm and send stands at the foot alone.
+    expect(screen.getAllByRole('button', { name: 'Confirm and send' })).toHaveLength(1);
     expect(screen.getByRole('region', { name: 'What will be sent' }).textContent).not.toBe(before);
     expect(sentBodies).toHaveLength(0);
   };
@@ -280,7 +284,7 @@ describe('Review 12, 2: the answer at Confirm and send is bound to the preview t
     expect(factsInForce()).toBe(FACTS_P1);
     // The Facts preview is still there, waiting for its own press.
     expect(previewShown()).toBe(true);
-    await press(previewRegion().getByRole('button', { name: 'Confirm and send' }));
+    await press(previewRegion().getAllByRole('button', { name: 'Confirm and send' })[0]!);
     await waitFor(() => expect(sentBodies).toHaveLength(1));
     expect(sentSection(0)).toBe('facts');
     await waitFor(() => expect(factsInForce()).toBe(MODEL_TEXT));
@@ -361,13 +365,13 @@ describe('Review 12, 2: the answer at Confirm and send is bound to the preview t
     expect(previewText()).toBe(shown);
     expect(screen.getAllByRole('button', { name: 'Discard changes' })).toHaveLength(1);
     expect(screen.getByText(FIRST, { selector: '[data-open-question-first]' })).toBeTruthy();
-    await press(previewRegion().getByRole('button', { name: 'Confirm and send' }));
+    await press(previewRegion().getAllByRole('button', { name: 'Confirm and send' })[0]!);
     await wait(60);
     expect(sentBodies).toHaveLength(0);
     expect(screen.getAllByRole('button', { name: 'Discard changes' })).toHaveLength(1);
     // A Facts preview put there another way still cannot be confirmed past the open question.
     await startFactsPreview();
-    await press(previewRegion().getByRole('button', { name: 'Confirm and send' }));
+    await press(previewRegion().getAllByRole('button', { name: 'Confirm and send' })[0]!);
     await wait(60);
     expect(sentBodies).toHaveLength(0);
     expect(factsInForce()).toBe(FACTS_P1);

@@ -258,6 +258,42 @@ describe('the scans tool among them', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('shows the tool links on the real download receipt before the draft menu has been opened', async () => {
+    const original = {
+      create: Object.getOwnPropertyDescriptor(URL, 'createObjectURL'),
+      revoke: Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL'),
+    };
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: () => 'blob:fake' });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: () => undefined });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    try {
+      await mount(ALL);
+      fireEvent.click(screen.getByRole('tab', { name: 'Check and download' }));
+      const button = await screen.findByRole('button', { name: /^(Download Word file|Download anyway)$/ });
+      fireEvent.click(button);
+      const ask = screen.queryByRole('region', { name: 'Download anyway?' });
+      if (ask !== null) fireEvent.click(within(ask).getByRole('button', { name: 'Yes, download anyway' }));
+      const receipt = await waitFor(() => {
+        const found = document.querySelector('.download-receipt');
+        if (!(found instanceof HTMLElement)) throw new Error('no download receipt yet');
+        return found;
+      });
+      expect(receipt).toHaveTextContent('Open it in Word and read it through.');
+      const hearing = within(receipt).getByRole('button', { name: 'Hearing sheet' });
+      expect(within(receipt).getByRole('button', { name: 'Questions for my client' })).toBeInTheDocument();
+      expect(within(receipt).getByRole('button', { name: 'Check my final Word file' })).toBeInTheDocument();
+      // The link opens its tool straight away, with no draft menu opened first.
+      fireEvent.click(hearing);
+      expect(await screen.findByRole('heading', { name: 'Hearing sheet' })).toBeInTheDocument();
+    } finally {
+      click.mockRestore();
+      for (const [key, d] of [['createObjectURL', original.create], ['revokeObjectURL', original.revoke]] as const) {
+        if (d === undefined) Reflect.deleteProperty(URL, key);
+        else Object.defineProperty(URL, key, d);
+      }
+    }
+  });
+
   it('uses a leave ask once: scans opened again after another tool was chosen once stay open', async () => {
     await mount([...ALL, 'scans']);
     await openTool(NAME);

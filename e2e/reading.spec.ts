@@ -130,7 +130,7 @@ test('reads a PDF, sends only masked text and keeps points not found apart', asy
   const region = page.getByRole('region', { name: 'What will be sent' });
   await expect(region).toContainText('[[PARTY_1]] filed the suit');
   await expect(region).not.toContainText('Quillfeather');
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).first().click();
 
   const good = page.getByRole('region', { name: 'Points' });
   await expect(good).toContainText(`${NAME} filed a suit for rent.`);
@@ -167,7 +167,7 @@ test('a follow-up question with a surname alone leaves as the party token', asyn
   await page.getByLabel('Document to read').setInputFiles({ name: 'judgment.pdf', mimeType: 'application/pdf', buffer: await makePdf() });
   await page.getByRole('button', { name: 'Summary' }).click();
   await page.getByRole('button', { name: 'See what will be sent' }).click();
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect(page.getByRole('region', { name: 'Points' })).toContainText(`${NAME} filed a suit for rent.`);
 
   await page.getByLabel('Your question').fill('What did Quillfeather say about the rent?');

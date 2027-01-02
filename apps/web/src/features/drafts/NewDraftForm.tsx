@@ -44,6 +44,10 @@ const panelStyle: CSSProperties = {
   pointerEvents: 'auto',
   paddingBottom: 96,
 };
+// The new-paper sheet pins its Create row, so it stands above the navigation bar (5), which is inert while it is open,
+// and leaves no room under the row. A field that takes the focus stops above the row.
+const pinnedSheetStyle: CSSProperties = { ...sheetStyle, zIndex: 6 };
+const pinnedPanelStyle: CSSProperties = { ...panelStyle, paddingBottom: 0, scrollPaddingBottom: 88 };
 const actionsStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 };
 // The new-paper sheet keeps its Create row at the foot of the visible sheet, under the scrolling fields.
 const stickyActionsStyle: CSSProperties = {
@@ -52,7 +56,7 @@ const stickyActionsStyle: CSSProperties = {
   zIndex: 1,
   background: 'var(--card)',
   borderTop: '1px solid var(--line)',
-  padding: '12px 0',
+  padding: '12px 0 calc(12px + env(safe-area-inset-bottom, 0px))',
   marginTop: 4,
 };
 const cancelStyle: CSSProperties = {
@@ -416,12 +420,12 @@ export const NewDraftForm = ({
     <div
       ref={sheetRef}
       className={modal ? 'new-draft-sheet' : 'new-draft-page'}
-      style={modal ? sheetStyle : undefined}
+      style={modal ? (carry === undefined ? sheetStyle : pinnedSheetStyle) : undefined}
       // A closed panel stays mounted but is no dialog: the page holds one dialog only while one is open.
       {...(modalOpen ? { role: 'dialog', 'aria-modal': 'true', 'aria-label': t('polish_due_drafts.form.panel') } : {})}
     >
-    <div className="new-draft-sheet__panel" style={modal ? panelStyle : undefined}>
-    <form className="new-draft-sheet__form" onSubmit={handleSubmit} style={{ boxSizing: 'border-box', maxWidth: '100%', marginBottom: 20, padding: 0, display: 'flex', flexDirection: 'column', gap: 0, minWidth: 0 }}>
+    <div className="new-draft-sheet__panel" style={modal ? (carry === undefined ? panelStyle : pinnedPanelStyle) : undefined}>
+    <form className="new-draft-sheet__form" onSubmit={handleSubmit} style={{ boxSizing: 'border-box', maxWidth: '100%', marginBottom: carry === undefined ? 20 : 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 0, minWidth: 0 }}>
       {carry === undefined ? null : (
         <div style={{ ...fieldStyle, marginBottom: 16 }}>
           <h2 ref={carryHeadingRef} tabIndex={-1} style={{ margin: '0 0 6px', fontSize: '1.25rem', lineHeight: '28px' }}>{t('new_paper.heading')}</h2>

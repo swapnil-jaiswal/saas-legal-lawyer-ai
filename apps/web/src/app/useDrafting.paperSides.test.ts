@@ -150,6 +150,8 @@ describe('the side-words row of a paper that names its own sides', () => {
             sections: stage === 0 ? {} : { [sectionId]: draft(sectionId, stage) } });
           const request = build(m, one.id, sectionId, stage === 0 ? null : 'Shorter');
           expect(request.matter.answers.some((entry) => entry.question === QUESTION), `${one.id} ${lang} ${String(stage)}`).toBe(false);
+          // Where the title prints Petitioner and Respondent the whole request is what it was, byte for byte.
+          expect('paperSides' in request.matter, `${one.id} ${lang} ${String(stage)}`).toBe(false);
           seen.push(`${one.id}|${lang}|${String(stage)}|${sha(request)}`);
         }
       }

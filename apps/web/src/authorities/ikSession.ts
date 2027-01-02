@@ -81,21 +81,37 @@ const hashAt = (text: string, at: number, width: number): number => {
   return hash;
 };
 
+interface WindowHashes {
+  has(hash: number): boolean;
+}
+
 /**
- * The hashes of every window of `width` characters of a text. A rolling window, so one run over a judgment of any
- * length is linear work; a hash that matches is confirmed against the text itself, so a collision cannot invent a run.
+ * The hashes of every window of `width` characters of a text, as a bit table of one megabyte, so a long judgment
+ * needs no per-window objects. A rolling window, so one run over a judgment of any length is linear work; a hash
+ * that matches is confirmed against the text itself, so a collision cannot invent a run.
  */
-const windowHashes = (text: string, width: number, pow: number): Set<number> => {
-  const seen = new Set<number>();
-  if (text.length < width) return seen;
-  let hash = hashAt(text, 0, width);
-  seen.add(hash);
-  for (let i = 1; i + width <= text.length; i += 1) {
-    hash = (Math.imul((hash - Math.imul(text.charCodeAt(i - 1), pow)) >>> 0, BASE)
-      + text.charCodeAt(i + width - 1)) >>> 0;
-    seen.add(hash);
+const WINDOW_BITS = 1 << 23;
+const windowHashes = (text: string, width: number, pow: number): WindowHashes => {
+  const bits = new Uint8Array(WINDOW_BITS >>> 3);
+  const add = (hash: number): void => {
+    const at = hash & (WINDOW_BITS - 1);
+    bits[at >>> 3] = (bits[at >>> 3] as number) | (1 << (at & 7));
+  };
+  if (text.length >= width) {
+    let hash = hashAt(text, 0, width);
+    add(hash);
+    for (let i = 1; i + width <= text.length; i += 1) {
+      hash = (Math.imul((hash - Math.imul(text.charCodeAt(i - 1), pow)) >>> 0, BASE)
+        + text.charCodeAt(i + width - 1)) >>> 0;
+      add(hash);
+    }
   }
-  return seen;
+  return {
+    has(hash: number): boolean {
+      const at = hash & (WINDOW_BITS - 1);
+      return ((bits[at >>> 3] as number) & (1 << (at & 7))) !== 0;
+    },
+  };
 };
 
 /** Cuts the passages the advocate confirmed out of one stored text, so what is left is everything beyond them. */
@@ -110,7 +126,7 @@ const beyondAllowed = (text: string, allowed: readonly string[]): string[] => {
 };
 
 /** Adds the runs of `other` that the judgment carries, growing each one as far as the two texts agree. */
-const collectRuns = (piece: string, judgment: string, hashes: Set<number>, minRun: number, pow: number,
+const collectRuns = (piece: string, judgment: string, hashes: WindowHashes, minRun: number, pow: number,
   out: Set<string>): void => {
   const text = collapse(piece);
   if (text.length < minRun) return;

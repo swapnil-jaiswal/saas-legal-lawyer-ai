@@ -154,6 +154,7 @@ for (const width of [375, 1280]) {
     await expectNoHorizontalScroll(page, width, 'Authorities');
     await results.getByRole('button', { name: 'Add' }).first().click();
     await expect(page.getByRole('list', { name: 'Authorities' })).toContainText(docMeta.title);
+    await expect(page.getByText('Only passages you mark are used. Select the words, then press Mark passage.')).toBeVisible();
     await expect(page.getByRole('region', { name: 'Citation checks' })).toBeVisible();
     for (const s of relay.sent) for (const n of NAME_PARTS) expect(s.body).not.toContain(n);
     expect(await page.evaluate(() => JSON.stringify(Object.entries(localStorage)))).not.toContain('First paragraph of the invented judgment');

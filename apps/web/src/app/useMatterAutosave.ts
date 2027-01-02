@@ -47,14 +47,16 @@
 // then apply (words pending: the line and nothing else; nothing pending: take it up). A save of this editor's own
 // that has landed in the store while its base is not updated yet is that editor's own, never another device.
 import { withoutGoneNameAnswers } from '@arzi/core/possibleNames';
+import { settleNoticeOpeningChoice } from '@arzi/core/noticeParties';
 import { extractText } from '../drafting/runExtract';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { DeviceId, DraftRecord, IsoDateTime } from '@arzi/core/types';
+import type { DeviceId, DraftMeta, DraftRecord, IsoDateTime } from '@arzi/core/types';
 import type { MatterBodyV1 } from '@arzi/core/matter';
 import { emptyMatter } from '@arzi/core/matterOps';
 import { rememberOneBasis } from '@arzi/core/oneBasis';
 import { markDiarySave, withoutDiaryMarks } from '@arzi/core/diaryWriters';
 import { bumpVersion, mergeDrafts } from '@arzi/core/drafts';
+import { settleChequeTick } from '@arzi/core/chequeSum';
 import { capRevisions, revisionInForce } from '@arzi/core/sections';
 import { DRAFT_PAGE_SETTINGS_KEY } from '@arzi/core/pageFormat';
 import { PAPER_CHOICES_KEY } from '@arzi/core/paperChoices';
@@ -294,6 +296,21 @@ const holdsNothingNew = (i: { base: DraftRecord; stored: DraftRecord; writing: D
   // editor has not met, and a second tab of this browser writes other words under this same count.
   return merged.conflictCopy === null && sameBody(i.stored.body, i.base.body)
     && onlyThisDeviceMoved(i.base, i.stored, i.deviceId);
+};
+
+/** The fields a conflict copy holds of its own beside the fields of the record it was made from. */
+const COPY_OWN_META_FIELDS: readonly string[] = ['id', 'title', 'versions', 'revision', 'createdAt', 'updatedAt',
+  'deleted', 'conflictOf', 'diaryBy'];
+
+/**
+ * Whether a conflict copy carries the fields of the record this editor held (`before`), beside its own id, title,
+ * counts and marks. A copy of an older conflict holds other fields or other words, so it is not named as the place
+ * where the words on this screen went.
+ */
+const sameCopySource = (copy: DraftMeta, before: DraftMeta): boolean => {
+  const sourceFields = (meta: DraftMeta): Record<string, unknown> =>
+    Object.fromEntries(Object.entries(meta).filter(([key]) => !COPY_OWN_META_FIELDS.includes(key)));
+  return sortedJson(sourceFields(copy)) === sortedJson(sourceFields(before));
 };
 
 /**
@@ -926,7 +943,8 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
     lostReportedRef.current = false;
     // An answer about a word of the facts goes when the advocate deletes the word, so it is not stored any longer.
     // A draft without such answers takes the path it always took.
-    const stored = withStoredRules(next, baseRef.current.meta);
+    // The confirmation of a cheque notice ends for good with any change of what it was given for.
+    const stored = withStoredRules(settleChequeTick(matterRef.current, next), baseRef.current.meta);
     const ruled = (stored as { nameAnswers?: unknown }).nameAnswers === undefined ? stored
       : withoutGoneNameAnswers(stored, extractText(matterRef.current), extractText(stored));
     matterRef.current = ruled;
@@ -942,7 +960,9 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
     if (unreadableRef.current) return false;
     // A change that hands back the very body it was given has nothing to say: it is no edit, so nothing is written and
     // another device's newer words are still taken up.
-    const next = change(matterRef.current);
+    const changed = change(matterRef.current);
+    // A stored notice-opening choice whose part is no longer typed in the body is dropped as soon as the body changes.
+    const next = changed === matterRef.current ? changed : settleNoticeOpeningChoice(changed);
     if (next !== matterRef.current) edit(next);
     return true;
   }, [edit]);
@@ -1021,12 +1041,46 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
       setNotice(AUTOSAVE_UNREADABLE);
       return;
     }
+    // A sync that folded another device's text into this draft keeps the words this editor had saved as a conflict
+    // copy of it: the screen takes up the other text, and the copy's line says where the words went. The copy is
+    // named only when it holds this editor's own saved record (its words and the fields beside them), so a copy of
+    // any other text says nothing here. A take-up with no such copy clears the line: the words it named are not
+    // the ones that were on this screen.
+    let keptAs: string | null = null;
+    const before = baseRef.current;
+    if (!sameBody(record.body, before.body) || sortedJson(record.meta) !== sortedJson(before.meta)) {
+      try {
+        const found = (await store.all()).find((one) => one.meta.id !== before.meta.id && one.meta.deleted !== true
+          && (one.meta as { conflictOf?: unknown }).conflictOf === before.meta.id
+          && sameCopySource(one.meta, before.meta)
+          && readMatter(one.body).ok && sameBody(one.body, before.body));
+        keptAs = found?.meta.id ?? null;
+      } catch {
+        keptAs = null;
+      }
+      // The advocate may have typed, or a write or an answer may have started, while the drafts were read: the same
+      // rules as above hold again before the screen takes up the other text.
+      if (!mountedRef.current) return;
+      if (busyRef.current) {
+        reloadWantedRef.current = true;
+        return;
+      }
+      if (pendingRef.current) {
+        setNotice(AUTOSAVE_ELSEWHERE);
+        return;
+      }
+      if (baseRef.current !== before || answerOnWay(before.meta.id)) {
+        void reloadRef.current();
+        return;
+      }
+    }
     // Taken up, so the line that said a change was on its way goes away with it, and so does the badge of words
     // this editor no longer holds unsaved.
     takeOther(record);
     setNotice(null);
     setCopyUnsaved(false);
-  }, [noteShown, store, deviceId, now, newId, takeOther, setNotice, setUnreadable, setCopyUnsaved]);
+    setConflictCopyId(keptAs);
+  }, [noteShown, store, deviceId, now, newId, takeOther, setConflictCopyId, setNotice, setUnreadable, setCopyUnsaved]);
   // The write above asks for a reload once its store is quiet; the newest callback is the one it calls.
   reloadRef.current = reload;
 
@@ -1111,7 +1165,8 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
         const copy = await store.get(copyId);
         if (copy === null || copy.meta.deleted || !readMatter(copy.body).ok) return 'gone';
         if (sortedJson(copy.meta.versions) !== sortedJson(mine.meta.versions)) return 'gone';
-        const body = bodyOf(withStoredRules(change(matterOf(copy.body)), copy.meta));
+        const words = matterOf(copy.body);
+        const body = bodyOf(withStoredRules(settleChequeTick(words, change(words)), copy.meta));
         if (sameBody(body, copy.body)) return 'copy';
         const next: DraftRecord = { ...copy, meta: bumpVersion(copy.meta, deviceId, now()), body };
         if (await store.replaceIf(copyId, { ...copy.meta.versions }, next)) {

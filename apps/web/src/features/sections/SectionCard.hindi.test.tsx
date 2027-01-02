@@ -162,6 +162,23 @@ describe('SectionCard in Hindi: the one next step', () => {
     expect(card(CAUSE_TITLE).queryByText('अभी कोई मसौदा नहीं')).not.toBeInTheDocument();
     expect(englishLeft(document.body, DATA)).toEqual([]);
   });
+
+  it('says in Hindi how many paragraphs fewer the new version has, beside पहले के संस्करण', () => {
+    const version = (n: number, count: number) => ({
+      rev: n, createdAt: at, instruction: null, model: null, promptVersion: null,
+      paragraphs: Array.from({ length: count }, (_, i) => (
+        { id: `g${i + 1}`, text: 'The order was not complied with.', factIds: [], basis: null })),
+    });
+    const fewer: SectionDraft = { ...grounds, currentRev: 2, revisions: [version(1, 6), version(2, 5)] };
+    renderHindi(<SectionsScreen {...props({ sections: { grounds: fewer, affidavit } })} />);
+    expect(card(GROUNDS).getByText('नए संस्करण में पिछले संस्करण से 1 अनुच्छेद कम है।')).toBeInTheDocument();
+    expect(card(GROUNDS).getByRole('button', { name: 'पहले के संस्करण' })).toBeInTheDocument();
+    expect(card(GROUNDS).queryByText(/fewer than the one before/)).not.toBeInTheDocument();
+    cleanup();
+    const muchFewer: SectionDraft = { ...grounds, currentRev: 2, revisions: [version(1, 6), version(2, 1)] };
+    renderHindi(<SectionsScreen {...props({ sections: { grounds: muchFewer, affidavit } })} />);
+    expect(card(GROUNDS).getByText('नए संस्करण में पिछले संस्करण से 5 अनुच्छेद कम हैं।')).toBeInTheDocument();
+  });
 });
 
 describe('the reason a section rests on words changed in the case register', () => {

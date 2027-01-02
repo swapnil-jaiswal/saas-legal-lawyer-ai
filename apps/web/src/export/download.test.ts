@@ -58,6 +58,96 @@ describe('exportFileName', () => {
     expect(a).toContain('2026-03-04');
     expect(exportFileName('Quillfeather writ', 'petition', '2026-03-04')).toBe(a);
   });
+
+  it('keeps a Hindi party name readable, safe and at most 150 characters', () => {
+    const name = exportFileName('मीरल तंदाकर बनाम जोरवन', 'petition', '2026-03-04');
+    expect(name).toBe('मीरल-तंदाकर-बनाम-जोरवन-2026-03-04.docx');
+    expect(name.length).toBeLessThanOrEqual(150);
+    expect(FORBIDDEN.test(name.slice(0, -'.docx'.length))).toBe(false);
+    const long = exportFileName('मीरल तंदाकर '.repeat(40), 'stay', '2026-03-04');
+    expect(long.length).toBeLessThanOrEqual(150);
+    expect(long.endsWith('-stay-application-2026-03-04.docx')).toBe(true);
+    expect(long).toMatch(/^[\u0900-\u097F a-z-]/);
+  });
+
+  it('cleans odd names: dots, slashes, colons, quotes, trailing spaces and emoji', () => {
+    const odd = '  Zorvan. Quill/feather: "Tandakar"  ';
+    const name = exportFileName(odd, 'petition', '2026-03-04');
+    expect(name).toBe('Zorvan-Quill-feather-Tandakar-2026-03-04.docx');
+    expect(name.endsWith(' .docx') || name.endsWith('..docx')).toBe(false);
+    const emoji = exportFileName('Mirel 😀 Tandakar ✨', 'petition', '2026-03-04');
+    expect(emoji).toContain('😀');
+    expect(emoji.length).toBeLessThanOrEqual(150);
+    const cut = exportFileName(`${'a'.repeat(68)}${'😀'.repeat(10)}`, 'petition', '2026-03-04');
+    expect(cut.length).toBeLessThanOrEqual(150);
+    expect(cut).toBe(cut.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, ''));
+    expect(cut.endsWith('.docx')).toBe(true);
+  });
+
+  it('never produces a reserved Windows device name', () => {
+    for (const title of ['CON', 'PRN', 'AUX', 'NUL', 'COM1', 'COM9', 'LPT1', 'LPT9', 'con', 'nul']) {
+      const name = exportFileName(title, 'petition', '');
+      const head = name.slice(0, name.indexOf('.')).toLowerCase();
+      expect(['con', 'prn', 'aux', 'nul', 'com1', 'com9', 'lpt1', 'lpt9']).not.toContain(head);
+      expect(name.toLowerCase()).not.toBe(`${title.toLowerCase()}.docx`);
+      expect(name.length).toBeLessThanOrEqual(150);
+      expect(name.endsWith('.docx')).toBe(true);
+    }
+  });
+
+  it('cuts a long title on a whole emoji, accent and Hindi syllable', () => {
+    expect(exportFileName(`${'x'.repeat(67)}🇮🇳`, 'petition', '2026-03-04'))
+      .toBe(`${'x'.repeat(67)}-2026-03-04.docx`);
+    expect(exportFileName(`${'x'.repeat(67)}👨‍👩‍👧`, 'petition', '2026-03-04'))
+      .toBe(`${'x'.repeat(67)}-2026-03-04.docx`);
+    expect(exportFileName(`${'x'.repeat(67)}👍🏽`, 'petition', '2026-03-04'))
+      .toBe(`${'x'.repeat(67)}-2026-03-04.docx`);
+    expect(exportFileName(`${'x'.repeat(68)}e\u0301`, 'petition', '2026-03-04'))
+      .toBe(`${'x'.repeat(68)}-2026-03-04.docx`);
+    expect(exportFileName('कि'.repeat(50), 'petition', '2026-03-04'))
+      .toBe(`${'कि'.repeat(34)}-2026-03-04.docx`);
+  });
+
+  it('keeps the whole name at most 150 characters even when the date is long', () => {
+    const a = exportFileName('Title', 'petition', 'a'.repeat(200));
+    expect(a.length).toBeLessThanOrEqual(150);
+    expect(a.endsWith('.docx')).toBe(true);
+    const b = exportFileName('x'.repeat(80), 'stay', '2026-03-04 '.repeat(20));
+    expect(b.length).toBeLessThanOrEqual(150);
+    expect(b.endsWith('.docx')).toBe(true);
+  });
+
+  it('names a reserved device title plainly when the date is there, without taking a longer title name', () => {
+    expect(exportFileName('CON', 'petition', '2026-03-04')).toBe('CON-2026-03-04.docx');
+    expect(exportFileName('CON-draft', 'petition', '2026-03-04')).toBe('CON-draft-2026-03-04.docx');
+    expect(exportFileName('NUL', 'petition', '2026-03-04')).toBe('NUL-2026-03-04.docx');
+    expect(exportFileName('NUL-draft', 'petition', '2026-03-04')).toBe('NUL-draft-2026-03-04.docx');
+  });
+
+  it('leaves no unpaired surrogate from the title', () => {
+    const lone = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+    const name = exportFileName('\uD83D', 'petition', '2026-03-04');
+    expect(name).toBe('draft-2026-03-04.docx');
+    expect(name).toBe(name.replace(lone, ''));
+  });
+
+  it('calms the console aliases and superscript device names too', () => {
+    for (const title of ['CONIN$', 'CONOUT$', 'COM¹', 'LPT²']) {
+      const name = exportFileName(title, 'petition', '');
+      const head = name.slice(0, name.indexOf('.')).toLowerCase();
+      expect(['conin$', 'conout$', 'com¹', 'lpt²']).not.toContain(head);
+      expect(name.toLowerCase()).not.toBe(`${title.toLowerCase()}.docx`);
+    }
+  });
+
+  it('gives two downloads of one draft the same stable name', () => {
+    const first = exportFileName('मीरल तंदाकर', 'stay', '2026-03-04');
+    expect(first).toBe('मीरल-तंदाकर-stay-application-2026-03-04.docx');
+    expect(FORBIDDEN.test(first.slice(0, -'.docx'.length))).toBe(false);
+    const second = exportFileName('मीरल तंदाकर', 'stay', '2026-03-04');
+    expect(second).toBe(first);
+    expect(first.length).toBeLessThanOrEqual(150);
+  });
 });
 
 describe('saveFile', () => {

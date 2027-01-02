@@ -13,6 +13,7 @@ import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { PartySheet, roleLabelKeyFor } from './PartySheet';
 import { applicationSidesOfParty } from '@arzi/core/causeLabels';
+import type { PartyRowPersonsQuestion, RowPersons } from '@arzi/core/partyRowPersons';
 import { roleChoicesFor } from './roleAsk';
 import './parties.css';
 
@@ -152,12 +153,16 @@ interface OpenPartyDetail {
 }
 
 export const PartyRegister = ({ parties, onChange, onSheetClose, paper, applicationSides, openDetail = null,
-  addRoleRequest, suggestedNames, foundText, onAddNameRole, newDraft = false, printsDeponentParticulars = false }:
+  addRoleRequest, suggestedNames, foundText, onAddNameRole, newDraft = false, printsDeponentParticulars = false,
+  rowPersonsQuestion = null, onRowPersons }:
   PartyRegisterProps & { paper?: string; applicationSides?: boolean; openDetail?: OpenPartyDetail | null;
   /** True for a new draft (paperLayout 2), where a deponent's blank particulars stop the download. */
   newDraft?: boolean;
   /** True when the paper prints the deponent's age, parentage and address in its affidavit opening line. */
   printsDeponentParticulars?: boolean;
+  /** The one-person-or-several question for the one petitioner row, when it stands: shown under that party's name. */
+  rowPersonsQuestion?: PartyRowPersonsQuestion | null;
+  onRowPersons?(name: string, choice: RowPersons): void;
   /** A role chosen from the download checks: adds a party with that role chosen, or re-roles the named Other person. */
   addRoleRequest?: { role: PartyRole; name?: string; nonce: number };
   /** Names a reading found in the text that the register does not hold yet: each with its role buttons, one tap each. */
@@ -395,6 +400,11 @@ export const PartyRegister = ({ parties, onChange, onSheetClose, paper, applicat
         newNames={newNames}
         newDraft={newDraft}
         printsDeponentParticulars={printsDeponentParticulars}
+        rowPersons={editing !== null && rowPersonsQuestion !== null && rowPersonsQuestion.partyId === editing.id
+          ? { today: rowPersonsQuestion.today, chosen: rowPersonsQuestion.chosen } : null}
+        onRowPersons={(choice) => {
+          if (rowPersonsQuestion !== null) onRowPersons?.(rowPersonsQuestion.name, choice);
+        }}
         open={editing !== null}
         party={editing}
         focusField={openDetail !== null && editing !== null && openDetail.partyId === editing.id

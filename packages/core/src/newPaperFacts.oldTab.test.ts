@@ -1,5 +1,5 @@
 // A tab open on an older build reads and saves a new paper without carriedFrom, a field it does not know. A carried row
-// was confirmed in the earlier paper, so it still prints after such a save.
+// must still wait for the advocate then: it never prints as confirmed.
 import { expect, it } from 'vitest'
 import { emptyMatter } from './matterOps'
 import { carryFacts } from './newPaperFacts'
@@ -12,9 +12,9 @@ const carried = () => carryFacts({ source: { ...emptyMatter(), chronology: [row(
   picks: { facts: false, chronology: true } } as Parameters<typeof carryFacts>[0]).chronology
 const savedByOldTab = (rows: ChronologyEntry[]) => rows.map(({ carriedFrom: _dropped, ...rest }) => rest)
 
-it('a carried row prints in this build and after a save by an older tab', () => {
-  expect(carried().map(chronologyPrints)).toEqual([true, true])
-  expect(savedByOldTab(carried()).map(chronologyPrints)).toEqual([true, true])
+it('a carried row waits for confirmation in this build and after a save by an older tab', () => {
+  expect(carried().map(chronologyPrints)).toEqual([false, false])
+  expect(savedByOldTab(carried()).map(chronologyPrints)).toEqual([false, false])
 })
 it('prints once the advocate confirms it, whichever tab saved before', () => {
   expect(savedByOldTab(carried()).map((one) => chronologyPrints({ ...one, status: 'confirmed' }))).toEqual([true, true])

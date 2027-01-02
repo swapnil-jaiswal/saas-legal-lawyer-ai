@@ -1,6 +1,7 @@
 // The section 138 notice demands the cheque amount: two amount questions and the gate check before download.
 import { describe, expect, it } from 'vitest'
 import { translate } from '../i18n'
+import { questionRequired } from '../docAnswers'
 import { NOTICE_DEFINITIONS } from './notices'
 import { exportGate } from '../exportGate'
 import { COURT_TEMPLATE_DATA } from '../templateData'
@@ -46,6 +47,47 @@ describe('the section 138 notice amount', () => {
 
   const BODY = 'You are hereby called upon to pay Rs. 1,25,000 within 15 days of receipt of this notice.'
   const SOFT = 'Check the amount in the demand yourself'
+  const newNotice = (docAnswers: Record<string, string | boolean>, bodyText?: string): MatterBodyV1 =>
+    ({ ...notice(docAnswers, bodyText), paperLayout: 2 })
+
+  it('marks the cheque amount required for a new notice only, and the demand amount optional', () => {
+    const definition = NOTICE_DEFINITIONS.find((d) => d.id === 'notice_ni_138')
+    const cheque = definition?.questions.find((q) => q.key === 'cheque_amount')
+    const demand = definition?.questions.find((q) => q.key === 'demand_amount')
+    expect(cheque?.required).toBe(true)
+    expect(cheque?.requiredInNewDraftsOnly).toBe(true)
+    expect(demand?.required).not.toBe(true)
+    expect(questionRequired(cheque!, { paperLayout: 2 })).toBe(true)
+    expect(questionRequired(cheque!, {})).toBe(false)
+  })
+
+  it('stops a new notice with an empty cheque box once, naming the amount of the cheque, and leaves the amount check empty', () => {
+    const both = gate(newNotice({}))
+    expect(both.items.find((one) => one.id === 'required_answer_missing')).toEqual({
+      id: 'required_answer_missing', status: 'block', detail: ['The amount of the cheque'] })
+    expect(both.blockedBy).toContain('required_answer_missing')
+    expect(both.items.find((one) => one.id === 'cheque_demand_amount')).toEqual({
+      id: 'cheque_demand_amount', status: 'empty', detail: ['cheque_compare'] })
+    expect(both.blockedBy).not.toContain('cheque_demand_amount')
+  })
+
+  it('stops a new notice that types only the demanded amount the same one way', () => {
+    const demandedOnly = gate(newNotice({ demand_amount: '1,25,000' }, BODY))
+    expect(demandedOnly.items.find((one) => one.id === 'required_answer_missing')).toEqual({
+      id: 'required_answer_missing', status: 'block', detail: ['The amount of the cheque'] })
+    expect(demandedOnly.blockedBy).toContain('required_answer_missing')
+    expect(demandedOnly.items.find((one) => one.id === 'cheque_demand_amount')).toEqual({
+      id: 'cheque_demand_amount', status: 'empty', detail: ['cheque_compare'] })
+    expect(demandedOnly.blockedBy).not.toContain('cheque_demand_amount')
+  })
+
+  it('waits for the advocate when the cheque amount is typed, the demand box is empty and the demand carries the same figure', () => {
+    const typed = gate(newNotice({ cheque_amount: '1,25,000' }, BODY))
+    expect(typed.items.find((one) => one.id === 'cheque_demand_amount')).toEqual({
+      id: 'cheque_demand_amount', status: 'block', detail: ['cheque_compare', '1,25,000'] })
+    expect(typed.items.find((one) => one.id === 'required_answer_missing')?.status).toBe('pass')
+    expect(typed.blockedBy).not.toContain('required_answer_missing')
+  })
 
   it('passes when the single marked figure in the demand equals the cheque amount', () => {
     expect(gate(notice({ cheque_amount: '1,25,000', demand_amount: '125000' }, BODY))

@@ -100,7 +100,7 @@ const sendSection = async (page: Page): Promise<void> => {
   const editSections = page.getByRole('button', { name: 'Edit sections' });
   if (await editSections.isVisible()) await editSections.click();
   await page.getByRole('button', { name: 'Draft this section', disabled: false }).first().click();
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).first().click();
 };
 
 test('a timed out drafting call is told in words, and nothing repeats on its own at 375 px', async ({ page }) => {
@@ -126,7 +126,7 @@ test('a timed out drafting call is told in words, and nothing repeats on its own
 
   // Try again makes the preview again. The call itself still waits for Confirm and send.
   await notice.getByRole('button', { name: 'Try again' }).click();
-  await expect(page.getByRole('button', { name: 'Confirm and send' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Confirm and send' }).first()).toBeVisible();
   expect(relay.modelCalls()).toBe(1);
 
   // No sideways scroll on a phone width.

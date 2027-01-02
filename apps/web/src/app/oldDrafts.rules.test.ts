@@ -1,4 +1,4 @@
-// An old draft (no paperLayout 2) keeps the live 1.57.1 rule, a new draft keeps the 1.58.0 rule. This file walks
+// An old draft (no paperLayout 2) keeps the live 1.57.1 rule, a new draft names the emptied deponent. This file walks
 // every paper in both languages: the affidavit opening and the gate's deponent detail side by side, the gate status
 // of a blank cause title, and the Filed under request row of both notices. Invented data only.
 import { describe, expect, it } from 'vitest';
@@ -6,7 +6,7 @@ import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
 import { buildCaseDocument } from '@arzi/core/buildDocument';
 import { buildIndexPlan } from '@arzi/core/indexPlan';
 import { resolveExportRefs } from '@arzi/core/exportRefs';
-import { BLANK_DETAIL, buildPart, printedDeponentFor } from '@arzi/core/parts';
+import { BLANK_DETAIL, buildPart } from '@arzi/core/parts';
 import { exportGate } from '@arzi/core/exportGate';
 import { neededCaseDetailsFor } from '@arzi/core/neededCaseDetails';
 import { paragraphLabels } from '@arzi/core/paragraphLabels';
@@ -66,7 +66,7 @@ const gateOf = (m: MatterBodyV1, d: DocTypeDefinition) => exportGate({
 } as unknown as Parameters<typeof exportGate>[0]);
 const detailItem = (g: ReturnType<typeof exportGate>) => g.items.find((item) => item.id === 'details_missing');
 
-describe('every paper in both languages: old layout keeps the live rule, new layout keeps 1.58.0', () => {
+describe('every paper in both languages: old layout keeps the live rule, new layout names the emptied deponent', () => {
   it('walks all 23 papers', () => {
     expect(ALL_DEFINITIONS.length).toBe(23);
   });
@@ -92,16 +92,13 @@ describe('every paper in both languages: old layout keeps the live rule, new lay
           expect(oldOpening, 'old opening names no party').not.toContain(RESPONDENT);
         }
 
-        // New layout: the register's deponent fills the opening and is not named as missing.
+        // New layout: the register's deponent fills the opening, and an emptied deponent detail is still named.
         const registerName = deponentOnRegisterFor(newM, d)?.name ?? null;
         if (newOpening !== undefined) {
           expect(newOpening, 'new opening prints the register deponent').toContain(`I, ${registerName ?? BLANK_DETAIL},`);
         }
-        const fillsNew = printedDeponentFor(newM, {} as never, d.id) !== BLANK_DETAIL;
-        // The stay vacation application keeps asking for its deponent even though its sole applicant signs it.
-        const newNamesDeponent = neededNew && (d.id === 'stay' || !fillsNew);
         expect(newGate?.detail?.includes('deponent') ?? false, 'new gate deponent detail')
-          .toBe(newNamesDeponent);
+          .toBe(neededNew);
         expect(oldOpening !== undefined).toBe(newOpening !== undefined);
       });
     }

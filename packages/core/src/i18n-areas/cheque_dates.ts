@@ -41,7 +41,7 @@ export const chequeDatesWords: UiCatalogue = {
   // translator: check
   'cheque.problem.not_a_date': { en: 'Check {field}: this is not a real date.', hi: '{field} की जाँच करें: यह सही तिथि नहीं है।' },
   // translator: check
-  'cheque.problem.after_today': { en: 'Check {field}: it is after today.', hi: '{field} की जाँच करें: यह आज के बाद की तिथि है।' },
+  'cheque.problem.after_today': { en: 'Check {field}: it is after today, so the later dates can\'t be worked out yet.', hi: '{field} की जाँच करें: यह आज के बाद की तिथि है, इसलिए आगे की तिथियाँ अभी नहीं निकाली जा सकतीं।' },
   // translator: check
   'cheque.problem.before_earlier_step': { en: 'Check {field}: it is before {than}.', hi: '{field} की जाँच करें: यह {than} से पहले की तिथि है।' },
   // translator: check

@@ -1,3 +1,4 @@
+import { withChequeDemandConfirmed } from './chequeSum'
 import { describe, expect, it } from 'vitest'
 import { exportGate } from './exportGate'
 import { ALL_DEFINITIONS } from './doctypes'
@@ -231,6 +232,73 @@ describe('exportGate', () => {
     expect(g.canExport).toBe(true)
   })
 
+  it('warns (no stop) with a question when a plain no is typed and no choice is stored', () => {
+    const g = exportGate(input({ matter: { ...matter(requiredSections()), paperLayout: 2, interview: [{ key: 'earlier_proceedings',
+      answer: 'No', notApplicable: false, answeredAt: AT }] } }))
+    const earlier = g.items.find((one) => (one.id as string) === 'earlier_petition')
+    expect(earlier?.status).toBe('warn')
+    expect(earlier?.detail).toEqual(['question'])
+    expect(g.canExport).toBe(true)
+  })
+
+  it('stops when none_filed is stored against a recorded earlier case, and passes once the case is removed', () => {
+    const stopped = exportGate(input({ matter: { ...matter(requiredSections()), paperLayout: 2,
+      caseDetails: { earlierPetition: 'none_filed' }, earlierProceedingRefs: ['Invented case one'] } }))
+    const earlier = stopped.items.find((one) => (one.id as string) === 'earlier_petition')
+    expect(earlier?.status).toBe('block')
+    expect(earlier?.detail).toEqual(['conflict_none_record'])
+    expect(stopped.canExport).toBe(false)
+    const released = exportGate(input({ matter: { ...matter(requiredSections()), paperLayout: 2,
+      caseDetails: { earlierPetition: 'none_filed' } } }))
+    const again = released.items.find((one) => (one.id as string) === 'earlier_petition')
+    expect(again?.status).toBe('pass')
+    expect(released.blockedBy).not.toContain('earlier_petition')
+  })
+
+  it('stops when none_filed is stored against a written answer that names an earlier petition', () => {
+    const g = exportGate(input({ matter: { ...matter(requiredSections()), paperLayout: 2,
+      caseDetails: { earlierPetition: 'none_filed' },
+      interview: [{ key: 'earlier_proceedings', answer: 'Invented W.P. No. 12 of 2020 was dismissed', notApplicable: false, answeredAt: AT }] } }))
+    const earlier = g.items.find((one) => (one.id as string) === 'earlier_petition')
+    expect(earlier?.status).toBe('block')
+    expect(earlier?.detail).toEqual(['conflict_none'])
+    expect(g.canExport).toBe(false)
+  })
+
+  it.each(['No', 'None', 'नहीं'])('stops when filed is stored and the Brief answer is %s, with or without a recorded case', (typed) => {
+    const filed = { ...matter(requiredSections()), paperLayout: 2, caseDetails: { earlierPetition: 'filed' as const },
+      interview: [{ key: 'earlier_proceedings' as const, answer: typed, notApplicable: false, answeredAt: AT }] }
+    const of = (m: MatterBodyV1) => exportGate(input({ matter: m })).items.find((one) => (one.id as string) === 'earlier_petition')
+    expect(of(filed)).toMatchObject({ status: 'block', detail: ['conflict_filed_no'] })
+    // Recording the case alone leaves the typed no standing against it: the no would vanish without a word.
+    const recorded = { ...filed, earlierProceedingRefs: ['Invented case one'] }
+    expect(of(recorded)).toMatchObject({ status: 'block', detail: ['conflict_filed_no'] })
+    // Either correction releases it: the answer is cleared or names the case, or the choice becomes none filed.
+    expect(of({ ...recorded, interview: [] })?.status).toBe('pass')
+    expect(of({ ...recorded, interview: [{ ...filed.interview[0]!, answer: 'Invented case one was dismissed' }] })?.status).toBe('pass')
+    expect(of({ ...filed, caseDetails: { earlierPetition: 'none_filed' } })?.status).toBe('pass')
+    // An old draft keeps the list of checks it had.
+    const { paperLayout: _layout, ...old } = filed
+    expect(of(old)).toBeUndefined()
+  })
+
+  it('names the Brief answer first when none_filed disagrees with both the answer and a recorded earlier case', () => {
+    const g = exportGate(input({ matter: { ...matter(requiredSections()), paperLayout: 2,
+      caseDetails: { earlierPetition: 'none_filed' }, earlierProceedingRefs: ['Invented case one'],
+      interview: [{ key: 'earlier_proceedings', answer: 'Invented W.P. No. 12 of 2020 was dismissed', notApplicable: false, answeredAt: AT }] } }))
+    const earlier = g.items.find((one) => (one.id as string) === 'earlier_petition')
+    expect(earlier?.status).toBe('block')
+    expect(earlier?.detail).toEqual(['conflict_none'])
+  })
+
+  it('names the recorded earlier case when none_filed disagrees with the case details alone', () => {
+    const g = exportGate(input({ matter: { ...matter(requiredSections()), paperLayout: 2,
+      caseDetails: { earlierPetition: 'none_filed' }, earlierProceedingRefs: ['Invented case one'] } }))
+    const earlier = g.items.find((one) => (one.id as string) === 'earlier_petition')
+    expect(earlier?.status).toBe('block')
+    expect(earlier?.detail).toEqual(['conflict_none_record'])
+  })
+
   it('warns about an unanswered earlier petition choice when an earlier case is recorded', () => {
     const g = exportGate(input({ matter: { ...matter(requiredSections()), paperLayout: 2, earlierProceedingRefs: ['Invented case one'] } }))
     const earlier = g.items.find((one) => (one.id as string) === 'earlier_petition')
@@ -271,7 +339,7 @@ describe('exportGate', () => {
     expect(item(g, 'details_missing')?.detail).toEqual(['court', 'bench', 'case number', 'advocate name',
       'advocate enrolment', 'counsel for', 'deponent', 'place', 'date'])
     expect(g.canExport).toBe(false)
-    expect(g.blockedBy).toEqual(['details_missing'])
+    expect(g.blockedBy).toEqual(['details_missing', 'sections_missing'])
   })
 
   // A detail that holds nothing but a mark which prints nothing is a blank line on the page, so it is named too.
@@ -1175,7 +1243,7 @@ describe('exportGate: the dates the document type asks for', () => {
   it('names the labels of the entered dates the printed text does not hold, and never blocks', () => {
     // Every required fact date is filled so the only question here is the dates the text does not hold; the notice
     // date prints in the fixed Dated line at the head, so only the cheque and the return memo dates are named.
-    const g = gateFor(notice({ dateValues: { cheque_date: '2026-10-13', return_memo_date: '2026-10-20', notice_date: '2026-12-01' } }))
+    const g = gateFor(withChequeDemandConfirmed(notice({ dateValues: { cheque_date: '2026-10-13', return_memo_date: '2026-10-20', notice_date: '2026-12-01' } }), true))
     expect(item(g, 'dates_not_printed')).toEqual({ id: 'dates_not_printed', status: 'warn',
       detail: ['Date on the cheque', "Date of the bank's return memo"] })
     expect(g.blockedBy).toEqual([])

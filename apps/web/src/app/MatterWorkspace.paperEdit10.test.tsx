@@ -190,7 +190,7 @@ describe('Review 10, item 2: a redraft asks about that section\'s unsaved paragr
     expect(region('Grounds').queryByRole('textbox', { name: 'Paragraph text' })).toBeNull();
     expect(boxIn('Facts').value).toBe('My own facts.');
     await screen.findByRole('region', { name: 'What will be sent' });
-    await press(screen.getByRole('button', { name: 'Confirm and send' }));
+    await press(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
     await waitFor(() => expect(region('Grounds').getByText(MODEL_TEXT)).toBeTruthy());
     expect(modelCalls).toHaveLength(1);
     // The redraft replaced the ids and dropped the Undo of the save; the saved words are in the earlier revision.
@@ -207,7 +207,7 @@ describe('Review 10, item 2: a redraft asks about that section\'s unsaved paragr
     await press(screen.getByRole('button', { name: 'Discard changes' }));
     expect(region('Grounds').queryByRole('textbox', { name: 'Paragraph text' })).toBeNull();
     await screen.findByRole('region', { name: 'What will be sent' });
-    await press(screen.getByRole('button', { name: 'Confirm and send' }));
+    await press(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
     await waitFor(() => expect(region('Grounds').getByText(MODEL_TEXT)).toBeTruthy());
     await press(region('Grounds').getByRole('button', { name: 'Earlier versions' }));
     fireEvent.change(region('Grounds').getByLabelText('Revision'), { target: { value: '1' } });
@@ -276,7 +276,7 @@ describe('Review 10, item 6: focus and the open editors', () => {
     await press(region('Grounds').getByRole('button', { name: 'Redraft' }));
     // No words: nothing to ask.
     await screen.findByRole('region', { name: 'What will be sent' });
-    await press(screen.getByRole('button', { name: 'Confirm and send' }));
+    await press(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
     await waitFor(() => expect(region('Grounds').getByText(MODEL_TEXT)).toBeTruthy());
     // Back to the earlier revision, which holds p1 again: no editor springs open.
     await press(region('Grounds').getByRole('button', { name: 'Earlier versions' }));

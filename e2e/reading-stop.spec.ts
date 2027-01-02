@@ -144,7 +144,7 @@ test('a long reading asks first, stops at a limit, keeps its parts and goes on a
   });
   await page.getByRole('button', { name: 'Summary' }).click();
   await page.getByRole('button', { name: 'See what will be sent' }).click();
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).first().click();
 
   // More than 50 pages: the cost notice asks first; Choose another sends nothing.
   const dialog = page.getByRole('dialog');
@@ -156,7 +156,7 @@ test('a long reading asks first, stops at a limit, keeps its parts and goes on a
   expect(sent.filter((s) => s.path === '/v1/reading')).toHaveLength(0);
 
   // Confirm again and accept: the reading starts, part 1 answers and part 2 is refused by a limit with a time.
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).first().click();
   const again = page.getByRole('dialog');
   await expect(again).toBeVisible();
   await again.getByRole('button', { name: 'Read the document' }).click();

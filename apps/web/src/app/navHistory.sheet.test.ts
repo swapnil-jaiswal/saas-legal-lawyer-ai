@@ -4,7 +4,7 @@
 // while the browser is still on a sheet's entry takes that entry over, one step after the page behind it.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { isSheetEntry, pushSheetEntry, sheetBackPending, useNavHistory, type NavPlace } from './navHistory';
+import { isSheetEntry, pushSheetEntry, sheetBackPending, useNavHistory, whenSheetClosed, type NavPlace } from './navHistory';
 
 const VIEWS = ['due', 'drafts', 'backup', 'settings', 'credits'] as const;
 const TABS = ['entry', 'preview', 'sections', 'questions', 'authorities', 'export'] as const;
@@ -159,5 +159,33 @@ describe('a sheet entry beside useNavHistory', () => {
     await goBack();
     expect(onPlace).not.toHaveBeenCalled();
     expect(window.location.hash).toBe('#/draft/draft_A1/entry');
+  });
+
+  it('work asked for once a closed sheet is gone runs only after its step back has landed, and at once when none is due', async () => {
+    const ranNow = vi.fn();
+    whenSheetClosed(ranNow);
+    expect(ranNow).toHaveBeenCalledTimes(1);
+
+    const { onPlace } = mountOnEntry();
+    const release = pushSheetEntry(vi.fn());
+    const ran: Array<{ sheetEntry: boolean; pending: boolean }> = [];
+    release();
+    // The step back waits its turn; work asked for now waits for it to land.
+    whenSheetClosed(() => { ran.push({ sheetEntry: isSheetEntry(window.history.state), pending: sheetBackPending() }); });
+    expect(ran).toEqual([]);
+    await waitFor(() => expect(isSheetEntry(window.history.state)).toBe(false));
+    await waitFor(() => expect(ran).toHaveLength(1));
+    expect(ran).toEqual([{ sheetEntry: false, pending: false }]);
+    expect(onPlace).not.toHaveBeenCalled();
+  });
+
+  it('work asked for once a closed sheet is gone runs at once when an address write took the entry over', () => {
+    const { rerender } = mountOnEntry();
+    const release = pushSheetEntry(vi.fn());
+    release();
+    rerender({ place: PLACE_SECTIONS });
+    const ran = vi.fn();
+    whenSheetClosed(ran);
+    expect(ran).toHaveBeenCalledTimes(1);
   });
 });

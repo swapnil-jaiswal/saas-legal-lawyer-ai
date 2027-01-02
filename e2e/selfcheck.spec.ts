@@ -16,10 +16,13 @@
 // packages/core/src/i18n-areas/s2cite.ts.
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
+import { translate } from '../packages/core/src/i18n';
 import {
-  BARE_FACTS, NAME_A, NAME_B, PASSAGE, docMeta, expectNoHorizontalScroll, expectNoNameSent, modelAnswer,
+  BARE_FACTS, NAME_A, NAME_B, PASSAGE, docMeta, expectNoHorizontalScroll, expectNoNameSent, modelAnswer, fillRequiredSections,
   ikAnswer, openNewDraft, openStep, openTab, readDocxPart, selectInJudgment, signIn, wordText, type Sent,
 } from './fixtures/flow';
+
+const en = (key: string, params?: Record<string, string | number>): string => translate('en', key, params);
 
 const EMAIL = ['advocate', 'example.com'].join('@');
 const ACCOUNT_SUB = ['sub', 's2', 'fin', '0001'].join('-');
@@ -151,7 +154,7 @@ const enterMatter = async (page: Page, width: number) => {
   await page.getByRole('button', { name: 'Check what will be sent' }).click();
   const sheet = page.getByRole('dialog');
   await expect(sheet.getByRole('heading', { name: 'This is what will be sent' })).toBeVisible();
-  await sheet.getByRole('button', { name: 'Confirm and send' }).click();
+  await sheet.getByRole('button', { name: 'Confirm and send' }).first().click();
   await expect(sheet).toBeHidden();
   await openTab(page, 'Entry');
   await openStep(page, 'Check facts and dates');
@@ -186,10 +189,17 @@ const draftFacts = async (page: Page) => {
   const editSections = page.getByRole('button', { name: 'Edit sections' });
   if (await editSections.isVisible()) await editSections.click();
   const card = page.getByRole('region', { name: 'Facts', exact: true });
+  // Facts is the context of sworn sections, so its paragraph carries a basis; the advocate chooses it in the card.
+  const bases = card.getByLabel(en('polish_paper.basis_of_verification'), { exact: true });
+  for (const one of await bases.all()) await one.selectOption({ label: en('sections.basis.records') });
   await card.getByRole('button', { name: 'Draft this section' }).click();
-  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).first().click();
   // The card shows the real names again; the paragraph the model wrote cites the marked passage.
   await expect(card).toContainText(NAME_A);
+  // The drafted paragraph starts with no basis; the advocate chooses one for it in the card.
+  for (const one of await card.getByLabel(en('polish_paper.basis_of_verification'), { exact: true }).all()) {
+    await one.selectOption({ label: en('sections.basis.records') });
+  }
 };
 
 /** The section's text moves on: a revision of the same section, through the same card. */
@@ -247,12 +257,15 @@ for (const width of [375, 1280]) {
     await signIn(page);
     await openNewDraft(page, `Invented self check writ ${width}`);
     await enterMatter(page, width);
+    // A new draft stops while a required section is empty; give the required sections text now, before any passage
+    // is read, because this fixture reloads the page (which drops the session's read passages) and Facts is left
+    // empty for the draft below. The drafted Facts is the paper's open point; blank case details do not keep it open.
+    await fillRequiredSections(page, `Invented self check writ ${width}`, { leaveEmpty: ['facts'] });
     await addAuthority(page, width);
     await draftFacts(page);
 
     // The Indian Kanoon service is down now: a service error is never a finding, so only the advocate's own check
-    // can open this file. The download is stopped before any check: the blocked block stands open at the top of
-    // Check and download and its blocker list names the status word.
+    // can open this file.
     world.ik('down');
     await openTab(page, 'Export');
     await expect(page.getByRole('list', { name: 'To fix before Download' })).toContainText('Blocked');

@@ -89,7 +89,7 @@ describe('the oldest version, chosen again and edited by hand', () => {
     await press(card().getByRole('button', { name: 'Save' }));
     await press(card().getByRole('button', { name: /^Draft this section / }));
     await press(screen.getByRole('button', { name: 'Go ahead' }));
-    await press(screen.getByRole('button', { name: 'Confirm and send' }));
+    await press(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
     await wait(1200);
 
     const texts = stored().revisions.map((revision) => revision.paragraphs[0]?.text);

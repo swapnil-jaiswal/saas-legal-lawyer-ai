@@ -381,17 +381,19 @@ describe('New paper from this case: wiring', () => {
     const { rows, fetch } = renderApp([record({ id: 'd1', title: 'Invented source case' }, sourceBody() as unknown as Record<string, unknown>)]);
     await openFirstDraft();
     const dialog = await openNewPaperForm();
-    // Facts are ticked at the start, so nothing is ticked here.
-    expect(within(dialog).getByLabelText('Facts (1)')).toBeChecked();
+    fireEvent.click(within(dialog).getByLabelText('Facts (1)'));
     confirmRoles();
     fireEvent.click(createButton());
     await waitFor(() => expect(rows.size).toBe(2));
     await settle(50);
 
-    // The carried fact arrives confirmed, marked from the earlier paper: it was confirmed in that paper and is not
-    // put to the advocate to confirm again.
+    // The carried fact arrives proposed, marked from the earlier paper; the advocate confirms it again here.
     const carried = (rows.get('new-1')?.body as MatterBodyV1).facts[0];
-    expect(carried).toMatchObject({ id: 'f1', status: 'confirmed', carriedFrom: 'earlier_paper' });
+    expect(carried).toMatchObject({ id: 'f1', status: 'proposed', carriedFrom: 'earlier_paper' });
+    // The draft opens with its first unconfirmed fact marked, and the marked row's button says "Confirm this fact". The
+    // mark is set just after the row is first drawn, so waiting for the plain "Confirm" passes only if it looks first.
+    // Found by its words: a search by role walks the whole page each time and can use up the wait on a slow computer.
+    fireEvent.click(await screen.findByText('Confirm this fact', { selector: 'button' }));
     await settle(50);
 
     // The new draft opens; go to its Draft tab and draft its first section through the real preview and send.
@@ -399,7 +401,7 @@ describe('New paper from this case: wiring', () => {
     await settle(20);
     fireEvent.click(screen.getAllByRole('button', { name: /^Draft this section / })[0]!);
     await screen.findByRole('region', { name: 'What will be sent' });
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Confirm and send' })[0]!);
     await vi.waitFor(() => expect(fetch.calls.filter((call) => call.url.endsWith('/v1/model'))).toHaveLength(1), { timeout: 5000 });
     await settle(40); // a second, late send must still be counted
     const sent = fetch.calls.filter((call) => call.url.endsWith('/v1/model'));

@@ -23,6 +23,11 @@
 // choices "Try again" and "Close without saving the last change".
 // Judgment text lives only in this workspace's memory cache, never in the matter, the store or a backup.
 import { UiLangProvider, showInLang, useMessage, useT, useUiLang } from '../i18n/language';
+import { noticeOpeningChoices, withNoticeOpeningChoice, NOTICE_OPENING_PARTS } from '@arzi/core/noticeParties';
+import type { NoticeOpeningPart } from '@arzi/core/noticeParties';
+import { partyRowPersonsQuestion, withPartyRowChoice } from '@arzi/core/partyRowPersons';
+import { readHindiLinesSetting } from './hindiLinesSetting';
+import { chequeAmountShown, chequeDemandCheck, chequeDemandConfirmed, withChequeDemandConfirmed } from '@arzi/core/chequeSum';
 import { indiaDateText } from '../i18n/indiaDate';
 // N5: a failed relay call, in the advocate's words, with Try again only where a press can help.
 import { RelayFaultNotice } from '../ui/RelayFaultNotice';
@@ -50,11 +55,12 @@ import { byRegisterOrder, printedChronology, printedRolesFor, sectionsOf, unconf
 import { isNewPaperLayout } from '@arzi/core/paperLayout';
 import { printsDeponentParticulars } from '@arzi/core/deponentParticulars';
 import type { ContradictionCoverage } from '../features/sections/SectionsScreen';
+import type { SectionNotice } from '../features/sections/SectionCard';
 import { formatNumber, resolveCrossRefLabels } from '@arzi/core/numbering';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
 import { catalogueOf } from '@arzi/core/doctypeRegistry';
 import { definitionFor, sectionAsksBasis, verificationRefIdsFor } from '@arzi/core/buildDocument';
-import { deponentEntry, deponentOnRegister } from '@arzi/core/filingChoices';
+import { deponentEntry, deponentOnRegister, earlierPetitionPlainNoAnswer, earlierPetitionQuestion } from '@arzi/core/filingChoices';
 import { hasVisibleText } from '@arzi/core/visibleText';
 import type { DocTypeDefinition, DocTypeId } from '@arzi/core/doctype';
 import { dateFieldsView } from '@arzi/core/dateFields';
@@ -3742,9 +3748,31 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // The rejoinder affidavit's own lines on its cards: a counter paragraph a confirmed fact answers that the draft
   // leaves unanswered, a preliminary section with nothing to answer, and every paragraph the checks left out, with
   // the reason and a way to draft the section again.
-  const sectionNoticesOf = (sectionId: string): { text: string; draftAgain?: boolean }[] => {
-    if (matter.docTypeId !== 'writ_rejoinder_affidavit') return [];
-    const notices: { text: string; draftAgain?: boolean }[] = [];
+  const sectionNoticesOf = (sectionId: string): SectionNotice[] => {
+    const notices: SectionNotice[] = [];
+    // The question under the notice text: one choice per part found in the typed opening, none where nothing is found.
+    if (sectionId === 'notice_body' && definition?.family === 'notice' && isNewPaperLayout(matter)) {
+      const choices = noticeOpeningChoices(matter);
+      if (choices.length > 0) {
+        const partWord = (part: NoticeOpeningPart): string => t(`sections.notice_opening.part.${part}`);
+        notices.push({
+          text: t('sections.notice_opening.question', { parts: choices.map((one) => partWord(one.part)).join(', ') }),
+          choices: choices.map((one) => ({ part: one.part, label: partWord(one.part),
+            keepLabel: t('sections.notice_opening.keep'), printLabel: t('sections.notice_opening.print'),
+            choice: one.choice })),
+        });
+      }
+    }
+    // Every new cheque notice: the advocate compares the demand with the cheque amount here, beside the notice text.
+    const demandCheck = sectionId === 'notice_body' ? chequeDemandCheck(matter) : null;
+    if (demandCheck !== null) {
+      notices.push({
+        text: [...(demandCheck.other === null ? [] : [t('export_panel.message.cheque_demand_other', { cheque: demandCheck.cheque, other: demandCheck.other })]),
+          t('sections.cheque_sum.question', { cheque: chequeAmountShown(demandCheck, uiLang) })].join(' '),
+        tick: { part: 'cheque_sum', label: t('sections.cheque_sum.yes'), checked: chequeDemandConfirmed(matter, demandCheck) },
+      });
+    }
+    if (matter.docTypeId !== 'writ_rejoinder_affidavit') return notices;
     if (sectionId === 'rejoinder_para_wise') {
       for (const n of unansweredCounterParas(matter)) {
         notices.push({ text: t('sections.counter_para_unanswered', { n }), draftAgain: true });
@@ -3767,6 +3795,16 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     }
     return notices;
   };
+  // One choice under the notice text: stored per part, the typed text itself is never changed.
+  const onNoticeChoice = useCallback((part: string, choice: 'keep' | 'print'): void => {
+    if (part === 'cheque_sum') {
+      autosave.editWith((current) => withChequeDemandConfirmed(current, choice === 'print'));
+      return;
+    }
+    const known = NOTICE_OPENING_PARTS.find((one) => one === part);
+    if (known === undefined) return;
+    autosave.editWith((current) => withNoticeOpeningChoice(current, known, choice));
+  }, [autosave]);
   // A line that belongs to the Sections cards ("The section was drafted...") stands only in Draft: never on the
   // Questions panel, on Brief, on Authorities or on Check.
   const statusHidden = drafting.statusSurface === 'sections'
@@ -4037,6 +4075,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
       content: <PartyRegister parties={[...realParties(matter.parties)]} onChange={writeRegister} paper={docType}
         newDraft={isNewPaperLayout(matter)}
         printsDeponentParticulars={printsDeponentParticulars(matter, docType, exporter.template)}
+        rowPersonsQuestion={partyRowPersonsQuestion(matter, {
+          printsEarlierStatement: isNewPaperLayout(matter) && definition !== null
+            && definition.layout.some((slot) => slot.kind === 'earlier_proceedings')
+            && exporter.template?.parts.noEarlierPetition !== undefined,
+          hindiLines: readHindiLinesSetting().enabled,
+        })}
+        onRowPersons={(name, choice) => editAnswer((current) => withPartyRowChoice(current, name, choice))}
         applicationSides={hasApplicantSideLabels(matter) || initial.meta.applicationSides === 'applicant'}
         addRoleRequest={partyAddRequest}
         suggestedNames={suggestedNotInRegister} foundText={`${orderText}\n${matter.bareFacts}`} onAddNameRole={onAddName}
@@ -4058,6 +4103,16 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
             }))}
             stay={matter.stay}
             onStayChange={(stay) => editAnswer((current) => ({ ...current, stay }))}
+            earlierQuestion={earlierPetitionQuestion(matter)}
+            onEarlierPrint={() => editAnswer((current) => ({
+              ...current,
+              caseDetails: { ...(current.caseDetails ?? {}), earlierPetition: 'none_filed' },
+            }))}
+            onEarlierQuestionNo={() => editAnswer((current) => {
+              const typed = earlierPetitionPlainNoAnswer(current.interview);
+              if (typed === null) return current;
+              return { ...current, caseDetails: { ...(current.caseDetails ?? {}), earlierQuestionDismissed: typed } };
+            })}
             {...(ownAsks === null ? {} : { asks: ownAsks })}
             {...(askingPaper === null ? {} : { paper: askingPaper.id })}
           />
@@ -4092,7 +4147,13 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         <div>
           <CaseDetails docType={docType} details={matter.caseDetails ?? {}} accountKey={accountKey}
             fromMyDetails={matter.myDetailsFields} templateId={matter.templateId} paperLayout={matter.paperLayout}
-            interview={matter.interview}
+            docAnswers={matter.docAnswers}
+            onDocAnswersChange={(docAnswers) => {
+              // The pending case print choice stands beside the answers; an empty map leaves none stored.
+              const next: MatterBodyV1 = { ...matter, docAnswers };
+              if (Object.keys(docAnswers).length === 0) delete next.docAnswers;
+              edit(next);
+            }}
             onChange={(caseDetails) => {
               // A field the advocate changes stops being one that came from My details, so its note goes with it.
               const before = matter.caseDetails ?? {};
@@ -4725,6 +4786,7 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
               hasConfirmedFact={hasConfirmedFact}
               onOpenEntry={openFacts}
               sectionNotices={sectionNoticesOf}
+              onNoticeChoice={onNoticeChoice}
               focusParagraph={focusParagraph}
               onFocusUsed={onCardsFocusUsed}
               openEditors={editorPlace === 'cards' ? openEditors : NO_OPEN_EDITORS}

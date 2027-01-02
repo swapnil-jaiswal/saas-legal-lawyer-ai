@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { deponentEntry, deponentOnRegisterFor, earlierPetitionAnswerPrinted, earlierPetitionChoice, earlierPetitionStatement } from './filingChoices'
+import { deponentEntry, deponentOnRegisterFor, earlierPetitionAnswerPrinted, earlierPetitionChoice, earlierPetitionNoneConflict, earlierPetitionNoneConflictDetail, earlierPetitionNothingStated, earlierPetitionQuestion, earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices'
 import { definitionFor } from './buildDocument'
 import type { InterviewAnswer, MatterBodyV1, Party } from './matter'
 
@@ -107,10 +107,31 @@ describe('earlierPetitionStatement', () => {
 
   it.each([
     'No', 'No.', 'None', 'None filed', 'Nil', 'नहीं', 'नहीं।', 'कोई नहीं',
-  ])('reads a plain no as none_filed when the choice was not made: %j', (text) => {
+  ])('opens a question and keeps the declaration of before for a plain no typed when the choice was not made: %j', (text) => {
     const m = matter({ paperLayout: 2, interview: [{ ...answer, answer: text }] })
-    expect(earlierPetitionChoice(m)).toBe('none_filed')
+    expect(earlierPetitionChoice(m)).toBeNull()
     expect(earlierPetitionStatement(m)).toBe('none_filed')
+    expect(earlierPetitionQuestion(m)).toBe(true)
+    expect(earlierPetitionAnswerPrinted(m)).toBe(false)
+    expect(earlierPetitionNothingStated(m)).toBe(false)
+    // A recorded earlier case: nothing is declared, and the bare no does not print.
+    const recorded = { ...m, earlierProceedingRefs: ['Invented W.P. No. 9 of 2025'] }
+    expect(earlierPetitionStatement(recorded)).toBe('unset')
+    expect(earlierPetitionAnswerPrinted(recorded)).toBe(false)
+    // No to the question: nothing is declared, nothing prints, and the checks can say so.
+    const off = { ...m, caseDetails: { earlierQuestionDismissed: text } }
+    expect(earlierPetitionStatement(off)).toBe('unset')
+    expect(earlierPetitionAnswerPrinted(off)).toBe(false)
+    expect(earlierPetitionNothingStated(off)).toBe(true)
+  })
+
+  it('keeps the question away after No for the same typed answer, and brings it back when the answer changes', () => {
+    const m = matter({ paperLayout: 2, interview: [{ ...answer, answer: 'No' }],
+      caseDetails: { earlierQuestionDismissed: 'No' } })
+    expect(earlierPetitionQuestion(m)).toBe(false)
+    const changed = matter({ paperLayout: 2, interview: [{ ...answer, answer: 'None' }],
+      caseDetails: { earlierQuestionDismissed: 'No' } })
+    expect(earlierPetitionQuestion(changed)).toBe(true)
   })
 
   it('keeps a recorded earlier case and a written no answer as unset, not a conflict', () => {
@@ -161,18 +182,86 @@ describe('earlierPetitionChoice: a written answer on a new draft', () => {
   const asked = (answer: string): MatterBodyV1 => matter({ paperLayout: 2, interview: written(answer) })
 
   it.each([
-    ['No', 'none_filed'],
-    ['No.', 'none_filed'],
+    ['No', null],
+    ['No.', null],
+    ['नहीं', null],
     ['No, an earlier petition is pending', null],
     ['No — it was filed and dismissed', null],
-  ])('reads a new draft\'s written %j as %j', (answer, wanted) => {
+  ])('never reads a new draft\'s written %j as a choice: %j', (answer, wanted) => {
     expect(earlierPetitionChoice(asked(answer))).toBe(wanted)
   })
 
-  // Decision: an answer that produced the none_filed choice is not printed again as its own paragraph.
-  it('states none_filed for a new draft with a written no answer, and does not print that answer again', () => {
-    expect(earlierPetitionStatement(asked('No'))).toBe('none_filed')
-    expect(earlierPetitionAnswerPrinted(asked('No'))).toBe(false)
+  it('turns the stored none_filed choice (Yes, print it) into the declaration once, hiding the typed plain no', () => {
+    const m = matter({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' }, interview: written('No') })
+    expect(earlierPetitionStatement(m)).toBe('none_filed')
+    expect(earlierPetitionAnswerPrinted(m)).toBe(false)
+    expect(earlierPetitionQuestion(m)).toBe(false)
+    expect(earlierPetitionNoneConflict(m)).toBe(false)
+  })
+
+  it('stops a stored none_filed choice against a recorded earlier case, and releases it when the case is removed', () => {
+    const stopped = matter({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' },
+      earlierProceedingRefs: ['Invented W.P. No. 12 of 2024'] })
+    expect(earlierPetitionStatement(stopped)).toBe('conflict')
+    expect(earlierPetitionNoneConflict(stopped)).toBe(true)
+    const released = matter({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' } })
+    expect(earlierPetitionStatement(released)).toBe('none_filed')
+    expect(earlierPetitionNoneConflict(released)).toBe(false)
+    expect(earlierPetitionRefsPrinted(released)).toEqual([])
+  })
+
+  it('stops a stored none_filed choice against a written answer that says more than a plain no', () => {
+    const m = matter({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' },
+      interview: written('Invented W.P. No. 12 of 2020 was dismissed') })
+    expect(earlierPetitionStatement(m)).toBe('conflict')
+    expect(earlierPetitionNoneConflict(m)).toBe(true)
+  })
+
+  it('names the two causes of the none_filed stop apart, and the Brief answer first when both are there', () => {
+    const recorded = matter({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' },
+      earlierProceedingRefs: ['Invented W.P. No. 12 of 2024'] })
+    expect(earlierPetitionNoneConflictDetail(recorded)).toBe('conflict_none_record')
+    const fuller = matter({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' },
+      interview: written('Invented W.P. No. 12 of 2020 was dismissed') })
+    expect(earlierPetitionNoneConflictDetail(fuller)).toBe('conflict_none')
+    const both = matter({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' },
+      earlierProceedingRefs: ['Invented W.P. No. 12 of 2024'],
+      interview: written('Invented W.P. No. 12 of 2020 was dismissed') })
+    expect(earlierPetitionNoneConflictDetail(both)).toBe('conflict_none')
+    // A plain no typed beside a recorded earlier case is the recorded case alone.
+    const plainWithRecord = matter({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' },
+      earlierProceedingRefs: ['Invented W.P. No. 12 of 2024'], interview: written('No') })
+    expect(earlierPetitionNoneConflictDetail(plainWithRecord)).toBe('conflict_none_record')
+    // The other way round: filed is stored and the answer is a bare no, with or without a recorded case.
+    const filedNo = matter({ paperLayout: 2, caseDetails: { earlierPetition: 'filed' }, interview: written('No') })
+    expect(earlierPetitionNoneConflictDetail(filedNo)).toBe('conflict_filed_no')
+    expect(earlierPetitionNoneConflictDetail({ ...filedNo, earlierProceedingRefs: ['Invented W.P. No. 12 of 2024'] })).toBe('conflict_filed_no')
+    expect(earlierPetitionNoneConflictDetail({ ...filedNo, paperLayout: 1 })).toBeNull()
+    // No stop: nothing to name.
+    expect(earlierPetitionNoneConflictDetail(matter({ paperLayout: 2, caseDetails: { earlierPetition: 'none_filed' },
+      interview: written('No') }))).toBeNull()
+    expect(earlierPetitionNoneConflictDetail(matter({ paperLayout: 2 }))).toBeNull()
+  })
+
+  it('leaves filed with typed details as it was', () => {
+    const m = matter({ paperLayout: 2, caseDetails: { earlierPetition: 'filed' },
+      earlierProceedingRefs: ['Invented W.P. No. 12 of 2024'], interview: written('Invented W.P. No. 12 of 2024 was dismissed.') })
+    expect(earlierPetitionStatement(m)).toBe('filed')
+    expect(earlierPetitionAnswerPrinted(m)).toBe(true)
+    expect(earlierPetitionQuestion(m)).toBe(false)
+    expect(earlierPetitionNoneConflict(m)).toBe(false)
+  })
+
+  it('asks nothing for a typed answer with more words than a plain no', () => {
+    const m = asked('No earlier petition was not filed.')
+    expect(earlierPetitionStatement(m)).toBe('unset')
+    expect(earlierPetitionQuestion(m)).toBe(false)
+    expect(earlierPetitionAnswerPrinted(m)).toBe(true)
+  })
+
+  it('asks nothing when nothing is typed and no choice is stored', () => {
+    expect(earlierPetitionQuestion(matter({ paperLayout: 2 }))).toBe(false)
+    expect(earlierPetitionStatement(matter({ paperLayout: 2 }))).toBe('unset')
   })
 
   it('still prints a written answer that did not produce a none_filed choice', () => {

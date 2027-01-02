@@ -32,7 +32,7 @@ The rows for presenting the cheque and for sending the notice keep their own day
 
 ## When a date cannot be used
 
-A date that is not a real date is not used, and neither is a date before the step it follows. A date after today is not used for the presentation, the return memo, the bank's information or the notice received. The box says what is wrong. It says so under its own two date fields, or in a list below them for the other dates.
+A date that is not a real date is not used, and neither is a date before the step it follows. A date after today is not used for the presentation, the return memo, the bank's information or the notice received. The box says what is wrong. It says so under its own two date fields, or in a list below them for the other dates. That line says the day is after today, so the later dates cannot be worked out yet.
 
 The pay and complaint rows are held while a date cannot be used. A line above the rows says that one of the dates cannot be used. A row that needs a date you have not typed shows a line asking you to type or correct it.
 
@@ -51,6 +51,18 @@ The file has one event for each step whose day has not come. It has a second eve
 It has no event for a step already done, or for a day already past. It has no event for a pay or complaint day while the box holds that day. It has no event for the notice once a received date on or before the last day to send the notice has been typed. The event names are in English, whatever the screen language.
 
 If you correct a date later, save the file again. The box tells you to delete the old events yourself.
+
+## Compare the demand with the cheque amount
+
+A notice may be invalid if it does not demand the exact amount of the cheque. The app does not decide whether the demand is right. You compare the two.
+
+In a new draft the "Body of the notice" card shows the cheque amount in figures and words, beside the text. Read every sum that the notice demands. Then tick the one box below the line. It says that the demand asks for exactly the cheque amount, or for the balance after a part payment endorsed on the cheque. It also says that any other sum is interest or costs.
+
+The download waits for this tick. It counts only for this text and this cheque amount. If you change a word of the notice or the amount, the app asks again.
+
+If the app reads one clearly different sum in the notice, a line names it. The line stays after the tick. No such line does not mean that the demand is right.
+
+An older draft has no tick. It warns as before.
 
 ## What it never does
 

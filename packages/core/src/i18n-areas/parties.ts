@@ -22,6 +22,13 @@ export const partiesWords: UiCatalogue = {
   'parties.register.move_up': { en: 'Move up', hi: 'ऊपर ले जाएँ' },
   'parties.register.move_down': { en: 'Move down', hi: 'नीचे ले जाएँ' },
   'parties.register.remove': { en: 'Remove', hi: 'हटाएँ' },
+  // Under the only petitioner row's name when the paper prints the earlier-petition sentence and the name may hold
+  // several persons. It only asks; today's count stands preselected and no choice prints as today.
+  // translator: check
+  'parties.register.row_persons_question': { en: 'Is this one person or several?', hi: 'क्या यह एक व्यक्ति है या कई?' },
+  'parties.register.row_persons_one': { en: 'One', hi: 'एक' },
+  // translator: check
+  'parties.register.row_persons_several': { en: 'Several', hi: 'कई' },
 
   // The role a party has. The value stored in the matter stays the code's own word in either language.
   'parties.role.petitioner': { en: 'Petitioner', hi: 'याचिकाकर्ता' },
@@ -134,6 +141,12 @@ export const partiesWords: UiCatalogue = {
   'parties.case.earlier_unanswered': { en: 'Not answered yet', hi: 'अभी उत्तर नहीं दिया' },
   'parties.case.earlier_none': { en: 'No earlier petition was filed', hi: 'पहले कोई याचिका दाख़िल नहीं हुई' },
   'parties.case.earlier_filed': { en: 'An earlier petition was filed', hi: 'पहले एक याचिका दाख़िल हुई थी' },
+  'parties.case.earlier_print_question': { en: 'Print that no earlier petition was filed?', hi: 'क्या यह छापा जाए कि पहले कोई याचिका दाख़िल नहीं हुई?' }, // translator: check
+  'parties.case.earlier_print_yes': { en: 'Yes, print it', hi: 'हाँ, यह छापें' }, // translator: check
+  'parties.case.earlier_print_no': { en: 'No', hi: 'नहीं' },
+  'parties.case.pending_print_question': { en: 'Print your answer about the pending case as the case number?', hi: 'क्या लंबित मामले में दिया गया आपका उत्तर वाद संख्या के रूप में छापा जाए?' }, // translator: check
+  'parties.case.pending_print_yes': { en: 'Yes, print it', hi: 'हाँ, यह छापें' },
+  'parties.case.pending_print_no': { en: 'No, leave it blank', hi: 'नहीं, खाली छोड़ें' }, // translator: check
   'parties.register.age': { en: 'Age', hi: 'आयु' },
   'parties.register.parentage': { en: 'Parentage (for example son of ...)', hi: 'माता-पिता का नाम (जैसे पुत्र श्री ...)' },
   'parties.register.address': { en: 'Address', hi: 'पता' },

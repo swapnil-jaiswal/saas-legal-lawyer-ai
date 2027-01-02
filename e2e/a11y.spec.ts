@@ -4,7 +4,7 @@
 // no horizontal scroll at 200 per cent text on 375 px; on the export screen, tab order reaches Download after the
 // gate summary and every target is at least 44 by 44 px. The manual checklist is docs/ACCESSIBILITY.md.
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { addParty, fakeWorld, NAME_A, NAME_B, openNewDraft, openTab, showDrafts, signIn } from './fixtures/flow';
+import { addParty, fakeWorld, fillRequiredSections, NAME_A, NAME_B, openNewDraft, openTab, showDrafts, signIn } from './fixtures/flow';
 
 const WIDTHS = [375, 1280] as const;
 const WORKSPACE_TABS = ['Brief', 'Draft', 'Authorities', 'Check and download'] as const;
@@ -222,28 +222,30 @@ for (const width of WIDTHS) {
     await addParty(page, NAME_A);
     // A paper with a first and a second party is held back until both sides are named.
     await addParty(page, NAME_B, 'Respondent');
+    // A new draft stops while a required section is empty; give the required sections text, then reopen it.
+    await fillRequiredSections(page, `Invented a11y export writ ${width}`);
     await openTab(page, 'Export');
     await expect(page.getByRole('heading', { name: 'Export', exact: true })).toBeVisible();
     await openMore(page);
 
     // The shorter screen: the verdict line opens it and says its state in a word; the checks that passed are not
-    // listed. Nothing is drafted on this new draft, so open points stand and the one Download is "Download anyway".
+    // listed. The required sections hold text, so nothing blocks: the one Download is "Download Word file".
     const verdict = page.locator('.check-verdict');
-    const download = page.getByRole('button', { name: 'Download anyway', exact: true });
+    const download = page.getByRole('button', { name: 'Download Word file', exact: true });
     await expect(verdict).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Download Word file', exact: true })).toHaveCount(0);
-    await expect(download).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Download anyway', exact: true })).toHaveCount(0);
+    await expect(download).toBeEnabled();
     // The Export region is the workspace itself: the drafts list beside it holds a paper-choice radio group of its
     // own, and the tab's own panels sit inside this container.
     const panel = page.getByRole('tablist', { name: 'Workspace' }).locator('xpath=..');
     await expectNamedControls(page, 'Export', panel);
 
-    // The state is said in a word, never colour alone: the verdict line opens the screen ("Not ready. Look at these
-    // first:"), and where the shorter screen draws a check row, that row states its own state in a word in its own
-    // status element, apart from the reason text, the places listed under it and its repair link. Only rows in
-    // sight: a row inside a closed fold is not read here. On this new draft the shorter screen draws no check row
-    // (its open points stand in the "Notes before the download" list), so no visible status row is the true screen.
-    await expect(verdict).toContainText(/^Not ready/);
+    // The state is said in a word, never colour alone: the verdict line opens the screen ("Ready to download."),
+    // and where the shorter screen draws a check row, that row states its own state in a word in its own status
+    // element, apart from the reason text, the places listed under it and its repair link. Only rows in sight: a
+    // row inside a closed fold is not read here. On this new draft the shorter screen draws no check row, so no
+    // visible status row is the true screen.
+    await expect(verdict).toContainText(/^Ready to download/);
     const statuses = panel.locator('.export-check-status:visible');
     const n = await statuses.count();
     for (let i = 0; i < n; i += 1) {
@@ -254,16 +256,16 @@ for (const width of WIDTHS) {
     // Fable 2 = Astra 6: the verdict line opens the screen and comes before Download in reading and tab order.
     const summaryFirst = await page.evaluate<boolean>(`(() => {
       const verdict = document.querySelector('.check-verdict');
-      const button = Array.from(document.querySelectorAll('button')).find((b) => b.textContent.trim() === 'Download anyway');
+      const button = Array.from(document.querySelectorAll('button')).find((b) => b.textContent.trim() === 'Download Word file');
       return Boolean(verdict && button && (verdict.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING));
     })()`);
     expect(summaryFirst, 'the verdict precedes Download').toBe(true);
     await page.getByLabel('Paper size').focus();
     await expectVisibleFocus(page, 'Export: Paper size');
-    const passed = await tabUntil(page, /^Download anyway$/);
+    const passed = await tabUntil(page, /^Download Word file$/);
     // Fable 2 = Astra 6: the backup line and its Back up action come after the download.
     const backupAfter = await page.evaluate<boolean>(`(() => {
-      const button = Array.from(document.querySelectorAll('button')).find((b) => b.textContent.trim() === 'Download anyway');
+      const button = Array.from(document.querySelectorAll('button')).find((b) => b.textContent.trim() === 'Download Word file');
       const backup = Array.from(document.querySelectorAll('button')).find((b) => b.textContent.trim() === 'Back up');
       return Boolean(button && backup && (button.compareDocumentPosition(backup) & Node.DOCUMENT_POSITION_FOLLOWING));
     })()`);

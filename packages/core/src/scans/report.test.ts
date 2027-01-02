@@ -1,8 +1,10 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_OPTIONS } from './contract'
 import type { PageFacts, ScanOptions, ScanPdfFacts } from './contract'
 import { scanFileName, scanReport } from './report'
 import { translate } from '../i18n'
+import { scansWords } from '../i18n-areas/scans'
 
 const page = (dpi: number | null, hadText = false, extra: Partial<PageFacts> = {}): PageFacts => ({ dpi, hadText, ...extra })
 const facts = (pages: readonly PageFacts[], options: Partial<ScanOptions> = {}, bytes = 18_000_000): ScanPdfFacts =>
@@ -15,7 +17,7 @@ describe('the size line', () => {
     expect(line(facts([page(300)], { sizeLimitMb: 20 }), 'scans.report.size_under')).toEqual({ key: 'scans.report.size_under', params: { size: '18', limit: '20' }, met: true })
     expect(line(facts([page(300)], { sizeLimitMb: 5, colour: 'grey' }), 'scans.report.size_over')?.met).toBe(false)
     // Black and white is already the smallest, so it isn't offered as the way out.
-    expect(line(facts([page(300)], { sizeLimitMb: 5 }), 'scans.report.size_over_bw')?.met).toBe(false)
+    expect(line(facts([page(300, false, { colour: 'black_white' })], { sizeLimitMb: 5 }), 'scans.report.size_over_bw')?.met).toBe(false)
   })
   it('counts a file of exactly the limit as under it', () => {
     expect(line(facts([page(300)], { sizeLimitMb: 18 }), 'scans.report.size_under')?.met).toBe(true)
@@ -103,26 +105,64 @@ describe('the pages whose notes and form values will not be drawn', () => {
   })
 })
 
-describe('the pages that may have lost pale writing or a pale stamp', () => {
-  it('names one page, and several', () => {
-    expect(line(facts([page(300), page(300, false, { lostInk: true })]), 'scans.report.lost_page')).toEqual({ key: 'scans.report.lost_page', params: { pages: '2' }, met: false })
-    expect(line(facts([page(300, false, { lostInk: true }), page(300), page(300, false, { lostInk: true })]), 'scans.report.lost_pages')?.params).toEqual({ pages: '1, 3' })
+describe('the colour of the pages', () => {
+  it('says grey, black and white or mixed from the pages themselves', () => {
+    const keys = (pages: PageFacts[]) => scanReport(facts(pages)).map((one) => one.key).filter((key) => key.includes('colour'))
+    expect(keys([page(300), page(300, false, { colour: 'black_white' })])).toEqual(['scans.report.colour_mixed'])
+    expect(keys([page(300, false, { colour: 'grey' }), page(300, false, { colour: 'grey' })])).toEqual(['scans.report.colour_grey'])
+    expect(keys([page(300, false, { colour: 'black_white' }), page(300, false, { colour: 'black_white' })])).toEqual(['scans.report.colour_bw'])
   })
-  it('says nothing about lost pale writing when no page lost any', () => {
-    const keys = scanReport(facts([page(300)])).map((one) => one.key)
-    expect(keys.filter((key) => key.includes('lost'))).toEqual([])
+  it('warns to check faint print, stamps and signatures when any page is black and white', () => {
+    const warning = 'Check faint print, stamps and signatures before you use black and white'
+    expect(said(facts([page(300, false, { colour: 'black_white' })]))).toContain(warning)
+    expect(said(facts([page(300, false, { colour: 'grey' }), page(300, false, { colour: 'black_white' })]))).toContain(warning)
+    expect(translate('hi', 'scans.bw_warning')).toMatch(/[\u0900-\u097F]/)
+    expect(said(facts([page(300, false, { colour: 'grey' })]))).not.toContain(warning)
   })
-  it('tells the advocate in English and in Hindi to choose Grey to keep it', () => {
-    const f = facts([page(300, false, { lostInk: true })])
-    const english = translate('en', 'scans.report.lost_page', { pages: '1' })
-    const hindi = translate('hi', 'scans.report.lost_page', { pages: '1' })
-    expect(english).toContain('Grey')
-    expect(hindi).toContain('धूसर')
-    for (const one of scanReport(f)) for (const lang of ['en', 'hi'] as const) {
+  it('has English and Hindi words for each line', () => {
+    const pages = [page(300, false, { colour: 'black_white' }), page(300, false, { colour: 'grey' })]
+    for (const one of scanReport(facts(pages))) for (const lang of ['en', 'hi'] as const) {
       const words = translate(lang, one.key, one.params)
       expect(words).not.toContain(one.key)
       expect(words).not.toMatch(/[{}]/)
     }
+  })
+})
+
+describe('a file pressed lower to fit the limit', () => {
+  it('names the pages saved at lower quality, one or several', () => {
+    const one = line(facts([page(300), page(300, false, { loweredQuality: true })], { sizeLimitMb: 20 }), 'scans.report.quality_page')
+    expect(one).toEqual({ key: 'scans.report.quality_page', params: { pages: '2' }, met: false })
+    expect(line(facts([page(300, false, { loweredQuality: true }), page(300, false, { loweredQuality: true })]), 'scans.report.quality_pages')?.params).toEqual({ pages: '1-2' })
+    expect(scanReport(facts([page(300)])).some((one0) => one0.key.includes('quality'))).toBe(false)
+  })
+  it('over the limit still, the advice for black and white carries its warning, and has English and Hindi words', () => {
+    const over = facts([page(300, false, { loweredQuality: true, colour: 'grey' })], { sizeLimitMb: 5 })
+    const saidOver = line(over, 'scans.report.size_over_lowered')
+    expect(saidOver?.met).toBe(false)
+    for (const lang of ['en', 'hi'] as const) {
+      const words = translate(lang, saidOver!.key, saidOver!.params)
+      expect(words).not.toContain(saidOver!.key)
+      expect(words).not.toMatch(/[{}]/)
+    }
+    expect(translate('en', saidOver!.key, saidOver!.params)).toMatch(/black and white can lose/i)
+  })
+})
+
+describe('no kept-grey report rule is left', () => {
+  it('ignores an old keptGrey field on a page fact and names no page as kept in grey', () => {
+    const legacy = { ...page(300), keptGrey: true } as unknown as PageFacts
+    const keys = scanReport(facts([legacy])).map((one) => one.key)
+    expect(keys.some((key) => key.includes('kept_grey'))).toBe(false)
+  })
+  it('has no kept_grey report words in English or Hindi, while the one card warning line stays', () => {
+    expect(Object.keys(scansWords).filter((key) => key.startsWith('scans.report.kept_grey'))).toEqual([])
+    expect(scansWords['scans.kept_grey_warning']?.en).toBe('Check faint print, stamps and signatures before you use black and white')
+    expect(scansWords['scans.kept_grey_warning']?.hi).toBe('ब्लैक एंड व्हाइट चुनने से पहले हल्की छपाई, मुहर और हस्ताक्षर जाँच लें')
+  })
+  it('has no keptGrey field in the page facts contract', () => {
+    const source = readFileSync(new URL('./contract.ts', import.meta.url), 'utf8')
+    expect(source).not.toContain('keptGrey')
   })
 })
 
@@ -135,24 +175,4 @@ describe('the file name', () => {
   })
 })
 
-describe('the photos kept in grey', () => {
-  const kept = page(300, false, { keptGrey: true })
-  it('names one page, and several, and says why', () => {
-    expect(line(facts([page(300), page(300), kept]), 'scans.report.photo_page')).toEqual({ key: 'scans.report.photo_page', params: { pages: '3' }, met: false })
-    expect(line(facts([kept, page(300), kept]), 'scans.report.photo_pages')?.params).toEqual({ pages: '1, 3' })
-    expect(said(facts([page(300), page(300), kept])).join(' ')).toContain('Page 3 was kept in grey because it looks like a photo, or has a shadow, grain or writing on a dark patch.')
-  })
-  it('never says that all pages are black and white when some are grey', () => {
-    const keys = (pages: PageFacts[]) => scanReport(facts(pages)).map((one) => one.key).filter((key) => key.includes('colour'))
-    expect(keys([page(300), kept])).toEqual(['scans.report.colour_mixed'])
-    expect(keys([kept, kept])).toEqual(['scans.report.colour_grey'])
-    expect(keys([page(300)])).toEqual(['scans.report.colour_bw'])
-  })
-  it('has English and Hindi words for each line', () => {
-    for (const pages of [[page(300), kept], [kept, kept, page(300)]]) for (const one of scanReport(facts(pages))) for (const lang of ['en', 'hi'] as const) {
-      const words = translate(lang, one.key, one.params)
-      expect(words).not.toContain(one.key)
-      expect(words).not.toMatch(/[{}]/)
-    }
-  })
-})
+

@@ -113,5 +113,23 @@ export const vakalatnamaWords: UiCatalogue = {
     hi: 'एक छिपाया गया नाम वापस नहीं रखा गया, इसलिए उसका संकेत छप जाएगा। उस स्थान पर नाम लिखें, फिर दोबारा निर्यात करें।',
   },
   // translator: check
+  'vakalatnama.client_kind': { en: 'This client', hi: 'यह मुवक्किल' },
+  // translator: check
+  'vakalatnama.kind.adult': { en: 'Adult (signs personally)', hi: 'वयस्क (स्वयं हस्ताक्षर करेंगे)' },
+  // translator: check
+  'vakalatnama.kind.minor': { en: 'Minor or needs a guardian', hi: 'नाबालिग या अभिभावक की आवश्यकता' },
+  // translator: check
+  'vakalatnama.kind.not_answered': { en: 'Not answered', hi: 'उत्तर नहीं दिया' },
+  // translator: check
+  'vakalatnama.client_unanswered_gap': {
+    en: '{name}: say whether this client is an adult, or a minor who needs a guardian. Until then the paper prints “through __________”.',
+    hi: '{name}: बताएँ कि यह मुवक्किल वयस्क है या नाबालिग जिसे अभिभावक की आवश्यकता है। तब तक काग़ज़ पर “द्वारा __________” छपेगा।',
+  },
+  // translator: check
+  'vakalatnama.client_age_conflict_gap': {
+    en: '{name} is marked as an adult, but the age is under 18. Check which is right.',
+    hi: '{name} को वयस्क चुना गया है, पर आयु 18 वर्ष से कम है। जाँचें कि कौन सा सही है।',
+  },
+  // translator: check
   'vakalatnama.close': { en: 'Close', hi: 'बंद करें' },
 }
