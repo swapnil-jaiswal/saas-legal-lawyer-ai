@@ -363,22 +363,39 @@ const JOINED = /^[\s\u00a0-]*$/u;
 const joined = (text: string, left: Token | undefined, right: Token | undefined): boolean =>
   left !== undefined && right !== undefined && JOINED.test(text.slice(left.end, right.at));
 
-/** The places of the words the question leaves out, unless one stands beside a name that is hidden already. */
+/** The places of the words the question leaves out, unless one stands beside a name that is hidden already or directly
+ *  after a word that introduces a person ("the witness named ..."). */
 const legalPlaces = (text: string, tokens: readonly Token[], excluded: ReadonlySet<string>): Set<number> => {
   const places = new Set<number>();
   const hidden = (token: Token | undefined): boolean =>
     token !== undefined && (token.party || excluded.has(wordKey(token.raw)));
+  const introduced = (from: number, to: number): boolean => {
+    const first = tokens[from];
+    if (first === undefined) return false;
+    if (LATIN_CUE_BEFORE.test(text.slice(Math.max(0, first.at - 48), first.at))) return true;
+    const before = tokens[from - 1];
+    const after = tokens[to + 1];
+    return (before !== undefined && HI_CUES.has(before.raw.normalize('NFC')) && joined(text, before, first))
+      || (after !== undefined && after.raw.normalize('NFC') === 'नामक' && joined(text, tokens[to], after));
+  };
   const free = (from: number, to: number): boolean =>
     !(hidden(tokens[from - 1]) && joined(text, tokens[from - 1], tokens[from]))
-    && !(hidden(tokens[to + 1]) && joined(text, tokens[to], tokens[to + 1]));
+    && !(hidden(tokens[to + 1]) && joined(text, tokens[to], tokens[to + 1]))
+    && !introduced(from, to);
+  let askedUntil = -1;
   for (let i = 0; i < tokens.length; i += 1) {
     const token = tokens[i];
     if (token === undefined || !token.letter) continue;
     const title = FIXED_TITLES.find((words) => words.every((word, k) =>
       tokens[i + k]?.raw.normalize('NFC') === word && (k === 0 || joined(text, tokens[i + k - 1], tokens[i + k]))));
-    if (title !== undefined && free(i, i + title.length - 1)) title.forEach((_word, k) => places.add(i + k));
+    if (title !== undefined) {
+      const last = i + title.length - 1;
+      if (free(i, last)) title.forEach((_word, k) => places.add(i + k));
+      // A person's name in the words of a title is asked about whole, its listed words too.
+      else if (introduced(i, last)) askedUntil = Math.max(askedUntil, last);
+    }
     const counts = token.latin ? /^\p{Lu}/u.test(token.raw) : true;
-    if (counts && LEGAL_WORDS.has(wordKey(token.raw)) && free(i, i)) places.add(i);
+    if (i > askedUntil && counts && LEGAL_WORDS.has(wordKey(token.raw)) && free(i, i)) places.add(i);
   }
   return places;
 };

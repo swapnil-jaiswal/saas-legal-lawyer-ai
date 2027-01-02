@@ -58,6 +58,30 @@ describe('legal words and the question about names', () => {
   it('a listed word typed in small letters after a cue is asked about as before', () => {
     expect(asked('The notice was given to the son of title zorvan.')).toEqual(['title', 'zorvan'])
   })
+  // A word that introduces a person: the question comes as if the word or title stood on no list.
+  const LATIN_CUES = ['The witness named', 'The witness', 'A man called', 'The heir is', 'A notice to Shri', 'A notice to Smt.',
+    'A notice to Mr.', 'The son of', 'One Ramu s/o']
+  it.each(LATIN_CUES)('after "%s" a listed title or word is asked about', (cue) => {
+    expect(asked(`${cue} Nagar Nigam signed the receipt.`)).toContain('Nigam')
+    expect(asked(`${cue} Bharatiya Nyaya signed the receipt.`)).toContain('Nyaya')
+    // The whole title is asked about, except the words that live leaves out as well.
+    expect(asked(`${cue} Lok Sabha signed the receipt.`)).toEqual(expect.arrayContaining(['Lok', 'Sabha']))
+    for (const title of TITLES) expect(asked(`${cue} ${title} signed the receipt.`), title).not.toEqual([])
+    // After the full stop of "Smt." a single word counts as the start of a sentence, on a list or not.
+    if (cue.endsWith('.')) return
+    for (const word of WORDS) expect(asked(`${cue} ${word} signed the receipt.`), word).toContain(word)
+  })
+  it.each(['श्री', 'श्रीमती', 'गवाह', 'पुत्र', 'पत्नी'])('after %s a listed Hindi title or word is asked about', (cue) => {
+    expect(asked(`${cue} नगर निगम ने रसीद ली।`)).toContain('निगम')
+    for (const word of HINDI_WORDS) expect(asked(`${cue} ${word} ने रसीद ली।`), word).toContain(word)
+  })
+  it('a listed Hindi title before "नामक" is asked about', () => {
+    expect(asked('नगर निगम नामक गवाह ने रसीद ली।')).toContain('निगम')
+  })
+  it('a word that introduces a person in the sentence before changes nothing', () => {
+    expect(asked('He is the witness. Nagar Nigam passed the order.')).toEqual([])
+    expect(asked('वह गवाह है। नगर निगम ने आदेश दिया।')).toEqual([])
+  })
   it('a name beside such a word or title is still asked about', () => {
     expect(asked('Under the Constitution Zorvan appeared.')).toEqual(['Zorvan'])
     expect(asked('Under the Bharatiya Nyaya Sanhita Zorvan appeared.')).toEqual(['Zorvan'])
