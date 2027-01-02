@@ -6,13 +6,15 @@ import { useT } from '../../i18n/language';
 import { draftAllActions, getDraftAll, subscribeDraftAll } from '../../app/draftAllStore';
 import type { DraftAllItem } from '../../app/draftAllStore';
 import { CheckedTick } from '../matter/CheckedTick';
+import { SentContent } from './SentContent';
 
 const panelStyle: CSSProperties = { border: '1px solid var(--line, #ccc)', borderRadius: 8, padding: 12,
   margin: '0 0 12px', display: 'grid', gap: 8, minWidth: 0 };
 const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 8, minWidth: 0 };
 const itemStyle: CSSProperties = { display: 'grid', gap: 4, minWidth: 0 };
+// Each request in readable words, as the single section's sheet shows it, with the exact body behind its fold.
 const bodyStyle: CSSProperties = { margin: 0, padding: 8, background: 'var(--surface-2, #f5f5f5)', borderRadius: 6,
-  whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 120, overflow: 'auto', fontSize: '0.75rem' };
+  maxHeight: 320, overflow: 'auto', minWidth: 0, maxWidth: '100%' };
 const rowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' };
 const noteStyle: CSSProperties = { margin: 0, fontSize: 'var(--small-text, 13px)', color: 'var(--muted, #555)' };
 const warnListStyle: CSSProperties = { margin: 0, paddingLeft: 20, fontSize: 'var(--small-text, 13px)',
@@ -62,7 +64,7 @@ export const DraftAllPanel = () => {
           {view.items.map((item) => (
             <li key={item.sectionId} style={itemStyle} data-draft-all-item={item.sectionId}>
               <strong>{item.title}</strong>
-              <pre style={bodyStyle}>{item.json}</pre>
+              <div style={bodyStyle}><SentContent json={item.json} /></div>
               {item.note === null ? null : <p style={noteStyle}>{item.note}</p>}
               {item.check ? (
                 <>

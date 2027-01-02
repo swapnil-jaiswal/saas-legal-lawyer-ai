@@ -147,6 +147,9 @@ export interface SectionsScreenStayTitleProps {
 // shows what it is given and reports every action through a prop.
 // baseParagraphs (the paragraphs a citation sits in) is served by the workspace, which holds the
 // CiteOccurrence for each citation; this screen passes the text it is given straight through.
+// A name in a narrow row that may wrap only between its words, never letter by letter.
+const wholeWordsStyle = { flex: '0 1 auto', overflowWrap: 'normal', wordBreak: 'normal' } as const;
+
 export const SectionsScreen = ({
   catalogue,
   document,
@@ -464,9 +467,10 @@ export const SectionsScreen = ({
                       else next.add(entry.key);
                       return next;
                     })} />
-                  <span className="muted">{entry.sectionTitle}</span>
-                  {entry.label === undefined ? null : <span>{entry.label}</span>}
-                  <span title={entry.sectionTitle}>{entry.text}</span>
+                  {/* The section's name and the label break only between words; the paragraph takes the rest. */}
+                  <span className="muted" style={wholeWordsStyle}>{entry.sectionTitle}</span>
+                  {entry.label === undefined ? null : <span style={wholeWordsStyle}>{entry.label}</span>}
+                  <span title={entry.sectionTitle} style={{ flex: '1 1 0', minWidth: 0 }}>{entry.text}</span>
                   {entry.basisNotSet ? <span className="muted">{t('sections.basis_selected_not_set')}</span> : null}
                 </label>
               </li>
