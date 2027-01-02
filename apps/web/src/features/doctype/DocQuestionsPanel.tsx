@@ -6,7 +6,7 @@ import type { CSSProperties, ChangeEvent } from 'react';
 import type { DocQuestion, DocTypeDefinition } from '@arzi/core/doctype';
 import type { DocAnswerHint } from '@arzi/core/doctypeAnswerHints';
 import { CIVIL_COURTS, formatSuitCourtAnswer, parseSuitCourtAnswer, plainSuitCourtName } from '@arzi/core/civilCourts';
-import { questionRequired, docAnswerOf, docQuestionAnswerOf } from '@arzi/core/docAnswers';
+import { questionRequired, docAnswerOf, docQuestionAnswerOf, questionAskedOf } from '@arzi/core/docAnswers';
 import { hasVisibleText } from '@arzi/core/visibleText';
 import { useT, useUiLang } from '../../i18n/language';
 import { docQuestionName } from './docTypeName';
@@ -115,6 +115,7 @@ export const DocQuestionsPanel = ({ definition, answers, onChange, hints = [], n
   // Questions whose court choice is the free typed line before any text is saved for them.
   const [otherCourts, setOtherCourts] = useState<ReadonlySet<string>>(new Set());
   const questions = definition.questions.filter((question) => question.interviewKey === null
+    && questionAskedOf(question, answers, newDraft)
     && (question.hidden !== true
       || (question.showStored === true && hasStoredAnswerText(question, answers)))
     && (question.showWhen === undefined || answers[question.showWhen.question] === question.showWhen.answer));

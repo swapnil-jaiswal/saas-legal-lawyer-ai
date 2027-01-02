@@ -71,7 +71,9 @@ export type ExportGateItemId = 'citations' | 'sworn_basis' | 'revision_missing' 
 export type ExportGateStatus = 'pass' | 'warn' | 'block' | 'empty' | 'not_checked';
 export interface ExportGateItem { id: ExportGateItemId; status: ExportGateStatus; detail: readonly string[];   // detail: ids, paths or short plain labels only, never matter text
   /** The paragraph a notice wording row sends the advocate to, for the link that opens it in Draft. */
-  paragraph?: { sectionId: string; paragraphId: string } }
+  paragraph?: { sectionId: string; paragraphId: string }
+  /** dates_not_printed only: every date named stands in the table of particulars and only the paragraphs lack it. */
+  inTable?: true }
 export interface ExportGate { canExport: boolean; items: readonly ExportGateItem[]; blockedBy: readonly ExportGateItemId[] }
 // documentId: the document about to be saved; without it the gate checks the petition.
 export interface ExportGateInput { matter: M.MatterBodyV1; template: CourtTemplateV1 | null; unconfirmed: readonly string[];

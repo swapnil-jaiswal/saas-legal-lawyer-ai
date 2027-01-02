@@ -212,3 +212,11 @@ describe('the cheque amount on the screen', () => {
     expect(rupeesInHindi(0)).toBeNull()
   })
 })
+
+describe('the sign of an amount shown as typed', () => {
+  // Every line on the screen writes "Rs." before the amount, so the sign that was typed never stands twice.
+  it.each([['₹ 5,000.001', '5,000.001'], ['₹ 10000000000000', '10000000000000'], ['Rs. 10000000000000', '10000000000000'], ['10000000000000', '10000000000000']])(
+    '%s', (typed, expected) => {
+      expect(chequeDemandCheck(notice(typed, pay('Rs. 7,000')))?.cheque).toBe(expected)
+    })
+})

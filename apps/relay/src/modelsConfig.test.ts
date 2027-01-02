@@ -158,6 +158,24 @@ describe('resolveModel: refusals name the setting, never a value', () => {
     expect(setting(resolve(models, { prices: null }))).toBe('PRICES_JSON.models (MODELS_JSON.light)')
   })
 
+  it('a bad cache-write price is refused under PRICES_JSON.models like any bad price', () => {
+    for (const field of ['cacheWrite5mUsdPerMTok', 'cacheWrite1hUsdPerMTok'] as const) {
+      for (const bad of [-1, '0.5', null]) {
+        const rawPrices = { models: { ...prices.models, 'model-a-light': { ...PRICE, [field]: bad } } }
+        const s = setting(resolve(parsed(), { prices: rawPrices as unknown as ResolveInput['prices'] }))
+        expect(s).toBe('PRICES_JSON.models (MODELS_JSON.light)')
+        words(s)
+      }
+    }
+  })
+
+  it('keeps good cache-write prices on the chosen target', () => {
+    const withWrites = { models: { ...prices.models, 'model-a-light': { ...PRICE, cacheWrite5mUsdPerMTok: 3.5,
+      cacheWrite1hUsdPerMTok: 5 } } }
+    const price = target(resolve(parsed(), { prices: withWrites as unknown as ResolveInput['prices'] })).price
+    expect(price).toEqual({ inputUsdPerMTok: 2, outputUsdPerMTok: 8, cacheWrite5mUsdPerMTok: 3.5, cacheWrite1hUsdPerMTok: 5 })
+  })
+
   it('timeoutMs missing or bad is MODELS_JSON.timeoutMs', () => {
     expect(setting(resolve(parsed({ timeoutMs: undefined })))).toBe('MODELS_JSON.timeoutMs')
     expect(setting(resolve(parsed({ timeoutMs: -5 })))).toBe('MODELS_JSON.timeoutMs')
@@ -211,5 +229,41 @@ describe('resolveModel: output limits (decision 5)', () => {
     expect(setting(resolve(parsed({ light: { ...anthropicLight, maxOutputTokens: 15 } })))).toBe('MODELS_JSON.light.maxOutputTokens')
     expect(setting(resolve(parsed({ light: { ...anthropicLight, maxOutputTokens: 128_001 } })))).toBe('MODELS_JSON.light.maxOutputTokens')
     expect(setting(resolve(parsed(), { promptMaxOutputTokens: 10 }))).toBe('MODELS_JSON.light.maxOutputTokens')
+  })
+})
+
+describe('resolveModel: thinkingLevel (A3)', () => {
+  it.each(['low', 'medium', 'high'] as const)('%s on an anthropic use reaches the anthropic options', (level) => {
+    const t = target(resolve(parsed({ light: { ...anthropicLight, thinkingLevel: level } })))
+    expect(t.options).toEqual({ provider: 'anthropic', version: 'v-test', outputMode: 'json_schema',
+      messagesUrl: PROVIDER_ENDPOINTS.anthropic, thinkingLevel: level })
+  })
+
+  it('not set: the anthropic options carry no level', () => {
+    const t = target(resolve(parsed()))
+    expect(t.options).toEqual({ provider: 'anthropic', version: 'v-test', outputMode: 'json_schema',
+      messagesUrl: PROVIDER_ENDPOINTS.anthropic })
+    expect('thinkingLevel' in t.options).toBe(false)
+  })
+
+  it('a task override carries its own level', () => {
+    const models = parsed({ tasks: { reading_summary: { ...anthropicLight, thinkingLevel: 'high' } } })
+    expect(target(resolve(models, { task: 'reading_summary' })).options)
+      .toMatchObject({ provider: 'anthropic', thinkingLevel: 'high' })
+  })
+
+  it.each(['xhigh', 'max', 'none', 'MEDIUM', '', 7, null])('an anthropic use with thinkingLevel %s is refused by its name', (bad) => {
+    const s = setting(resolve(parsed({ light: { ...anthropicLight, thinkingLevel: bad } })))
+    expect(s).toBe('MODELS_JSON.light.thinkingLevel')
+    expect(notConfiguredMessage(s)).toContain('MODELS_JSON.light.thinkingLevel')
+  })
+
+  it('a task override with a bad level is refused under the task name', () => {
+    const models = parsed({ tasks: { reading_summary: { ...anthropicLight, thinkingLevel: 'max' } } })
+    expect(setting(resolve(models, { task: 'reading_summary' }))).toBe('MODELS_JSON.tasks.reading_summary.thinkingLevel')
+  })
+
+  it.each(['low', 'medium', 'high', ''])('thinkingLevel %s set for openai is refused', (level) => {
+    expect(setting(resolve(parsed({ light: { ...openaiThink, thinkingLevel: level } })))).toBe('MODELS_JSON.light.thinkingLevel')
   })
 })

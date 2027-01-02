@@ -21,4 +21,11 @@ export const design6PWords: UiCatalogue = {
     en: 'The app fills this in when the file is made.',
     hi: 'ऐप इसे फ़ाइल बनाते समय भर देता है।',
   },
+  // translator: check
+  'stagesix_paper.draft_again_ask': {
+    en: 'This section already has a draft. Draft it again? This uses AI credit.',
+    hi: 'इस भाग का मसौदा पहले से तैयार है। फिर से तैयार करें? इसमें AI क्रेडिट लगेगा।',
+  },
+  // translator: check
+  'stagesix_paper.draft_again_go': { en: 'Draft again', hi: 'फिर से तैयार करें' },
 }

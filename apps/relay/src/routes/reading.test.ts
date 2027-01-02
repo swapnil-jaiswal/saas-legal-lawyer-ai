@@ -9,6 +9,7 @@ import type { AnthropicOutcome, AuthorizeResult, ModelConfig, PromptName, Prompt
 import type { DocClaimResult, DocLedger, DocNeed } from '../signaturesReading'
 import { handleReading, type ReadingRouteDeps } from './reading'
 import { isNotTallied } from '../admin/tally'
+import { callAnthropic as realCallAnthropic } from '../upstream/anthropic'
 
 const DOC = '3f2b8c1e-5d4a-4c7b-9e1f-0a2b3c4d5e6f'
 const INPUT = 'Zorvan Quillfeather admits the notice'
@@ -71,7 +72,7 @@ describe('POST /v1/reading', () => {
     const call = vi.mocked(s.deps.callAnthropic).mock.calls[0]?.[0]
     expect(call?.system.indexOf('COMMON')).toBeLessThan(call?.system.indexOf('SUM') ?? -1)
     expect(call?.user).toContain(INPUT)
-    expect(s.docLedger.settleDoc).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 1234)
+    expect(s.docLedger.settleDoc).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 1234, undefined, { fn: 'reading.summary', model: 'model-d' })
     expect(r.json).toMatchObject({ task: 'reading_summary', requestId: 'r1', output: { points: [] }, truncated: false,
       followUps: { used: 0, limit: 15, remaining: 15 } })
   })
@@ -119,7 +120,7 @@ describe('POST /v1/reading', () => {
       const s = setup({ deps: { cost: vi.fn(() => 9000) } })
       const r = await run(s)
       expect(r.status).toBe(200)
-      expect(s.docLedger.settleDoc).toHaveBeenCalledWith(expect.anything(), 9000)
+      expect(s.docLedger.settleDoc).toHaveBeenCalledWith(expect.anything(), 9000, undefined, { fn: 'reading.summary', model: 'model-d' })
       const lines = spy.mock.calls.map((args) => String(args[0])).filter((line) => line.includes('over_reserve'))
       expect(lines).toHaveLength(1)
       expect(JSON.parse(lines[0] ?? '{}')).toEqual({ event: 'over_reserve', task: 'reading_summary',
@@ -142,7 +143,7 @@ describe('POST /v1/reading', () => {
     expect(none.docLedger.releaseDoc).toHaveBeenCalledTimes(1)
     const unknown = setup({ outcome: { ok: false, kind: 'timeout', status: null, retryable: true, billing: 'unknown' } })
     expect((await run(unknown)).status).toBe(504)
-    expect(unknown.docLedger.settleDoc).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 5000, 'failed')
+    expect(unknown.docLedger.settleDoc).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 5000, 'failed', { fn: 'reading.summary', model: 'model-d' })
   })
   it.each([
     ['not a UUID docId', body({ docId: 'Quillfeather case' })],
@@ -166,5 +167,33 @@ describe('POST /v1/reading', () => {
     expect((await run(setup(), undefined, 'GET')).status).toBe(405)
     const big = JSON.stringify(body({ pages: [{ ref: 'page', n: 1, text: 'a'.repeat(MAX_MODEL_BODY_BYTES) }] }))
     expect((await run(setup(), big)).status).toBe(413)
+  })
+})
+
+describe('A2: a schema_enforcement_failed answer on /v1/reading', () => {
+  it('one call sent, none repeated, settled as failed, the browser gets today\'s upstream_error', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      const answer = JSON.stringify({ type: 'message', role: 'assistant', model: 'model-answered-z',
+        content: [{ type: 'text', text: JSON.stringify({ points: [{ heading: 'facts', text: 'P-ANSWER-LEAK',
+          page: 1, quote: 'admits the notice' }] }) }],
+        stop_reason: 'schema_enforcement_failed', usage: { input_tokens: 100, output_tokens: 20 } })
+      const fetchImpl = vi.fn(async () => new Response(answer, { status: 200 })) as unknown as typeof fetch
+      const s = setup({ deps: { callAnthropic: realCallAnthropic, fetchImpl } })
+      const r = await run(s)
+      expect(fetchImpl).toHaveBeenCalledTimes(1)
+      expect(s.docLedger.settleDoc).toHaveBeenCalledTimes(1)
+      expect(s.docLedger.settleDoc).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 1234, 'failed', { fn: 'reading.summary', model: 'model-d', answeredModel: 'model-answered-z' })
+      expect(s.docLedger.releaseDoc).not.toHaveBeenCalled()
+      expect(r.status).toBe(502)
+      expect((r.json as { error?: { code?: string } }).error?.code).toBe('upstream_error')
+      const shown = JSON.stringify(r.json)
+      expect(shown).not.toContain('P-ANSWER-LEAK')
+      expect(shown).not.toContain('model-answered-z')
+      const logged = spy.mock.calls.map((args) => String(args[0])).join('\n')
+      expect(logged).not.toContain('model-answered-z')
+    } finally {
+      spy.mockRestore()
+    }
   })
 })

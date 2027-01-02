@@ -311,6 +311,7 @@ export const useExport = (o: ExportOptions): ExportState => {
     if (item === undefined || item.status === 'pass' || item.status === 'empty' || item.status === 'not_checked') return '';
     // A waiting import is no longer being read: the next step is the Keep or Discard button beside the text.
     if (id === 'import_pending' && importWaiting) return t('export_panel.import_waiting');
+    if (id === 'dates_not_printed' && item.inTable === true) return t('export_panel.gate.dates_in_table_only');
     // The affidavit opening blanks block this row in this hook while the core gate calls it an advisory: a blocked
     // row says the download is held and where the deponent's particulars are typed, never that a line can be written.
     // When the same row also names a Court and counsel field, the sentence names both steps; when only some of the

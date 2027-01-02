@@ -69,3 +69,82 @@ describe('callAnthropic: failed calls that may have run stay as now', () => {
     expect(thrown).toMatchObject({ kind: 'network', billing: 'unknown' })
   })
 })
+
+// A1: the whole input is input_tokens + cache_creation_input_tokens + cache_read_input_tokens; a write split into
+// 5m and 1h stays split, an unsplit write counts as 1h (the dearer, safe kind), and a reply whose split does not add
+// up, or carries a cache field that is negative, fractional or text, is not trusted (null).
+describe('callAnthropic: cache counts in a reply', () => {
+  const usageOf = async (usage: Record<string, unknown>) => {
+    const o = failed(await callAnthropic(call, deps(json(429, { ...documented(), usage }))))
+    if (o.billing !== 'usage') throw new Error('expected billing usage, got ' + o.billing)
+    return o.usage
+  }
+  const unknown = async (usage: unknown) => {
+    const o = failed(await callAnthropic(call, deps(json(429, { ...documented(), usage }))))
+    expect(o.billing).toBe('unknown')
+  }
+
+  it('no cache fields: exactly the two counts, no other key', async () => {
+    const u = await usageOf({ input_tokens: 100, output_tokens: 20 })
+    expect(u).toEqual({ inputTokens: 100, outputTokens: 20 })
+    expect(Object.keys(u).sort()).toEqual(['inputTokens', 'outputTokens'])
+  })
+
+  it('cache fields present as 0 or null: the same object, no other key', async () => {
+    const plain = await usageOf({ input_tokens: 100, output_tokens: 20 })
+    for (const extra of [
+      { cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+      { cache_read_input_tokens: 0, cache_creation_input_tokens: null },
+      { cache_read_input_tokens: null, cache_creation_input_tokens: null },
+      { cache_read_input_tokens: 0, cache_creation_input_tokens: 0, cache_creation: null },
+      { cache_read_input_tokens: 0, cache_creation_input_tokens: 0,
+        cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: null } },
+    ]) {
+      const u = await usageOf({ input_tokens: 100, output_tokens: 20, ...extra })
+      expect(u).toEqual(plain)
+      expect(Object.keys(u).sort()).toEqual(['inputTokens', 'outputTokens'])
+    }
+  })
+
+  it('input 100, read 900: whole input 1000 with 900 cached', async () => {
+    expect(await usageOf({ input_tokens: 100, output_tokens: 20, cache_read_input_tokens: 900 }))
+      .toEqual({ inputTokens: 1000, outputTokens: 20, cachedInputTokens: 900 })
+  })
+
+  it('input 100, creation 500 split 5m 300 and 1h 200: whole input 600, both kinds kept', async () => {
+    expect(await usageOf({ input_tokens: 100, output_tokens: 20, cache_creation_input_tokens: 500,
+      cache_creation: { ephemeral_5m_input_tokens: 300, ephemeral_1h_input_tokens: 200 } }))
+      .toEqual({ inputTokens: 600, outputTokens: 20, cacheWrite5mInputTokens: 300, cacheWrite1hInputTokens: 200 })
+  })
+
+  it('input 100, creation 500 with no split: all 500 counted as the 1h kind', async () => {
+    expect(await usageOf({ input_tokens: 100, output_tokens: 20, cache_creation_input_tokens: 500 }))
+      .toEqual({ inputTokens: 600, outputTokens: 20, cacheWrite1hInputTokens: 500 })
+  })
+
+  it('input 0, read 1000 is a positive usage with whole input 1000', async () => {
+    expect(await usageOf({ input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 1000 }))
+      .toEqual({ inputTokens: 1000, outputTokens: 0, cachedInputTokens: 1000 })
+  })
+
+  it('a split that does not add up to the creation count is not trusted', async () => {
+    await unknown({ input_tokens: 100, output_tokens: 20, cache_creation_input_tokens: 500,
+      cache_creation: { ephemeral_5m_input_tokens: 300, ephemeral_1h_input_tokens: 100 } })
+    await unknown({ input_tokens: 100, output_tokens: 20, cache_creation_input_tokens: 500,
+      cache_creation: { ephemeral_5m_input_tokens: 300 } })
+    await unknown({ input_tokens: 100, output_tokens: 20,
+      cache_creation: { ephemeral_5m_input_tokens: 300, ephemeral_1h_input_tokens: 200 } })
+  })
+
+  it.each([[-1], [1.5], ['900'], [true]])('a cache count of %s is not trusted', async (bad) => {
+    await unknown({ input_tokens: 100, output_tokens: 20, cache_read_input_tokens: bad })
+    await unknown({ input_tokens: 100, output_tokens: 20, cache_creation_input_tokens: bad })
+    await unknown({ input_tokens: 100, output_tokens: 20, cache_creation_input_tokens: 500,
+      cache_creation: { ephemeral_5m_input_tokens: 500, ephemeral_1h_input_tokens: bad } })
+  })
+
+  it('a cache_creation that is not an object is not trusted', async () => {
+    await unknown({ input_tokens: 100, output_tokens: 20, cache_creation_input_tokens: 500, cache_creation: '500' })
+    await unknown({ input_tokens: 100, output_tokens: 20, cache_creation_input_tokens: 500, cache_creation: [500] })
+  })
+})

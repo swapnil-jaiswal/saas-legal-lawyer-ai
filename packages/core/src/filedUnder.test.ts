@@ -79,7 +79,8 @@ describe('the filed_under question and its UNDER line', () => {
       const question = d.questions.find((q) => q.key === 'filed_under')
       // The injunction application pre-fills its provision and carries the confirmed Section 151 hint; each notice
       // pre-fills the section it is issued under and fills its answer from its type on a new draft; every
-      // application, appeal and notice marks the question required.
+      // application, appeal and notice marks the question required. The substitution application carries its
+      // approved Order XXII hint (1.61.0).
 
       expect(question, d.id).toEqual(d.id === 'injunction_application'
         ? { key: 'filed_under', label: LABEL, interviewKey: null, required: true, notAName: true,
@@ -91,6 +92,9 @@ describe('the filed_under question and its UNDER line', () => {
             defaultAnswer: d.id === 'notice_ni_138'
               ? 'Section 138 of the Negotiable Instruments Act' : 'Section 106 of the Transfer of Property Act',
             ...(d.id === 'notice_tpa_106' ? { defaultAnswerInNewDraftsOnly: true as const } : {}) }
+          : d.id === 'substitution_application'
+            ? { key: 'filed_under', label: LABEL, interviewKey: null, required: true, notAName: true,
+              guidance: 'Order XXII, Rule 3 if a plaintiff or petitioner died, Rule 4 if a defendant or respondent died; add Rule 9 to set aside the abatement and Rule 11 in an appeal' }
           : d.family === 'application'
             ? { key: 'filed_under', label: LABEL, interviewKey: null, required: true, notAName: true }
             : { key: 'filed_under', label: LABEL, interviewKey: null, required: true })

@@ -12,9 +12,9 @@ import type {
   AdminSetLimitRequest, AdminSetLimitResponse, SharedLimitName,
 } from '@arzi/core/apiAdminLimits';
 import type {
-  AdminCloseRequest, AdminCloseResponse, AdminRenewRequest, AdminRenewResponse, AdminResetCounterRequest,
-  AdminResetCounterResponse, AdminSetPlanRequest, AdminSetPlanResponse, MoreRequestsResponse, PeriodHistoryRequest,
-  PeriodHistoryResponse,
+  AdminCloseRequest, AdminCloseResponse, AdminModelsResponse, AdminRenewRequest, AdminRenewResponse,
+  AdminResetCounterRequest, AdminResetCounterResponse, AdminSetPlanRequest, AdminSetPlanResponse, MoreRequestsResponse,
+  PeriodHistoryRequest, PeriodHistoryResponse,
 } from '@arzi/core/limits';
 import type { AdminCall, AdminClientDeps } from './contractAdmin';
 
@@ -35,6 +35,9 @@ export interface AdminLaterClient {
   setNote?(req: AdminSetNoteRequest): Promise<AdminCall<AdminSetNoteResponse>>;
   /** POST /v1/admin/spend: counts and money only. Optional: without it the Spending part does not show. */
   spend?(): Promise<AdminCall<AdminSpendResponse>>;
+  /** POST /v1/admin/models: the models read (piece M1). Optional as spend; a 404 answers gone without ending the
+   *  admin's session, and the card does not show. */
+  models?(): Promise<AdminCall<AdminModelsResponse>>;
   /** PLAN3 3a: drafting periods, caps, history, requests for more and counter resets. All optional like spend, and a
    *  404 answers gone without ending the admin's session: the part does not show. Each answer is checked with the
    *  limits.ts parser; a damaged answer is 'network' (could not be read). */

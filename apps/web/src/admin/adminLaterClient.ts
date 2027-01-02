@@ -11,8 +11,8 @@ import type {
 } from '@arzi/core/apiAdminLater';
 import type { AdminSetLimitRequest, AdminSetLimitResponse } from '@arzi/core/apiAdminLimits';
 import {
-  isRequestState, parseActResponse, parseAdminSpendResponse, parsePeriodView, parsePlanPartAnswer,
-  parseMoreRequestsResponse, parsePeriodHistoryResponse,
+  isRequestState, parseActResponse, parseAdminModelsResponse, parseAdminSpendResponse, parsePeriodView,
+  parsePlanPartAnswer, parseMoreRequestsResponse, parsePeriodHistoryResponse,
 } from '@arzi/core/limits';
 import type {
   AdminCapsPath, AdminCapsRequests, AdminCapsResponses, Parsed,
@@ -146,6 +146,14 @@ export const createAdminLaterClient: CreateAdminLaterClient = (d: AdminClientDep
       const answer = await call<unknown>('spend', {}, false);
       if (!answer.ok) return answer;
       const value = parseAdminSpendResponse(answer.value);
+      if (value === null) return { ok: false, kind: 'refused', status: 503, code: 'upstream_error' };
+      return { ok: true, value };
+    },
+    // The models read (piece M1): a 404 is gone without onGone, as for spend, so an older relay stays signed in.
+    models: async () => {
+      const answer = await call<unknown>('models', {}, false);
+      if (!answer.ok) return answer;
+      const value = parseAdminModelsResponse(answer.value);
       if (value === null) return { ok: false, kind: 'refused', status: 503, code: 'upstream_error' };
       return { ok: true, value };
     },

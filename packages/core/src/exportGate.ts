@@ -743,10 +743,16 @@ function unconfirmedDates(m: MatterBodyV1, document: DocumentId, template: Court
 // detail names the type's own labels for those fields; for a notice body that prints its own date different from the
 // date field, it names both dates instead.
 function datesNotPrinted(m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null,
-  printed: readonly PrintedText[]): string[] {
+  printed: readonly PrintedText[]): { labels: string[]; inTable: boolean } {
   const definition = definitionFor(document);
-  if (definition === null || template === null || definition.dateFields.length === 0) return [];
-  const text = printed.map((one) => one.text).join('\n');
+  if (definition === null || template === null || definition.dateFields.length === 0) return { labels: [], inTable: false };
+  // The table of particulars prints the typed date itself, so a date found only there says nothing about the
+  // paragraphs: they may still hold an older one.
+  const textOf = (table: boolean): string => printed.filter((one) => (one.sectionId === 'answers_table') === table)
+    .map((one) => one.text).join('\n');
+  const text = textOf(false);
+  const tableText = textOf(true);
+  let inTable = true;
   const oldDraft = !isNewPaperLayout(m);
   const unprinted: string[] = [];
   for (const field of definition.dateFields) {
@@ -758,8 +764,9 @@ function datesNotPrinted(m: MatterBodyV1, document: DocumentId, template: CourtT
     const label = oldDraft && definition.id === 'notice_ni_138' && field.key === 'return_memo_date'
       ? 'Date of the return memo' : field.label;
     unprinted.push(label);
+    if (!isIsoDate(value) || !holdsWrittenDate(tableText, value)) inTable = false;
   }
-  return unprinted;
+  return { labels: unprinted, inTable: unprinted.length > 0 && inTable };
 }
 
 // An annexure is settled when it is attached and the report found no other gap. Detail names annexure ids only. Every
@@ -1124,7 +1131,7 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     : [];
   const noticeCourtAt = noticeCourtHits[0];
   const state: Record<ExportGateItemId, { status: ExportGateItem['status']; detail: readonly string[];
-    paragraph?: ExportGateItem['paragraph'] }> = {
+    paragraph?: ExportGateItem['paragraph']; inTable?: ExportGateItem['inTable'] }> = {
     // A closed citation gate blocks whatever the self-check list says: the hook's own decision comes first. With
     // nothing left blocking, a place that only a self-check freed is a warning, not a pass, so the panel can say that
     // the citation was checked by the advocate and not by the app. An open question from a citation taken out warns
@@ -1187,7 +1194,8 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
     // A date the advocate entered for this document kind that the printed text does not hold in any written form: the
     // file would go out without it. Advisories only, and nothing is computed from a date. A condonation application
     // warns as every other type does and never blocks, as live did.
-    dates_not_printed: { status: unprintedDates.length > 0 ? 'warn' : 'pass', detail: unprintedDates },
+    dates_not_printed: { status: unprintedDates.labels.length > 0 ? 'warn' : 'pass', detail: unprintedDates.labels,
+      ...(unprintedDates.inTable ? { inTable: true as const } : {}) },
     format_unconfirmed: { status: input.unconfirmed.length > 0 ? 'warn' : 'pass', detail: [...input.unconfirmed] },
     import_pending: { status: input.importPending ? 'block' : 'pass', detail: [] },
     // The notice demand checks only warn; the app's own blank demand paragraph is the one block, in the amount item.
@@ -1242,6 +1250,7 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGateSaid
       ? 'warn' : state[id].status,
     detail: state[id].detail,
     ...(state[id].paragraph === undefined ? {} : { paragraph: state[id].paragraph }),
+    ...(state[id].inTable === undefined ? {} : { inTable: state[id].inTable }),
   }));
   const blockedBy = items.filter((item) => item.status === 'block').map((item) => item.id);
   const noParty = definition !== null && printsCauseTitle(definition)

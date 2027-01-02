@@ -14,7 +14,8 @@ const isNonEmptyString = (value: unknown): value is string => typeof value === '
 
 const isTier = (value: unknown): value is PromptRecord['tier'] => value === 'drafting' || value === 'light'
 
-const toRecord = (value: unknown): PromptRecord | null => {
+/** A stored prompt record as prompts.ts reads it, or null when it is damaged. Shared with adminModels.ts. */
+export function parsePromptRecord(value: unknown): PromptRecord | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
   const fields = value as Record<string, unknown>
   if (!isNonEmptyString(fields.version)) return null
@@ -31,6 +32,8 @@ const toRecord = (value: unknown): PromptRecord | null => {
     toolDescription: fields.toolDescription,
   }
 }
+
+const toRecord = parsePromptRecord
 
 export const createPromptStore: CreatePromptStore = (kv) => ({
   async get(name: PromptName): Promise<PromptRecord | null> {

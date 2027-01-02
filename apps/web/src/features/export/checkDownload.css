@@ -165,3 +165,10 @@
     display: none;
   }
 }
+
+/* The button that jumps to the first stop works on the screen only: nothing for a printed page. */
+@media print {
+  .check-foot__stops {
+    display: none !important;
+  }
+}

@@ -53,7 +53,14 @@ const BAIL_QUESTIONS: readonly DocQuestion[] = [FILED_UNDER,
   { key: 'co_accused_bail', label: 'Has any co-accused been given bail? Give the court, case number and date', interviewKey: null },
   { key: 'grounds_for_bail', label: 'Why should bail be granted?', interviewKey: null },
   { key: 'affidavit_by', label: 'Who swears the affidavit, and how is this person related to the applicant?', interviewKey: null,
+    required: true, requiredInNewDraftsOnly: true,
     guidance: 'If the applicant is in custody, the affidavit is sworn by an authorised representative.' },
+  { key: 'special_act', label: 'Is a special Act invoked? Name the Act, the provision and the bail condition it places',
+    interviewKey: null, askedInNewDraftsOnly: true,
+    guidance: 'Special Acts with stricter bail conditions: NDPS Act 1985 s.37; UAPA 1967 s.43D(5); PMLA 2002 s.45(1); SC/ST (Prevention of Atrocities) Act 1989 ss.14A, 15A and 18.' },
+  { key: 'notice_served', label: 'Notice to the Public Prosecutor, informant or victim: date and how served',
+    interviewKey: null, askedInNewDraftsOnly: true,
+    guidance: 'BNSS 2023 s.483(1) and (2); SC/ST Act s.15A(3) and (5).' },
 ]
 
 // The headings the Supreme Court recommended for the disclosure in every bail application in February 2026,
@@ -88,6 +95,13 @@ export const BAIL_TABLE: DocAnswersTable = {
     { kind: 'answer', question: 'warrant_issued', label: 'Whether any non-bailable warrant was issued',
       labelHi: 'क्या कोई अजमानतीय वारंट जारी हुआ था' },
     { kind: 'answer', question: 'proclaimed', label: 'Whether declared a proclaimed offender', labelHi: 'क्या उद्घोषित अपराधी घोषित किया गया था' },
+    { kind: 'heading', label: 'G. Special Act, notice and affidavit', labelHi: 'छ. विशेष अधिनियम, नोटिस और शपथपत्र', newLayoutOnly: true },
+    { kind: 'answer', question: 'special_act', label: 'Special Act invoked and the bail condition it places',
+      labelHi: 'लागू विशेष अधिनियम और उसकी ज़मानत शर्त', newLayoutOnly: true },
+    { kind: 'answer', question: 'notice_served', label: 'Notice to Public Prosecutor / informant / victim served on (date)',
+      labelHi: 'लोक अभियोजक / सूचनाकर्ता / पीड़ित को दिया गया नोटिस (तिथि)', newLayoutOnly: true },
+    { kind: 'answer', question: 'affidavit_by', label: 'Affidavit sworn by (relation and authority)',
+      labelHi: 'शपथपत्र किसने दिया (संबंध और अधिकार)', newLayoutOnly: true },
   ],
 }
 

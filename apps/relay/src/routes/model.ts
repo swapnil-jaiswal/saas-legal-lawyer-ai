@@ -363,15 +363,14 @@ export const handleModel: HandleModel = async (req, env, deps) => {
   // answered the plain way, before anything is claimed or sent.
   const needsLanguage = (request.task === 'draft_section' || request.task === 'revise_section')
     && request.language === 'hi'
+  let fn: PromptName
   let common: PromptRecord | null
   let task: PromptRecord | null
   let language: PromptRecord | null = null
   try {
-    let name: PromptName
-    if (isDocRequest(request)) name = docPromptName(request)
-    else name = deps.promptNameFor(request)
+    fn = isDocRequest(request) ? docPromptName(request) : deps.promptNameFor(request)
     common = await deps.prompts.get('system.common')
-    task = await deps.prompts.get(name)
+    task = await deps.prompts.get(fn)
     if (needsLanguage) language = await deps.prompts.get(LANGUAGE_PROMPT)
   } catch {
     return fail(deps, 'not_configured', MESSAGES.notConfigured)
@@ -501,6 +500,7 @@ export const handleModel: HandleModel = async (req, env, deps) => {
 
   // A call that failed carries the one word that gives its draft's place back; a call that answered carries nothing.
   let settledFailed = false
+  let answeredModel: string | undefined
   const settle = (actualMicroUsd: number, failed?: 'failed'): Promise<void> => {
     if (failed !== undefined) settledFailed = true
     // M3: a settle above the reservation is the one signal the owner gets that a cap was passed by a provider
@@ -511,9 +511,10 @@ export const handleModel: HandleModel = async (req, env, deps) => {
       // eslint-disable-next-line no-console -- the one line the owner can read on a settle above the reserve
       console.error(JSON.stringify(over))
     }
+    const counting = { fn, model, ...(answeredModel === undefined ? {} : { answeredModel }) }
     return awaitable(() => failed === undefined
-      ? ledger.settle(reservation, actualMicroUsd)
-      : ledger.settle(reservation, actualMicroUsd, failed))
+      ? ledger.settle(reservation, actualMicroUsd, undefined, counting)
+      : ledger.settle(reservation, actualMicroUsd, failed, counting))
   }
   const release = (): Promise<void> => awaitable(() => ledger.release(reservation))
 
@@ -544,6 +545,7 @@ export const handleModel: HandleModel = async (req, env, deps) => {
       // The adapter swallows its own failures; one that escapes is a disconnect, so billing is unknown.
       outcome = { ok: false, kind: 'network', status: null, retryable: true, billing: 'unknown' }
     }
+    answeredModel = outcome.answeredModel
     if (outcome.ok) {
       const costMicroUsd = costOf(outcome.usage)
       // A cut-off answer is a failed call for the draft's count: the money it was billed stays, the place goes back.

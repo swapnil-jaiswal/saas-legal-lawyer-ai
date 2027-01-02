@@ -42,7 +42,7 @@ export type DocClaimResult =
   | DocLimitRefusal
 export type DocLedgerOp =
   | { op: 'claimDoc'; account: AccountId; month: MonthKey; need: DocNeed; limits: Limits; reservationId: string; nowMs?: number }
-  | { op: 'settleDoc'; reservation: DocReservation; actualMicroUsd: number; failed?: 'failed'; nowMs?: number }
+  | { op: 'settleDoc'; reservation: DocReservation; actualMicroUsd: number; failed?: 'failed'; fn?: string; model?: string; answeredModel?: string; nowMs?: number }
   | { op: 'releaseDoc'; reservation: DocReservation; nowMs?: number }
 // PLAN3 3b: the cap refusal of claimDoc, a member of DocClaimResult; ledgerDoc.ts's refuse() takes every other reason.
 export type DocLimitRefusal = { ok: false; reason: 'limit_reached'; stop: LimitStop; followUpsUsed: number; record: UsageRecord }
@@ -54,7 +54,8 @@ export type ApplyDocLedgerOp = <O extends DocLedgerOp>(values: ReadonlyMap<strin
 // createDocLedger(ns): DocLedger, same single instance (LEDGER_OBJECT_NAME), same error mapping as createDoLedger.
 export interface DocLedger {
   claimDoc(account: AccountId, month: MonthKey, need: DocNeed, limits: Limits): Promise<DocClaimResult>
-  settleDoc(reservation: DocReservation, actualMicroUsd: number, failed?: 'failed'): Promise<void>
+  // Piece M1: the optional fn (the prompt name the server chose) and model count this settled call. Absent: nothing counted.
+  settleDoc(reservation: DocReservation, actualMicroUsd: number, failed?: 'failed', call?: { fn: string; model: string; answeredModel?: string }): Promise<void>
   releaseDoc(reservation: DocReservation): Promise<void>
 }
 export type CreateDocLedger = (ns: DurableObjectNamespace) => DocLedger

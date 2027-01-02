@@ -152,6 +152,11 @@ export const exportPanelWords: UiCatalogue = {
     en: 'Sections still resting on replaced words',
     hi: 'जो खंड अभी बदले शब्दों पर टिके हैं',
   },
+  // translator: check
+  'export_panel.gate.dates_in_table_only': {
+    en: 'A date in the table of particulars is not in the paragraphs. Check that the paragraphs give no other date for it.',
+    hi: 'विवरण तालिका की एक तारीख अनुच्छेदों में नहीं है। देख लें कि अनुच्छेदों में उसकी जगह कोई दूसरी तारीख न हो।',
+  },
   'export_panel.places.dates_not_printed': { en: 'Dates that are not in the text', hi: 'जो तारीखें पाठ में नहीं हैं' },
   'export_panel.places.sworn_basis': {
     en: 'Sections to open and choose a basis in',
@@ -321,6 +326,16 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.download_off_busy': {
     en: 'The file is being made. Download is off until it is ready.',
     hi: 'फ़ाइल बन रही है। तैयार होने तक डाउनलोड बंद है।',
+  },
+  // translator: check
+  // The second button under a blocked Download and the words it says aloud when it moves the focus to the first stop.
+  'export_panel.download_stops_button': {
+    en: 'Show what stops the download',
+    hi: 'डाउनलोड क्या रोक रहा है, दिखाएँ',
+  },
+  'export_panel.download_stops_first': {
+    en: 'First stop: {text}',
+    hi: 'पहली रुकावट: {text}',
   },
   'export_panel.last_export': { en: 'Last export: {when}', hi: 'पिछला निर्यात: {when}' },
 
